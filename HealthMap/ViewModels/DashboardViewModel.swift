@@ -481,6 +481,11 @@ final class DashboardViewModel: ObservableObject {
     /// sur l'appareil. Sans copie (premier lancement), rien ne change.
     private func afficherLaCopie(userId: String) {
         poserLeCompte(userId)
+        #if DEBUG
+        // Captures « avant questionnaire » : la copie du compte d'audit, qui a
+        // un questionnaire, se montrerait avant que le mode ne l'efface.
+        if ProcessInfo.processInfo.arguments.contains("-captureDecouverte") { return }
+        #endif
         guard !profilLu, !affichageDepuisLaCopie, !recapArme, !questionnaireOuvert,
               let copie = CopieDeDemarrage.profil(userId: userId) else { return }
         var garde = copie.profil
