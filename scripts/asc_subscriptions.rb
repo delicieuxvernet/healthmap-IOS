@@ -870,15 +870,10 @@ if MODE == "apply-app"
       this submission contains the app version only. The Monthly subscription
       is not displayed in the app.
 
-      INTRODUCTORY OFFER (new in 2.0.2): from October 13 to October 31, 2026,
-      the Annual subscription has an App Store introductory offer (pay as
-      you go): 17.99 EUR for the first year, then 30 EUR per year. Accounts
-      eligible for it (no introductory offer used before) see it announced
-      once in a pop-up on launch and on the Annual card of the paywall
-      ("17,99 EUR la 1re annee - Puis 30,00 EUR / an"), with the renewal
-      price stated before purchase. Ineligible accounts see 30 EUR.
+      NEW IN 2.0.5: reliability and speed only (faster voice logging, offline
+      start on the last known data); no new screen, no purchase change.
 
-      NEW IN 2.0.4: a "Recap du jour" screen opens once a day on launch (what
+      SINCE 2.0.4: a "Recap du jour" screen opens once a day on launch (what
       was lowest the day before, and one simple food to add today). Premium
       users also get a weekly review card in the Progres tab once 10 meals
       are logged over at least 3 days in the last 7 days. Like the rest of the
@@ -1257,7 +1252,9 @@ if MODE == "new-version"
   # Version 2.0.3 (13 oct. 2026) : correctifs Premium, fiche de la 2.0.2 gardée.
   # Version 2.0.4 (18 oct. 2026) : récap du jour, bilan de la semaine (Premium),
   # chiffres et textes relus ; la fiche dit « récap » et liste le bilan.
-  vs = ENV["VERSION_STRING"].to_s.empty? ? "2.0.4" : ENV["VERSION_STRING"]
+  # Version 2.0.5 (29 nov. 2026) : dictée rapide, ouverture immédiate, une seule
+  # échelle de besoins ; l'offre de lancement (finie le 31 oct.) quitte la fiche.
+  vs = ENV["VERSION_STRING"].to_s.empty? ? "2.0.5" : ENV["VERSION_STRING"]
 
   existing = get_all("/v1/apps/#{app_id}/appStoreVersions?limit=50")
     .find { |v| v.dig("attributes", "versionString") == vs }
@@ -1274,12 +1271,12 @@ if MODE == "new-version"
   end
 
   notes_fiche = <<~FICHE.strip
-    Kiwio 2.0.4
+    Kiwio 2.0.5
 
-    - Nouveau : ton récap du jour. Chaque matin, ce qui t'a manqué hier, et un aliment simple pour le combler aujourd'hui.
-    - Nouveau dans Premium : ton bilan de la semaine. Au bout de 10 repas notés, Kiwio relit ta semaine : ce qui a manqué, les habitudes qui pèsent, et trois changements concrets.
-    - Des chiffres plus cohérents : un apport à 100 % est compté comme atteint, partout.
-    - Des phrases plus claires dans toute l'app.
+    - La dictée va beaucoup plus vite : tes aliments arrivent en quelques secondes.
+    - L'app s'ouvre tout de suite sur ta journée, même quand le réseau est faible.
+    - Plus fiable : tu restes connecté, tes gestes rapides dans le Journal sont tous enregistrés, et ton historique reste là si tu te déconnectes.
+    - Un seul chiffre partout : récap, rappels, courbes et photos suivent tes besoins, comme le Journal.
   FICHE
 
   description_fiche = <<~FICHE.strip
@@ -1330,10 +1327,9 @@ if MODE == "new-version"
     Confidentialité : https://healthmap.fr/privacy
   FICHE
 
-  # Le texte promo se modifie sans nouvelle version : l'offre de lancement y
-  # vit jusqu'au 31 oct., puis repasser le mode `promo` (ou ce texte) sans elle.
+  # Le texte promo se modifie sans nouvelle version (mode `promo`).
   promo_fiche = ENV["PROMO"].to_s.empty? ? <<~FICHE.strip : ENV["PROMO"]
-    Offre de lancement : Kiwio Premium à 17,99 € la première année au lieu de 30 €, jusqu'au 31 octobre. Pour les nouveaux abonnés.
+    Dis ton repas, Kiwio compte : calories, protéines et 26 vitamines et minéraux, lus dans la table Ciqual de l'ANSES.
   FICHE
 
   mots_cles_fiche = "nutrition,vitamines,minéraux,micronutriments,calories,repas,alimentation,compléments,fibres,fer"
@@ -2111,7 +2107,10 @@ if MODE == "fix-meta"
     this submission contains the app version only. The Monthly subscription
     is not displayed in the app.
 
-    NEW IN 2.0.4: a "Recap du jour" screen opens once a day on launch (what
+    NEW IN 2.0.5: reliability and speed only (faster voice logging, offline
+    start on the last known data); no new screen, no purchase change.
+
+    SINCE 2.0.4: a "Recap du jour" screen opens once a day on launch (what
     was lowest the day before, and one simple food to add today). Premium
     users also get a weekly review card in the Progres tab once 10 meals
     are logged over at least 3 days in the last 7 days. Like the rest of the
