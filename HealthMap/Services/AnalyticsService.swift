@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 // MARK: - Analytics Events
 enum AnalyticsEvent: String {
@@ -122,11 +122,24 @@ final class AnalyticsService: AnalyticsServiceProtocol {
     private var isStarted = false
     private var currentUserId: String?
 
+    // Envoi groupé (29 nov. 2026) : une requête par événement en faisait plus de
+    // trente par session.
+    private var tampon: [Ligne] = []
+    private var envoiPrevu: Task<Void, Never>?
+    private static let tailleDuLot = 20
+    private static let delaiDEnvoi: Duration = .seconds(12)
+
     // MARK: - Lifecycle
 
     func start() {
         guard !isStarted else { return }
         isStarted = true
+        // L'app part en arrière-plan : ce qui attend part tout de suite.
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in AnalyticsService.shared.envoyerMaintenant() }
+        }
         // PostHog has no SDK init step here: we call `eu.i.posthog.com/capture/`
         // directly via URLSession (see `postHogCapture`/`postHogIdentify`).
         // If `AppConfig.shared.posthogAPIKey` is nil, both methods early-return
@@ -148,16 +161,8 @@ final class AnalyticsService: AnalyticsServiceProtocol {
         // 2. Sentry breadcrumb (last N events before any crash/error will be attached)
         CrashReportingService.shared.breadcrumb(event.rawValue, category: "analytics", level: .info)
 
-        // 3. Supabase analytics table — fire-and-forget. Capture user-id by
-        // value so the detached Task does not need to hop back to MainActor.
-        let snapshotUserId = currentUserId
-        Task.detached { [safeProps] in
-            await Self.supabaseCapture(
-                event: event,
-                userId: snapshotUserId,
-                properties: safeProps
-            )
-        }
+        // 3. Supabase analytics table — par lots.
+        mettreEnAttente(event: event, properties: safeProps)
 
         // 4. PostHog
         postHogCapture(event: event, properties: safeProps)
@@ -177,6 +182,7 @@ final class AnalyticsService: AnalyticsServiceProtocol {
     }
 
     func reset() {
+        envoyerMaintenant()
         currentUserId = nil
         postHogDistinctId = nil
         CrashReportingService.shared.clearUser()
@@ -185,56 +191,76 @@ final class AnalyticsService: AnalyticsServiceProtocol {
 
     // MARK: - Supabase sink
 
-    /// Static (no-actor) helper so we don't have to hop back to MainActor for
-    /// the network write. All inputs are `Sendable` value types — the only
-    /// shared resource touched here is the global `SupabaseService.shared`
-    /// client (which is itself thread-safe per Supabase SDK documentation)
-    /// and the `OfflineQueueService` actor (which guards its own state).
-    private static func supabaseCapture(
-        event: AnalyticsEvent,
-        userId: String?,
-        properties: [String: String]
-    ) async {
+    /// Schéma DB réel : user_id / event_name / properties / occurred_at.
+    /// app_version, os_version et environment voyagent DANS `properties`
+    /// (jsonb) — l'ancien payload envoyait des colonnes inexistantes → 400 en
+    /// boucle.
+    private struct Ligne: Encodable, Sendable {
+        let user_id: String
+        let event_name: String
+        let properties: [String: String]
+        let occurred_at: String
+    }
+
+    private func mettreEnAttente(event: AnalyticsEvent, properties: [String: String]) {
         guard SupabaseService.shared.safeClient != nil else { return }
         // RLS `events_self_insert` exige `user_id = current_user_id()` : les
         // événements anonymes (avant identify) seraient rejetés — ils ne
         // partent qu'à PostHog, jamais vers Supabase.
-        guard let userId else { return }
-        // Schéma DB réel : user_id / event_name / properties / occurred_at.
-        // app_version et environment voyagent DANS `properties` (jsonb) —
-        // l'ancien payload envoyait des colonnes inexistantes → 400 en boucle.
-        struct Row: Encodable, Sendable {
-            let user_id: String
-            let event_name: String
-            let properties: [String: String]
-            let occurred_at: String
-        }
-        // `AppConfig` is a plain `final class` whose values are immutable
-        // after init — safe to read from any actor.
+        guard let userId = currentUserId else { return }
         var props = properties
         props["app_version"] = AppConfig.shared.versionTag
+        props["os_version"] = UIDevice.current.systemVersion
         props["environment"] = AppConfig.shared.environment.rawValue
-        let row = Row(
+        tampon.append(Ligne(
             user_id: userId,
             event_name: event.rawValue,
             properties: props,
             occurred_at: ISO8601DateFormatter().string(from: Date())
-        )
+        ))
+        if tampon.count >= Self.tailleDuLot {
+            envoyerMaintenant()
+        } else if envoiPrevu == nil {
+            envoiPrevu = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: Self.delaiDEnvoi)
+                guard !Task.isCancelled else { return }
+                self?.envoyerMaintenant()
+            }
+        }
+    }
+
+    /// Vide le tampon en une requête.
+    func envoyerMaintenant() {
+        envoiPrevu?.cancel()
+        envoiPrevu = nil
+        guard !tampon.isEmpty else { return }
+        let lot = tampon
+        tampon = []
+        Task.detached {
+            await TacheProtegee.executer("Statistiques") { await Self.supabaseEnvoyer(lot) }
+        }
+    }
+
+    /// `nonisolated` : l'écriture réseau ne repasse pas par le MainActor. Un lot
+    /// refusé part événement par événement dans la file hors-ligne.
+    nonisolated private static func supabaseEnvoyer(_ lot: [Ligne]) async {
         do {
             try await SupabaseService.shared.client
                 .from("analytics_events")
-                .insert(row)
+                .insert(lot)
                 .execute()
         } catch {
             // Analytics failures must NEVER affect UX — queue for retry.
             AppLogger.analytics.notice("Supabase analytics insert failed, queuing: \(error.localizedDescription, privacy: .public)")
-            let payload = AnalyticsEventPayload(
-                userId: row.user_id,
-                eventName: row.event_name,
-                properties: row.properties,
-                occurredAt: row.occurred_at
-            )
-            OfflineQueueService.shared.enqueue(type: .analyticsEvent, payload: payload)
+            for ligne in lot {
+                let payload = AnalyticsEventPayload(
+                    userId: ligne.user_id,
+                    eventName: ligne.event_name,
+                    properties: ligne.properties,
+                    occurredAt: ligne.occurred_at
+                )
+                OfflineQueueService.shared.enqueue(type: .analyticsEvent, payload: payload)
+            }
         }
     }
 

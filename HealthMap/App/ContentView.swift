@@ -899,6 +899,7 @@ struct MainTabView: View {
     private func changementDePhase(_ phase: ScenePhase) {
         switch phase {
         case .active:
+            dashboardVM.relireSiBesoin()
             relancerBriefEtRappels()
         case .background:
             briefReporte = false
@@ -1029,10 +1030,17 @@ struct MainTabView: View {
                 cal.date(byAdding: .day, value: -13, to: cal.startOfDay(for: maintenant)) ?? debutSemaine
             )
             let demain = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: maintenant)) ?? maintenant
-            guard let repas = try? await MealJournalService.shared.loadRange(userId: userId, from: depuis, to: demain) else {
+            guard let bruts = try? await MealJournalService.shared.loadRange(userId: userId, from: depuis, to: demain) else {
                 // Hors-ligne : pas de brief bancal, on retentera au prochain retour.
                 return
             }
+            // Les mêmes chiffres que le Journal : composition exacte, besoins
+            // de la personne.
+            let repas = EchelleApports.repas(
+                bruts,
+                compositions: CompositionsStore.shared.connuesSansReseau(),
+                facteurs: EchelleApports.facteurs()
+            )
             // Gardé pour les jours suivants : dès demain, ce chemin ne sert plus.
             BriefDuJourStore.memoriserRepas(repas)
             BriefDuJourStore.memoriserPrenom(prenom)

@@ -12,7 +12,6 @@ final class BilanSemaineService {
 
     static let shared = BilanSemaineService()
 
-    private var client: SupabaseClient { SupabaseService.shared.client }
 
     enum Erreur: LocalizedError, Equatable {
         case premiumRequis
@@ -50,7 +49,7 @@ final class BilanSemaineService {
     private func envoyer(_ entree: BilanSemaineEntree) async throws -> BilanSemaine {
         do {
             let bilan: BilanSemaine = try await TacheProtegee.executer("Bilan de la semaine") {
-                try await client.functions.invoke("weekly-review", options: .init(body: entree))
+                try await SupabaseService.shared.functions.invoke("weekly-review", options: .init(body: entree))
             }
             return bilan
         } catch let error as FunctionsError {

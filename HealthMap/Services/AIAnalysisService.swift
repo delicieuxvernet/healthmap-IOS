@@ -7,7 +7,6 @@ import Supabase
 @MainActor
 final class AIAnalysisService: AIAnalysisServiceProtocol {
     static let shared = AIAnalysisService()
-    private var client: SupabaseClient { SupabaseService.shared.client }
     private let schemaVersion = 7
 
     // Circuit breaker: prevents hammering a failing Edge Function
@@ -27,11 +26,11 @@ final class AIAnalysisService: AIAnalysisServiceProtocol {
     /// 13 oct. 2026).
     private func invoquerEnAbonne<Corps: Encodable, Reponse: Decodable>(_ corps: Corps) async throws -> Reponse {
         do {
-            return try await client.functions.invoke("generate-analysis", options: .init(body: corps))
+            return try await SupabaseService.shared.functions.invoke("generate-analysis", options: .init(body: corps))
         } catch let erreur as FunctionsError {
             guard case .httpError(let code, _) = erreur, code == 429,
                   await SubscriptionService.shared.realignerLeServeur() else { throw erreur }
-            return try await client.functions.invoke("generate-analysis", options: .init(body: corps))
+            return try await SupabaseService.shared.functions.invoke("generate-analysis", options: .init(body: corps))
         }
     }
 
@@ -89,6 +88,10 @@ final class AIAnalysisService: AIAnalysisServiceProtocol {
             profileHash: currentHash,
             forceRefresh: false
         )
+
+        // Seul un VRAI appel compte : posé au début de l'ouverture, l'événement
+        // comptait chaque lancement (966 pour 94 questionnaires en novembre).
+        AnalyticsService.shared.track(.analysisStarted)
 
         let rawAnalysis: AIAnalysisResponse
         do {
@@ -172,7 +175,12 @@ final class AIAnalysisService: AIAnalysisServiceProtocol {
         // Incident compris le 2 août 2026, ne jamais réintroduire cet UPDATE.
 
         // 6. Merge with canonical
-        return mergeWithCanonical(aiData: analysis, localScores: localScores, healthScore: healthScore, redFlags: redFlags)
+        let merged = mergeWithCanonical(aiData: analysis, localScores: localScores, healthScore: healthScore, redFlags: redFlags)
+        AnalyticsService.shared.track(.analysisCompleted, properties: [
+            "health_score": merged.healthScore,
+            "deficiencies_count": merged.topDeficiencies.count,
+        ])
+        return merged
     }
 
     // MARK: - Decoding Error Helper

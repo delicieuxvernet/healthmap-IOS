@@ -77,7 +77,6 @@ final class MealScanViewModel: ObservableObject {
     /// Passe à true quand le quota gratuit est épuisé → la vue ouvre le paywall.
     @Published var quotaExhausted = false
 
-    private var client: SupabaseClient { SupabaseService.shared.client }
 
     init() {
         let defaults = UserDefaults.standard
@@ -512,6 +511,10 @@ final class MealScanViewModel: ObservableObject {
                 fiber: scan?.macros?.fiber ?? 0
             )
 
+            // Le serveur compte sur la référence générique : on ramène au besoin
+            // de la personne, comme le Journal (`EchelleApports`).
+            let facteurs = EchelleApports.facteurs()
+
             // Micros du repas (totaux) → jauges, ciblées sur les besoins de l'user.
             let micros: [MicroNutrient] = (scan?.micros ?? []).compactMap { m in
                 guard let nid = m.id, !nid.isEmpty, let def = NutrientData.definition(for: nid) else { return nil }
@@ -519,7 +522,7 @@ final class MealScanViewModel: ObservableObject {
                     nutrientId: nid,
                     label: def.label,
                     emoji: def.emoji,
-                    pctRDA: m.pctRDA ?? 0,
+                    pctRDA: EchelleApports.pourcentage(m.pctRDA ?? 0, id: nid, facteurs: facteurs),
                     isDeficiency: userDeficiencies.contains(nid),
                     amount: m.amount,
                     unit: m.unit
@@ -530,7 +533,7 @@ final class MealScanViewModel: ObservableObject {
             // n'existe plus dans la fonction).
             let advice = MealAdvice(
                 coversDeficiencies: userDeficiencies.filter { d in
-                    ((scan?.micros ?? []).first { $0.id == d }?.pctRDA ?? 0) >= 25
+                    EchelleApports.pourcentage((scan?.micros ?? []).first { $0.id == d }?.pctRDA ?? 0, id: d, facteurs: facteurs) >= 25
                 },
                 suggestedAdditions: (scan?.perfectMix?.suggestions ?? []).compactMap { $0.name }.filter { !$0.isEmpty },
                 swaps: []
@@ -542,7 +545,11 @@ final class MealScanViewModel: ObservableObject {
                 guard let name = f.nameFr, !name.isEmpty else { return nil }
                 let perFood: [FoodContribution] = (f.micros ?? []).compactMap { n in
                     guard let nid = n.id, !nid.isEmpty, let def = NutrientData.definition(for: nid), (n.pctRDA ?? 0) > 0 else { return nil }
-                    return FoodContribution(nutrientId: nid, label: def.label, pctRDA: n.pctRDA ?? 0, amount: n.amount, unit: n.unit)
+                    return FoodContribution(
+                        nutrientId: nid, label: def.label,
+                        pctRDA: EchelleApports.pourcentage(n.pctRDA ?? 0, id: nid, facteurs: facteurs),
+                        amount: n.amount, unit: n.unit
+                    )
                 }
                 let contributions = perFood.filter { userDeficiencies.contains($0.nutrientId) }.sorted { $0.pctRDA > $1.pctRDA }
                 let tops = perFood.filter { !userDeficiencies.contains($0.nutrientId) }.sorted { $0.pctRDA > $1.pctRDA }
@@ -669,8 +676,8 @@ final class MealScanViewModel: ObservableObject {
     private func envoyer(_ requestBody: MealAnalyzeRequest) async throws -> EdgeMealResponse {
         try await TacheProtegee.executer("Photo du repas") {
             try await withThrowingTaskGroup(of: EdgeMealResponse.self) { group in
-                group.addTask { [client] in
-                    try await client.functions.invoke(
+                group.addTask {
+                    try await SupabaseService.shared.functions.invoke(
                         "analyze-meal-photo",
                         options: .init(body: requestBody)
                     )

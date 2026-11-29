@@ -351,7 +351,7 @@ struct DashboardView: View {
     /// renforcer du profil (scores locaux < 60, même seuil que le scan).
     private var weekScore: WeekScoreEngine.WeekScore {
         WeekScoreEngine.compute(
-            meals: journal.fortnight,
+            meals: journal.quinzainePersonnelle,
             weakNutrients: weakNutrientIds
         )
     }
@@ -425,7 +425,7 @@ struct DashboardView: View {
     private var repasLines: [BilanV7RepasLine] {
         guard !journal.fortnight.isEmpty else { return [] }
         let coverage = SuiviEngineV4.nutrientCoverage(
-            fortnight: journal.fortnight,
+            fortnight: journal.quinzainePersonnelle,
             focusIds: weakNutrientIds
         )
         guard !coverage.isEmpty else { return [] }

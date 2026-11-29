@@ -256,6 +256,12 @@ struct VerreFond: View {
 
     @State private var origine: VerreTeinte? = nil
     @State private var debut: Date = .distantPast
+    @State private var fonduEnCours = false
+
+    /// Les halos dérivent lentement et sont très flous : 15 images par seconde
+    /// suffisent, et la batterie le sent. Le fondu d'une teinte à l'autre garde
+    /// ses 30.
+    private var cadence: Double { fonduEnCours ? 1.0 / 30.0 : 1.0 / 15.0 }
 
     /// Durée du fondu d'une teinte vers l'autre.
     static let dureeFondu: Double = 0.9
@@ -275,7 +281,7 @@ struct VerreFond: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: fige)) { chrono in
+        TimelineView(.animation(minimumInterval: cadence, paused: fige)) { chrono in
             Canvas(opaque: true) { contexte, taille in
                 let instant = fige ? Date() : chrono.date
                 let palette = paletteAffichee(a: instant)
@@ -287,6 +293,13 @@ struct VerreFond: View {
         .onChange(of: cible) { ancienne, _ in
             origine = ancienne
             debut = Date()
+            fonduEnCours = true
+        }
+        .task(id: debut) {
+            guard fonduEnCours else { return }
+            try? await Task.sleep(for: .seconds(Self.dureeFondu + 0.1))
+            guard !Task.isCancelled else { return }
+            fonduEnCours = false
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

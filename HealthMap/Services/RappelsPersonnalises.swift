@@ -542,7 +542,12 @@ enum RappelsPersonnalises {
         let jusqua = calendar.date(byAdding: .day, value: horizonJours + 1, to: aujourdhui) ?? maintenant
         var contexte = ContexteRappels(cibles: ciblesDuBilan)
         if let userId = AuthService.shared.cachedCurrentUserIdString,
-           let repas = try? await MealJournalService.shared.loadRange(userId: userId, from: depuis, to: jusqua) {
+           let bruts = try? await MealJournalService.shared.loadRange(userId: userId, from: depuis, to: jusqua) {
+            let repas = EchelleApports.repas(
+                bruts,
+                compositions: CompositionsStore.shared.connuesSansReseau(),
+                facteurs: EchelleApports.facteurs()
+            )
             contexte = ContexteRappels.construire(
                 cibles: ciblesDuBilan, repas: repas, maintenant: maintenant, calendar: calendar
             )

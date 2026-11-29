@@ -387,7 +387,7 @@ struct BilanParcoursView: View {
             await viewModel.submitQuestionnaire()
             if viewModel.profile.completed {
                 HapticService.shared.success()
-                dashboardVM.profile = viewModel.profile
+                dashboardVM.adopterQuestionnaire(viewModel.profile)
                 dashboardVM.computeLocalScores()
                 dashboardVM.hasCompletedQuestionnaire = true
                 // Le récap animé se jouera dès que le bilan arrivera.

@@ -36,7 +36,7 @@ struct FicheRepasSheet: View {
 
     private var fiche: FicheRepas {
         FicheRepas.calculer(
-            repas: journal.dayMeals.filter { $0.slot == slot },
+            repas: journal.personnels(journal.dayMeals.filter { $0.slot == slot }),
             cibleProteines: cibleProteines, cibleGlucides: cibleGlucides, cibleLipides: cibleLipides,
             apportsARenforcer: apportsARenforcer
         )

@@ -12,7 +12,6 @@ import Supabase
 @MainActor
 final class HypothesisValidationService {
     static let shared = HypothesisValidationService()
-    private var client: SupabaseClient { SupabaseService.shared.client }
 
     /// Borne client : la fonction plafonne déjà à 160 s côté serveur (plusieurs
     /// allers-retours de recherche), on laisse une marge.
@@ -41,7 +40,7 @@ final class HypothesisValidationService {
 
         return try await withThrowingTaskGroup(of: ValidateHypothesesResponse.self) { group in
             group.addTask {
-                try await self.client.functions.invoke(
+                try await SupabaseService.shared.functions.invoke(
                     "validate-hypotheses",
                     options: .init(body: body)
                 )

@@ -162,7 +162,7 @@ final class ReceiptValidationService {
                 timestamp: ISO8601DateFormatter().string(from: Date())
             )
 
-            let response: VerifyResponse = try await SupabaseService.shared.client.functions.invoke(
+            let response: VerifyResponse = try await SupabaseService.shared.functions.invoke(
                 "verify-receipt",
                 options: .init(body: request)
             )

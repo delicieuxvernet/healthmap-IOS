@@ -256,12 +256,23 @@ final class AuthViewModel: ObservableObject {
 
     // MARK: - Clear Local Caches (like web clears healthmap_* localStorage)
 
-    private func clearLocalCaches() {
+    ///
+    /// Ce qui est rangé PAR COMPTE (check-ins, eau, rituel, plan coché) reste
+    /// sur l'appareil : le compte suivant ne le lit pas, et son propriétaire le
+    /// retrouve en se reconnectant. Avant le 29 nov. 2026, se déconnecter
+    /// effaçait tout l'historique, courbes de Progrès comprises, sans copie
+    /// nulle part. La suppression du compte, elle, efface tout.
+    private func clearLocalCaches(compteSupprime: Bool = false) {
         let defaults = UserDefaults.standard
-        let keysToRemove = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix("healthmap_") }
+        let keysToRemove = defaults.dictionaryRepresentation().keys.filter {
+            $0.hasPrefix("healthmap_") && (compteSupprime || !DonneesParCompte.estRangeeParCompte($0))
+        }
         for key in keysToRemove {
             defaults.removeObject(forKey: key)
         }
+        // Copie de démarrage (profil, bilan, repas) : relue du serveur à la
+        // prochaine connexion, elle n'a pas à rester après une déconnexion.
+        CopieDeDemarrage.toutEffacer()
         // Vignettes locales des repas scannés : données du compte, l'utilisateur
         // suivant sur cet appareil ne doit pas voir les photos du précédent.
         MealThumbnailStore.clearAll()
@@ -526,7 +537,7 @@ final class AuthViewModel: ObservableObject {
         // the auth listener's .signedOut event raced, these caches might still
         // contain the deleted user's data. Wipe them now to guarantee the next
         // sign-in starts clean.
-        clearLocalCaches()
+        clearLocalCaches(compteSupprime: true)
         GamificationService.shared.reset()
         AnalyticsService.shared.reset()
         Task { await SubscriptionService.shared.reset() }

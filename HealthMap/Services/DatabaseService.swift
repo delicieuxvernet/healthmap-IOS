@@ -10,9 +10,11 @@ final class DatabaseService {
 
     // MARK: - Load Profile
     func loadProfile(userId: String) async throws -> ProfileRow? {
+        // Les colonnes lues, et rien d'autre : `ai_analysis` et
+        // `ai_analysis_v2` (plusieurs dizaines de Ko) ont leur propre lecture.
         let response: ProfileRow = try await client
             .from("profiles")
-            .select()
+            .select("id, email, first_name, questionnaire_data, baseline_nutrient_scores, tier, subscription_status, cancel_at_period_end, current_period_end, created_at")
             .eq("id", value: userId)
             .single()
             .execute()

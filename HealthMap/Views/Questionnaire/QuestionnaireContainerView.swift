@@ -502,7 +502,7 @@ struct QuestionnaireContainerView: View {
                 HapticService.shared.success()
                 // Pass data directly to DashboardVM to avoid
                 // re-fetch timing issues (Supabase replication lag).
-                dashboardVM.profile = viewModel.profile
+                dashboardVM.adopterQuestionnaire(viewModel.profile)
                 // computeLocalScores AVANT de basculer : garantit un healthScore
                 // calculé (≠ 0) dès l'affichage du Bilan. Cf. bug TestFlight 28.
                 dashboardVM.computeLocalScores()

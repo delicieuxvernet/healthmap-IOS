@@ -33,7 +33,7 @@ final class ProfileResolver {
     /// si jamais on tape avant que le trigger ait fini, on retry en boucle
     /// jusqu'au timeout.
     func resolveProfileUUID(forAuthUserId authUserId: UUID) async throws -> UUID {
-        if let cached = cache[authUserId] {
+        if let cached = cachedProfileUUID(forAuthUserId: authUserId) {
             return cached
         }
         if let task = inFlight[authUserId] {
@@ -46,7 +46,7 @@ final class ProfileResolver {
                 authUserId: authUserId,
                 timeout: Self.resolveTimeoutSeconds
             )
-            self?.cache[authUserId] = uuid
+            self?.retenir(uuid, pour: authUserId)
             return uuid
         }
         inFlight[authUserId] = task
@@ -55,8 +55,34 @@ final class ProfileResolver {
 
     /// Lookup synchrone dans le cache — retourne nil si le resolve async n'a
     /// jamais tourné. Utilisé par les call-sites qui ne peuvent pas async/await.
+    ///
+    /// Depuis le 29 nov. 2026, la correspondance est aussi gardée sur
+    /// l'appareil : `profiles.id` d'un compte ne change jamais. Sans elle, une
+    /// base lente ou un réseau absent au lancement rendait la session
+    /// « inconnue », et l'app renvoyait une personne connectée à l'accueil.
     func cachedProfileUUID(forAuthUserId authUserId: UUID) -> UUID? {
-        cache[authUserId]
+        if let enMemoire = cache[authUserId] { return enMemoire }
+        guard let garde = UserDefaults.standard.string(forKey: Self.cleDisque(authUserId)),
+              let uuid = UUID(uuidString: garde) else { return nil }
+        cache[authUserId] = uuid
+        return uuid
+    }
+
+    private func retenir(_ uuid: UUID, pour authUserId: UUID) {
+        cache[authUserId] = uuid
+        UserDefaults.standard.set(uuid.uuidString, forKey: Self.cleDisque(authUserId))
+    }
+
+    /// Hors préfixe `healthmap_` : rangé par compte, sans donnée personnelle,
+    /// il survit à la déconnexion.
+    nonisolated static func cleDisque(_ authUserId: UUID) -> String {
+        "kiwio.profil.\(authUserId.uuidString)"
+    }
+
+    /// Le compte vient d'être supprimé : la correspondance part avec lui.
+    func oublier(authUserId: UUID) {
+        cache[authUserId] = nil
+        UserDefaults.standard.removeObject(forKey: Self.cleDisque(authUserId))
     }
 
     /// À appeler après un sign-out pour que la prochaine connexion (user
