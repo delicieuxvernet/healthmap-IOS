@@ -330,7 +330,7 @@ struct EditProfileView: View {
 
     private func stepsDisplay(_ snap: HealthKitService.HealthSnapshot?) -> String {
         guard let steps = snap?.steps else { return "—" }
-        return "\(steps) pas"
+        return "\(steps) pas par jour"
     }
 
     private func weightDisplay(_ snap: HealthKitService.HealthSnapshot?) -> String {

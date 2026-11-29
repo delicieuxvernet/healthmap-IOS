@@ -20,6 +20,11 @@ final class HealthKitMappingTests: XCTestCase {
         XCTAssertEqual(HealthKitService.activityLevel(forSteps: 30000), "intense")
     }
 
+    func testMoyenneDesJoursMesures() {
+        XCTAssertEqual(HealthKitService.moyenne([4000, 8000, 12000]), 8000)
+        XCTAssertNil(HealthKitService.moyenne([]))
+    }
+
     func testSleepBucket_buckets() {
         XCTAssertEqual(HealthKitService.sleepBucket(forHours: 4.0), "4")
         XCTAssertEqual(HealthKitService.sleepBucket(forHours: 4.9), "4")

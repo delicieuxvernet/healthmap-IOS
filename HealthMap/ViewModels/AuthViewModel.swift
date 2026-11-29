@@ -256,7 +256,6 @@ final class AuthViewModel: ObservableObject {
 
     // MARK: - Clear Local Caches (like web clears healthmap_* localStorage)
 
-    ///
     /// Ce qui est rangé PAR COMPTE (check-ins, eau, rituel, plan coché) reste
     /// sur l'appareil : le compte suivant ne le lit pas, et son propriétaire le
     /// retrouve en se reconnectant. Avant le 29 nov. 2026, se déconnecter

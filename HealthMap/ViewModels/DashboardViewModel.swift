@@ -376,6 +376,7 @@ final class DashboardViewModel: ObservableObject {
         // Re-entrancy guard: prevent concurrent loads from init Task +
         // explicit call from QuestionnaireContainerView or reconnect.
         guard !isLoadingProfile else { return }
+        isLoadingProfile = true
 
         // L'app s'ouvre sur ce que l'appareil garde, sans attendre le réseau ;
         // la suite relit tout au serveur.
@@ -386,13 +387,13 @@ final class DashboardViewModel: ObservableObject {
         guard let session = await AuthService.shared.currentSession else {
             // Pas de session résolue : on a « essayé », on débloque le routing
             // pour ne pas rester coincé sur l'écran de chargement racine.
+            isLoadingProfile = false
             didFinishInitialLoad = true
             return
         }
 
         let userId = session.user.id.uuidString
         poserLeCompte(userId)
-        isLoadingProfile = true
         errorMessage = nil
 
         do {
