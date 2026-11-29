@@ -15,10 +15,24 @@ final class DashboardViewModel: ObservableObject {
             if analysisV2 != nil { marquerBilanRecu() }
             // Un bilan arrive (réseau, cache, test) : ses trois apports prennent
             // aussitôt le statut et le chiffre du calcul local.
-            if !alignementEnCours { alignerBilan() }
+            if !alignementEnCours {
+                alignerBilan()
+                memoriserBilan()
+            }
         }
     }
     private var alignementEnCours = false
+    /// Le profil vient du SERVEUR (lu, ou enregistré avec succès). Tant que non,
+    /// ce qui est à l'écran est vide ou vient de la copie de démarrage : rien
+    /// ne s'écrit en base à partir de là (`profilPretAEcrire`). Avant le
+    /// 29 nov. 2026, régler son poids après une lecture ratée enregistrait un
+    /// profil VIDE par-dessus le questionnaire.
+    @Published private(set) var profilLu = false
+    /// L'écran montre la copie gardée sur l'appareil, en attendant le serveur.
+    private var affichageDepuisLaCopie = false
+    /// Le profil tel que la copie le donnait : sert à reconnaître, quand le
+    /// serveur répond enfin, que rien n'a changé depuis.
+    private var profilDeLaCopie: UserProfile?
     /// Ce compte a déjà reçu un bilan, une fois, un jour. Règle d'Arthur du 8
     /// octobre 2026 : l'écran plein « 2 à 3 minutes » (`AnalysisGateView`)
     /// n'arrive qu'UNE seule fois, à la fin du tout premier questionnaire.
@@ -126,6 +140,13 @@ final class DashboardViewModel: ObservableObject {
     /// fait à la question en cours. À la fermeture de la feuille,
     /// l'utilisateur retrouve l'onglet d'où il est parti.
     func demarrerBilan() {
+        // Ce compte a déjà un bilan, mais son profil n'a pas pu être lu : le
+        // questionnaire partirait de zéro et remplacerait ses réponses.
+        if bilanDejaRecu, !profilLu {
+            ToastService.shared.confirmer("Ton profil n'a pas pu être lu. Vérifie ta connexion et réessaie.")
+            Task { await loadProfile() }
+            return
+        }
         questionnaireOuvert = true
     }
 
@@ -334,8 +355,15 @@ final class DashboardViewModel: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self, self.hasCompletedQuestionnaire, self.analysisV2 == nil else { return }
+            guard let self else { return }
             Task { @MainActor in
+                // Le profil n'a jamais pu être lu : on le relit d'abord.
+                guard self.profilLu else {
+                    AppLogger.database.info("Reconnect: profil jamais lu, nouvelle lecture")
+                    await self.loadProfile()
+                    return
+                }
+                guard self.hasCompletedQuestionnaire, self.analysisV2 == nil else { return }
                 AppLogger.analysis.info("Reconnect: retrying AI analysis")
                 await self.triggerAnalysis()
             }
@@ -348,50 +376,35 @@ final class DashboardViewModel: ObservableObject {
         // Re-entrancy guard: prevent concurrent loads from init Task +
         // explicit call from QuestionnaireContainerView or reconnect.
         guard !isLoadingProfile else { return }
+        isLoadingProfile = true
+
+        // L'app s'ouvre sur ce que l'appareil garde, sans attendre le réseau ;
+        // la suite relit tout au serveur.
+        if let locale = AuthService.shared.sessionLocale {
+            afficherLaCopie(userId: locale.user.id.uuidString)
+        }
 
         guard let session = await AuthService.shared.currentSession else {
             // Pas de session résolue : on a « essayé », on débloque le routing
             // pour ne pas rester coincé sur l'écran de chargement racine.
+            isLoadingProfile = false
             didFinishInitialLoad = true
             return
         }
 
         let userId = session.user.id.uuidString
-        if userIdCourant != userId {
-            userIdCourant = userId
-            bilanDejaRecu = UserDefaults.standard.bool(forKey: Self.cleBilanRecu(userId))
-        }
-        isLoadingProfile = true
+        poserLeCompte(userId)
         errorMessage = nil
 
         do {
             if let profileRow = try await databaseService.loadProfile(userId: userId) {
-                self.loadedEmail = profileRow.email ?? self.loadedEmail
-                if let questionnaireData = profileRow.questionnaireData {
-                    self.profile = questionnaireData
-                    self.hasCompletedQuestionnaire = questionnaireData.completed
-                } else {
-                    self.profile = .empty
-                    self.hasCompletedQuestionnaire = false
-                }
-                // Le prénom déjà connu du compte (inscription par e-mail OU Sign
-                // in with Apple → `profiles.first_name`) complète le questionnaire
-                // quand celui-ci n'en porte pas, pour ne PAS le redemander (App
-                // Review Guideline 4). Posé HORS du `else` : `questionnaire_data`
-                // n'est jamais nul en base (défaut `{}`), la branche du dessus ne
-                // s'exécutait donc jamais, et le prénom de l'inscription était
-                // redemandé à tout le monde.
-                self.profile.firstName = Prenom.retenu(
-                    questionnaire: self.profile.firstName,
-                    compte: profileRow.firstName
-                )
-                // `baseline_nutrient_scores` est une colonne sœur de
-                // `questionnaire_data` (pas imbriquée dedans) : on la fusionne
-                // manuellement dans le profil en mémoire.
-                self.profile.baselineNutrientScores = profileRow.baselineNutrientScores
+                poserLeProfilDuServeur(profileRow, userId: userId)
             }
         } catch {
-            errorMessage = "Impossible de charger ton profil pour le moment."
+            // Une copie est à l'écran : rien à dire, on relira au retour du réseau.
+            if !affichageDepuisLaCopie {
+                errorMessage = "Impossible de charger ton profil pour le moment."
+            }
             AppLogger.database.report(error, context: "Dashboard load profile")
         }
 
@@ -399,20 +412,19 @@ final class DashboardViewModel: ObservableObject {
 
         // Le journal des repas corrige les apports (étape 3) : lu AVANT le hash
         // du bilan, qui en dépend. Un échec laisse le seul questionnaire parler.
-        if hasCompletedQuestionnaire {
-            await chargerDonneesDuBilan(userId: userId)
-        }
-
-        // Pose le DERNIER bilan connu, MÊME si son hash n'est plus le bon —
-        // AVANT de débloquer le routing et de lancer l'analyse. Le hash dépend
-        // des repas des 14 derniers jours : noter un repas suffisait à le
-        // changer, et l'app rouvrait alors sur l'écran « 2 à 3 minutes »
-        // (incident du 7 oct. 2026). Désormais la gate plein écran ne s'ouvre
-        // que pour un tout premier bilan ; un bilan périmé reste affiché et
-        // `triggerAnalysis()` le remplace en arrière-plan (« Mise à jour de
+        //
+        // En même temps, pose le DERNIER bilan connu, MÊME si son hash n'est
+        // plus le bon — AVANT de débloquer le routing et de lancer l'analyse.
+        // Le hash dépend des repas des 14 derniers jours : noter un repas
+        // suffisait à le changer, et l'app rouvrait alors sur l'écran « 2 à 3
+        // minutes » (incident du 7 oct. 2026). Désormais la gate plein écran ne
+        // s'ouvre que pour un tout premier bilan ; un bilan périmé reste affiché
+        // et `triggerAnalysis()` le remplace en arrière-plan (« Mise à jour de
         // l'analyse… »). Lecture DB pure — aucun appel IA.
-        if hasCompletedQuestionnaire, analysisV2 == nil {
-            await poserDernierBilanConnu(userId: userId)
+        if hasCompletedQuestionnaire {
+            async let donnees: Void = chargerDonneesDuBilan(userId: userId)
+            async let bilan: Void = poserDernierBilanConnu(userId: userId)
+            _ = await (donnees, bilan)
         }
 
         #if DEBUG
@@ -444,12 +456,151 @@ final class DashboardViewModel: ObservableObject {
         // Runs concurrently — does not block AI analysis loading
         Task { await gamificationService.configure(userId: userId) }
 
-        // If questionnaire completed, trigger AI analysis
-        if hasCompletedQuestionnaire {
+        // If questionnaire completed, trigger AI analysis. Jamais sur la copie
+        // de démarrage : on ne paie pas une analyse d'un profil non vérifié.
+        if hasCompletedQuestionnaire, profilLu {
             await triggerAnalysis()
         }
 
         analyticsService.track(.dashboardViewed, properties: nil)
+    }
+
+    // MARK: - La copie de démarrage (29 nov. 2026)
+
+    /// Le compte courant. Un autre compte repart de rien.
+    private func poserLeCompte(_ userId: String) {
+        guard userIdCourant != userId else { return }
+        userIdCourant = userId
+        bilanDejaRecu = UserDefaults.standard.bool(forKey: Self.cleBilanRecu(userId))
+        profilLu = false
+        affichageDepuisLaCopie = false
+        profilDeLaCopie = nil
+    }
+
+    /// Montre le dernier profil, les derniers repas et le dernier bilan gardés
+    /// sur l'appareil. Sans copie (premier lancement), rien ne change.
+    private func afficherLaCopie(userId: String) {
+        poserLeCompte(userId)
+        #if DEBUG
+        // Captures « avant questionnaire » : la copie du compte d'audit, qui a
+        // un questionnaire, se montrerait avant que le mode ne l'efface.
+        if ProcessInfo.processInfo.arguments.contains("-captureDecouverte") { return }
+        #endif
+        guard !profilLu, !affichageDepuisLaCopie, !recapArme, !questionnaireOuvert,
+              let copie = CopieDeDemarrage.profil(userId: userId) else { return }
+        var garde = copie.profil
+        garde.baselineNutrientScores = copie.depart
+        profilDeLaCopie = garde
+        affichageDepuisLaCopie = true
+        profile = garde
+        hasCompletedQuestionnaire = garde.completed
+        if garde.completed {
+            let calendrier = Calendar.current
+            let aujourdhui = calendrier.startOfDay(for: Date())
+            let debut = calendrier.date(byAdding: .day, value: -(JournalApports.fenetreJours - 1), to: aujourdhui) ?? aujourdhui
+            let demain = calendrier.date(byAdding: .day, value: 1, to: aujourdhui) ?? aujourdhui
+            poserLesRepas(
+                CopieDeDemarrage.repas(userId: userId).filter { $0.consumedAt >= debut && $0.consumedAt < demain },
+                compositions: CompositionsStore.shared.connuesSansReseau()
+            )
+            if analysisV2 == nil, let bilan = CopieDeDemarrage.bilan(userId: userId), bilan.isValidV2 {
+                analysisV2 = bilan
+            }
+        }
+        computeLocalScores()
+        didFinishInitialLoad = true
+    }
+
+    /// Le profil complet d'une ligne `profiles` : le questionnaire, le prénom
+    /// du compte et les scores de départ.
+    ///
+    /// Le prénom déjà connu du compte (inscription par e-mail OU Sign in with
+    /// Apple → `profiles.first_name`) complète le questionnaire quand celui-ci
+    /// n'en porte pas, pour ne PAS le redemander (App Review Guideline 4).
+    /// `questionnaire_data` n'est jamais nul en base (défaut `{}`).
+    /// `baseline_nutrient_scores` est une colonne sœur de `questionnaire_data`
+    /// (pas imbriquée dedans) : fusionnée ici dans le profil en mémoire.
+    static func profil(depuis ligne: ProfileRow) -> UserProfile {
+        var lu = ligne.questionnaireData ?? .empty
+        lu.firstName = Prenom.retenu(questionnaire: lu.firstName, compte: ligne.firstName)
+        lu.baselineNutrientScores = ligne.baselineNutrientScores
+        return lu
+    }
+
+    private func poserLeProfilDuServeur(_ ligne: ProfileRow, userId: String) {
+        loadedEmail = ligne.email ?? loadedEmail
+        let lu = Self.profil(depuis: ligne)
+        profile = lu
+        hasCompletedQuestionnaire = lu.completed
+        // La copie montrait un bilan que le serveur ne connaît plus.
+        if affichageDepuisLaCopie, !lu.completed { analysisV2 = nil }
+        leServeurFaitFoi()
+        memoriserProfil(userId: userId)
+    }
+
+    /// Le profil en mémoire est celui du serveur : il peut s'écrire.
+    private func leServeurFaitFoi() {
+        profilLu = true
+        affichageDepuisLaCopie = false
+        profilDeLaCopie = nil
+    }
+
+    /// Le questionnaire vient d'être enregistré au serveur.
+    func adopterQuestionnaire(_ nouveau: UserProfile) {
+        profile = nouveau
+        leServeurFaitFoi()
+        memoriserProfil()
+    }
+
+    /// À appeler AVANT d'enregistrer le profil. Si le serveur n'a pas encore
+    /// été lu, on le lit maintenant : on n'écrit que si ce qui est à l'écran
+    /// vient bien de lui. Sinon (profil vide, ou modifié sur un autre
+    /// appareil), l'écran prend celui du serveur et le geste est à refaire.
+    func profilPretAEcrire() async -> Bool {
+        if profilLu { return true }
+        let copie = profilDeLaCopie
+        guard let session = await AuthService.shared.currentSession,
+              let ligne = (try? await databaseService.loadProfile(userId: session.user.id.uuidString)) ?? nil
+        else { return false }
+        // Le chargement de l'app a répondu entre-temps : l'écran est à jour.
+        let duServeur = Self.profil(depuis: ligne)
+        if profilLu { return copie == duServeur }
+        if copie == duServeur {
+            loadedEmail = ligne.email ?? loadedEmail
+            leServeurFaitFoi()
+            return true
+        }
+        poserLeProfilDuServeur(ligne, userId: session.user.id.uuidString)
+        computeLocalScores()
+        return false
+    }
+
+    /// Retour au premier plan : si le profil n'a toujours pas pu être lu au
+    /// serveur, on réessaie sans attendre un changement de réseau.
+    func relireSiBesoin() {
+        guard didFinishInitialLoad, !profilLu, userIdCourant != nil else { return }
+        Task { await loadProfile() }
+    }
+
+    /// Garde le profil sur l'appareil, seulement s'il vient du serveur et que
+    /// la personne est toujours connectée à ce compte.
+    func memoriserProfil(userId: String? = nil) {
+        guard profilLu, let userId = compteAGarder(userId) else { return }
+        CopieDeDemarrage.memoriser(profil: profile, userId: userId)
+    }
+
+    private func memoriserBilan() {
+        guard !affichageDepuisLaCopie, let bilan = analysisV2, bilan.isValidV2,
+              let userId = compteAGarder(nil) else { return }
+        CopieDeDemarrage.memoriser(bilan: bilan, userId: userId)
+    }
+
+    /// Une réponse du serveur peut arriver après la déconnexion : elle ne doit
+    /// pas réécrire une copie qui vient d'être effacée.
+    private func compteAGarder(_ userId: String?) -> String? {
+        guard let voulu = userId ?? userIdCourant,
+              AuthService.shared.sessionLocale?.user.id.uuidString == voulu else { return nil }
+        return voulu
     }
 
     // MARK: - Compute Local Scores
@@ -470,6 +621,9 @@ final class DashboardViewModel: ObservableObject {
             estimation = nil
             return
         }
+
+        // Seulement le profil d'un vrai compte (lu au serveur, ou sa copie).
+        if profilLu || affichageDepuisLaCopie { EchelleApports.memoriser(profile) }
 
         healthScore = HealthCalculator.calculateHealthScore(profile: profile)
         estimation = EstimateurApports.partage?.estimer(ProfilEstimation(profile: profile), journees: journeesNotees)
@@ -634,8 +788,9 @@ final class DashboardViewModel: ObservableObject {
     /// Lit tout ce qui entre dans le hash du bilan, en plus du profil : le
     /// journal des repas et la prise de sang. Retient si une lecture a échoué.
     func chargerDonneesDuBilan(userId: String) async {
-        let journalLu = await chargerJournal(userId: userId)
-        let sangLu = await chargerPriseDeSang(userId: userId)
+        async let journal = chargerJournal(userId: userId)
+        async let sang = chargerPriseDeSang(userId: userId)
+        let (journalLu, sangLu) = await (journal, sang)
         donneesDuBilanChargees = true
         donneesDuBilanIncompletes = !(journalLu && sangLu)
     }
@@ -743,12 +898,16 @@ final class DashboardViewModel: ObservableObject {
         // Même mesure que le Journal : la composition exacte des aliments
         // quand la base la connaît, ce que le repas avait enregistré sinon.
         let compositions = await CompositionsStore.shared.completer(pour: repas)
+        poserLesRepas(repas, compositions: compositions)
+        return true
+    }
+
+    private func poserLesRepas(_ repas: [MealJournalService.MealRecord], compositions: Compositions) {
         journeesNotees = LectureEstimation.journees(MesuresRepas.journees(repas: repas, compositions: compositions))
         observationsJournal = JournalApports.observations(
             repas: MesuresRepas.repasPrecises(repas, compositions: compositions),
             profil: profile
         )
-        return true
     }
 
     /// Un repas vient d'être noté, modifié ou retiré : les chiffres se refont
@@ -791,6 +950,9 @@ final class DashboardViewModel: ObservableObject {
     private func captureBaselineIfNeeded() {
         // Un départ d'un autre calcul ne se compare pas : il est recapturé.
         guard baselineApports == nil, !nutrientScores.isEmpty else { return }
+        // La copie de l'appareil ne décide pas du départ : le serveur en a
+        // peut-être un.
+        guard !affichageDepuisLaCopie else { return }
 
         var baseline = nutrientScores
         baseline[CalculApports.cleDuDepart] = CalculApports.empreinte
@@ -845,8 +1007,6 @@ final class DashboardViewModel: ObservableObject {
         // would stay on screen overlapping the loading spinner.
         errorMessage = nil
 
-        analyticsService.track(.analysisStarted, properties: nil)
-
         // Bilan v2 : part EN PARALLÈLE de l'appel v7 (deux tâches distinctes
         // sur le même endpoint). v2 nourrit le nouvel écran Bilan et n'est pas
         // bloqué par le v7 ; il gère son propre état (isLoadingAnalysisV2).
@@ -867,11 +1027,6 @@ final class DashboardViewModel: ObservableObject {
                 // Le v7 renvoie les scores du seul questionnaire : on garde
                 // ceux du registre, corrigés par le journal.
                 self.nutrientScores = registre.mapValues(\.score)
-
-                analyticsService.track(.analysisCompleted, properties: [
-                    "health_score": healthScore,
-                    "deficiencies_count": merged.topDeficiencies.count,
-                ])
             } else {
                 // Réponse IA inexploitable (nil après sanitization/validation) :
                 // ce n'est PAS un succès. Les scores locaux restent affichés,
@@ -1008,8 +1163,9 @@ final class DashboardViewModel: ObservableObject {
     /// Persiste l'avatar morphologique choisi dans `questionnaire_data` (JSONB)
     /// sans toucher email/first_name. UPDATE uniquement (policy RLS).
     func saveAvatarKey(_ key: String) {
-        profile.avatarKey = key
         Task {
+            guard await profilPretAEcrire() else { return }
+            profile.avatarKey = key
             guard let session = await AuthService.shared.currentSession else { return }
             let userId = session.user.id.uuidString
             let email = session.user.email ?? loadedEmail
@@ -1020,6 +1176,7 @@ final class DashboardViewModel: ObservableObject {
                     firstName: profile.firstName,
                     questionnaireData: profile
                 )
+                memoriserProfil()
             } catch {
                 AppLogger.database.report(error, context: "Save avatar key")
             }
@@ -1033,6 +1190,12 @@ final class DashboardViewModel: ObservableObject {
     /// l'écriture échoue, le profil retrouve ses valeurs d'avant : l'écran ne
     /// ment pas sur ce qui est enregistré.
     func enregistrerPoids(actuel: String, souhaite: String) async {
+        guard await profilPretAEcrire() else {
+            if !Task.isCancelled {
+                ToastService.shared.confirmer("Poids non enregistré. Vérifie ta connexion et réessaie.")
+            }
+            return
+        }
         let avant = (actuel: profile.weight, souhaite: profile.targetWeight)
         guard avant.actuel != actuel || avant.souhaite != souhaite else { return }
         profile.weight = actuel
@@ -1047,6 +1210,7 @@ final class DashboardViewModel: ObservableObject {
                 firstName: profile.firstName,
                 questionnaireData: profile
             )
+            memoriserProfil()
             // Le poids pèse sur les besoins, donc sur les apports : on recalcule.
             computeLocalScores()
         } catch {

@@ -231,14 +231,11 @@ final class GamificationService: ObservableObject {
         let calendar = Calendar.current
         let daysSince = calendar.dateComponents([.day], from: calendar.startOfDay(for: last), to: calendar.startOfDay(for: Date())).day ?? 0
 
-        if daysSince > 1 {
-            // Missed days — use freeze if available, otherwise reset streak
-            if freezesRemaining > 0 {
-                freezesUsedThisMonth += 1
-                // Streak preserved via freeze
-            } else {
-                currentStreak = 0
-            }
+        // Les jokers se comptent au pointage, pas ici : cette fonction tourne à
+        // chaque lancement, et une seule absence en brûlait un par ouverture,
+        // puis un autre au pointage (audit du 29 nov. 2026).
+        if daysSince > 1, daysSince - 1 > freezesRemaining {
+            currentStreak = 0
             saveState()
         }
     }
@@ -257,6 +254,7 @@ final class GamificationService: ObservableObject {
     }
 
     func recordCheckin() {
+        resetMonthlyFreezes()
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
 
@@ -266,11 +264,12 @@ final class GamificationService: ObservableObject {
                 return // Already checked in today
             }
             let daysSince = calendar.dateComponents([.day], from: lastDay, to: today).day ?? 0
-            if daysSince == 1 {
+            let joursManques = daysSince - 1
+            if joursManques <= 0 {
                 currentStreak += 1
-            } else if freezesRemaining > 0 {
-                // Missed day(s) but freeze available — preserve streak
-                freezesUsedThisMonth += 1
+            } else if joursManques <= freezesRemaining {
+                // Un joker par jour manqué : la série tient.
+                freezesUsedThisMonth += joursManques
                 currentStreak += 1
             } else {
                 currentStreak = 1

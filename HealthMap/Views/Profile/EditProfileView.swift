@@ -330,7 +330,7 @@ struct EditProfileView: View {
 
     private func stepsDisplay(_ snap: HealthKitService.HealthSnapshot?) -> String {
         guard let steps = snap?.steps else { return "—" }
-        return "\(steps) pas"
+        return "\(steps) pas par jour"
     }
 
     private func weightDisplay(_ snap: HealthKitService.HealthSnapshot?) -> String {
@@ -484,6 +484,23 @@ struct EditProfileView: View {
             return
         }
 
+        // Un profil qui n'a pas été lu au serveur ne s'enregistre pas : il
+        // remplacerait les réponses de la personne.
+        let modifie = dashboardVM.profile
+        guard await dashboardVM.profilPretAEcrire() else {
+            isSaving = false
+            if dashboardVM.profilLu {
+                // Le serveur avait autre chose : l'écran montre ses réponses.
+                originalProfile = dashboardVM.profile
+                saveError = "Ton profil avait changé sur un autre appareil. Il est à jour : refais ta modification."
+            } else {
+                saveError = "Connexion indisponible. Réessaie dans un instant."
+            }
+            HapticService.shared.error()
+            return
+        }
+        dashboardVM.profile = modifie
+
         let userId = session.user.id.uuidString
         let email = session.user.email ?? ""
 
@@ -496,6 +513,7 @@ struct EditProfileView: View {
                     questionnaireData: dashboardVM.profile
                 )
             }
+            dashboardVM.memoriserProfil()
 
             // Recompute local scores avec le nouveau profile
             dashboardVM.computeLocalScores()

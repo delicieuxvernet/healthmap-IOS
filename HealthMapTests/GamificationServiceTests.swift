@@ -60,6 +60,32 @@ final class GamificationServiceTests: XCTestCase {
         XCTAssertEqual(sut.totalCheckins, 1, "Same-day checkin should not increment total")
     }
 
+    // MARK: - Jokers (audit du 29 nov. 2026)
+
+    /// Deux jours manqués, deux jokers : la série tient, une seule fois payée.
+    func testUnJokerParJourManque() {
+        sut.currentStreak = 5
+        sut.totalCheckins = 5
+        sut.lastCheckinDate = Calendar.current.date(byAdding: .day, value: -3, to: Date())
+
+        sut.recordCheckin()
+
+        XCTAssertEqual(sut.currentStreak, 6)
+        XCTAssertEqual(sut.freezesUsedThisMonth, 2)
+    }
+
+    /// Plus de jours manqués que de jokers : la série repart, sans en dépenser.
+    func testTropDeJoursManquesFontRepartirLaSerie() {
+        sut.currentStreak = 5
+        sut.totalCheckins = 5
+        sut.lastCheckinDate = Calendar.current.date(byAdding: .day, value: -4, to: Date())
+
+        sut.recordCheckin()
+
+        XCTAssertEqual(sut.currentStreak, 1)
+        XCTAssertEqual(sut.freezesUsedThisMonth, 0)
+    }
+
     // MARK: - Badge Unlocking
 
     /// The firstCheckin badge should unlock after the first ever checkin.

@@ -220,10 +220,13 @@ enum AlimentsDeReference {
     static func apport(
         _ aliment: AlimentDeReference,
         nutriment id: String,
-        compositions: Compositions
+        compositions: Compositions,
+        facteurs: [String: Double] = EchelleApports.facteurs()
     ) -> Int? {
         guard let pour100g = compositions[aliment.foodId]?.apports[id],
               let reference = MealJournalService.canonRDA[id], reference > 0 else { return nil }
-        return Int((max(0, pour100g) * aliment.grammes / 100 / reference * 100).rounded())
+        let generique = max(0, pour100g) * aliment.grammes / 100 / reference * 100
+        // Au besoin de la personne, comme les repas notés (`EchelleApports`).
+        return Int((generique * (facteurs[id] ?? 1)).rounded())
     }
 }

@@ -250,12 +250,12 @@ final class DataExportService {
     /// minutes (délais hérités du client : 210 à 300 s). Même patron que
     /// `AIAnalysisService`. Rejouable sans danger (lecture seule).
     private func chargerExportServeur() async -> ServeurJSON? {
-        let client: SupabaseClient = SupabaseService.shared.client
+        let fonctions = SupabaseService.shared.functions
         let delai = Self.delaiServeur
         do {
             return try await withThrowingTaskGroup(of: ServeurJSON.self) { groupe in
                 groupe.addTask {
-                    try await client.functions.invoke("export-user-data")
+                    try await fonctions.invoke("export-user-data")
                 }
                 groupe.addTask {
                     try await Task.sleep(for: delai)

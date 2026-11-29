@@ -113,7 +113,7 @@ final class PriseDeSangService {
     private func envoyer(_ fichier: Fichier) async throws -> PriseDeSang {
         do {
             let reponse: Reponse = try await TacheProtegee.executer("Prise de sang") {
-                try await client.functions.invoke(
+                try await SupabaseService.shared.functions.invoke(
                     "analyze-blood-report",
                     options: .init(body: Body(fichier: fichier.donnees.base64EncodedString(), typeMime: fichier.typeMime))
                 )

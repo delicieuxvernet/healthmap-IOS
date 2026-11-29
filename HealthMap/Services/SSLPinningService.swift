@@ -28,12 +28,23 @@ final class SSLPinningService: NSObject {
         // à 30 s → fausse « erreur réseau » alors que le serveur finissait + cachait le
         // bilan (d'où un retry qui « marchait » via le cache). Le vrai timeout métier de
         // l'appel IA reste porté côté `AIAnalysisService` (garde à 185 s) ; on dimensionne
-        // donc la session AU-DESSUS pour ne plus jamais l'étrangler. NB : session partagée
-        // par tous les appels Supabase, mais `timeoutIntervalForRequest` est un délai
-        // d'INACTIVITÉ (reset à chaque octet reçu) → sans effet sur le chemin nominal d'une
-        // requête rapide ; il ne mord qu'en cas de serveur silencieux (rare).
+        // donc la session AU-DESSUS pour ne plus jamais l'étrangler. Réservée aux
+        // fonctions depuis le 29 nov. 2026 (`SupabaseService.functions`) ; le reste
+        // passe par `sessionCourte`.
         config.timeoutIntervalForRequest = 210
         config.timeoutIntervalForResource = 300
+        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }()
+
+    /// La base et la connexion : des réponses de quelques centaines de
+    /// millisecondes. Les 210 s ci-dessus ne valent que pour les fonctions ;
+    /// elles laissaient un écran attendre plus de trois minutes un réseau mort
+    /// (renouvellement de session de 93 s le 28 nov. 2026).
+    lazy var sessionCourte: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.tlsMinimumSupportedProtocolVersion = .TLSv12
+        config.timeoutIntervalForRequest = 25
+        config.timeoutIntervalForResource = 60
         return URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }()
 

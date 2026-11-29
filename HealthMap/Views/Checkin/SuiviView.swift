@@ -674,7 +674,7 @@ struct SuiviView: View {
     /// sans repas n'a pas de point.
     private func courbeApport(_ apport: EnrichedNutrient, axe: Int) -> ProgresCourbeApport {
         ProgresCourbeApport(
-            valeurs: SuiviEngineV4.microDailySeries(fortnight: journal.fortnight, id: apport.id, days: axe)
+            valeurs: SuiviEngineV4.microDailySeries(fortnight: journal.quinzainePersonnelle, id: apport.id, days: axe)
                 .map(\.value),
             teinte: Color.nutrientColor(for: apport.id),
             nom: NomNutriment.possessif(id: apport.id, nom: apport.label)
@@ -1146,7 +1146,7 @@ struct SuiviView: View {
         // Tant qu'elle n'est pas capturée, on passe [:] : avant = après, aucun
         // écart affiché (évite un socle transitoire faux).
         let baseline = dashboardVM.baselineApports ?? [:]
-        let mesures = SuiviEngineV4.nutrientCoverage(fortnight: journal.fortnight,
+        let mesures = SuiviEngineV4.nutrientCoverage(fortnight: journal.quinzainePersonnelle,
                                                      focusIds: weakNutrientIds,
                                                      baseline: baseline)
         // « Avant » est le score du premier bilan. « Après » doit être la MÊME

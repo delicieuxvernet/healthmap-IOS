@@ -1,4 +1,5 @@
-import Foundation
+import Combine
+import UIKit
 
 /// Journal alimentaire du jour : charge les repas, calcule les totaux,
 /// gère l'ajout manuel et la suppression. Lecture/écriture via
@@ -39,6 +40,30 @@ final class MealJournalViewModel: ObservableObject {
 
     private let service = MealJournalService.shared
 
+    /// Le jour « aujourd'hui » au dernier passage : sert à suivre minuit.
+    private var jourConnu = Calendar.current.startOfDay(for: Date())
+    private var suiviDuJour: AnyCancellable?
+
+    init() {
+        // App gardée ouverte en arrière-plan toute la nuit : au réveil,
+        // « Aujourd'hui » est le bon jour. Seulement au retour au premier plan :
+        // à minuit pile, la personne finit peut-être de noter son dîner.
+        suiviDuJour = NotificationCenter.default
+            .publisher(for: UIApplication.willEnterForegroundNotification)
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in self?.suivreLeJour() }
+            }
+    }
+
+    private func suivreLeJour(maintenant: Date = Date()) {
+        let aujourdhui = Calendar.current.startOfDay(for: maintenant)
+        guard aujourdhui != jourConnu else { return }
+        let regardaitAujourdhui = Calendar.current.isDate(selectedDay, inSameDayAs: jourConnu)
+        jourConnu = aujourdhui
+        if regardaitAujourdhui { selectedDay = aujourdhui }
+        Task { await load() }
+    }
+
     /// La quinzaine a-t-elle été chargée au moins une fois ? Tant que non, les
     /// bornes ci-dessus valent « aujourd'hui » sans que rien ne soit en main.
     private var quinzaineChargee = false
@@ -71,13 +96,34 @@ final class MealJournalViewModel: ObservableObject {
     private var cacheDayNutrientIds: [String]?
     private var cacheDayMicroPct: [String: Int] = [:]
     private var cacheMicros: (contexte: ContexteMicros, tableau: TableauMicros)?
+    private var cachePersonnel: (facteurs: [String: Double], quinzaine: [MealJournalService.MealRecord])?
 
     private func invaliderJour() {
+        cachePersonnel = nil
         cacheDayMeals = nil
         cacheDayTotaux = nil
         cacheDayNutrientIds = nil
         cacheDayMicroPct = [:]
         cacheMicros = nil
+    }
+
+    // MARK: - Les repas, à l'échelle de la personne
+
+    /// La quinzaine avec les dix apports en part du besoin de la PERSONNE
+    /// (`EchelleApports`) : ce que lisent le score de la semaine, les courbes
+    /// de Progrès et la carte d'un repas noté. Le tableau des micronutriments
+    /// garde `fortnight` : il convertit lui-même.
+    var quinzainePersonnelle: [MealJournalService.MealRecord] {
+        let facteurs = EchelleApports.facteurs()
+        if let cachePersonnel, cachePersonnel.facteurs == facteurs { return cachePersonnel.quinzaine }
+        let quinzaine = EchelleApports.repas(fortnight, compositions: compositions, facteurs: facteurs)
+        cachePersonnel = (facteurs, quinzaine)
+        return quinzaine
+    }
+
+    /// Les repas donnés, à l'échelle de la personne.
+    func personnels(_ repas: [MealJournalService.MealRecord]) -> [MealJournalService.MealRecord] {
+        EchelleApports.repas(repas, compositions: compositions, facteurs: EchelleApports.facteurs())
     }
 
     // MARK: - Micronutriments du jour affiché
@@ -109,25 +155,24 @@ final class MealJournalViewModel: ObservableObject {
 
     // MARK: - Chargement
 
-    /// Requête en vol, PARTAGÉE par tous les journaux montés en même temps.
-    /// Le Bilan, le Suivi et le Scan détiennent chacun leur ViewModel et
-    /// appellent `load()` à leur montage : les cinq onglets étant montés dès le
-    /// lancement, le démarrage à froid lançait trois fois la MÊME requête de
-    /// quinzaine, sur le chemin critique. Idem après chaque scan
-    /// (`.healthmapMealScanned` est écouté par les trois).
-    /// Isolé @MainActor comme la classe : pas de course possible.
-    private static var volEnCours: (cle: String, debut: Date, tache: Task<[MealJournalService.MealRecord], Error>)?
-
-    /// Instant de la dernière écriture connue du journal (repas enregistré,
-    /// quantité modifiée, ligne supprimée). Une requête PARTIE AVANT cette date
-    /// ne peut pas contenir l'écriture : on ne la rejoint jamais, on en lance
-    /// une neuve. Sans cette borne, le partage aurait pu servir des données
-    /// périmées à l'écran juste après un scan.
-    private static var derniereEcriture = Date.distantPast
+    // Les lectures qui se recouvrent (Journal, Progrès, Bilan, rappels) n'en
+    // font plus qu'une : voir `LecturesDuJournal`, dans le service.
 
     /// À appeler juste avant de signaler un changement du journal.
     static func signalerEcriture() {
-        derniereEcriture = Date()
+        LecturesDuJournal.partage.signalerEcriture()
+    }
+
+    /// Les derniers repas gardés sur l'appareil, le temps que le serveur
+    /// réponde (ou tant qu'il ne répond pas) : hors-ligne, le Journal affichait
+    /// 0 kcal comme si rien n'avait été noté.
+    private func afficherLaCopie(userId: String) {
+        guard !quinzaineChargee, fortnight.isEmpty else { return }
+        let repas = CopieDeDemarrage.repas(userId: userId)
+        guard !repas.isEmpty else { return }
+        compositions = CompositionsStore.shared.connuesSansReseau()
+        fortnight = repas
+        meals = repas.filter { Calendar.current.isDateInToday($0.consumedAt) }
     }
 
     func load() async {
@@ -137,6 +182,7 @@ final class MealJournalViewModel: ObservableObject {
             return
         }
         isLoading = true
+        afficherLaCopie(userId: userId)
         do {
             let cal = Calendar.current
             let week = WeekScoreEngine.currentWeekInterval(containing: Date())
@@ -155,36 +201,35 @@ final class MealJournalViewModel: ObservableObject {
             // l'écran jusqu'au prochain `load()`.
             let lendemainDuJour = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: selectedDay))
                 ?? cal.startOfDay(for: selectedDay)
-            let to = max(week.end, lendemainDuJour)
-            let cle = "\(userId)|\(from.timeIntervalSince1970)|\(to.timeIntervalSince1970)"
-            let tache: Task<[MealJournalService.MealRecord], Error>
-            if let vol = Self.volEnCours, vol.cle == cle, vol.debut > Self.derniereEcriture {
-                tache = vol.tache
-            } else {
-                let service = self.service
-                tache = Task { try await service.loadRange(userId: userId, from: from, to: to) }
-                Self.volEnCours = (cle, Date(), tache)
-            }
-            // On ne retire QUE sa propre requête : une écriture survenue
-            // pendant le vol a pu en faire démarrer une plus fraîche.
-            defer { if Self.volEnCours?.tache == tache { Self.volEnCours = nil } }
-            let all = try await tache.value
+            // Et jusqu'à l'horizon des rappels, qui réutilisent cette lecture.
+            let horizon = cal.date(byAdding: .day, value: RappelsPersonnalises.horizonJours + 1,
+                                   to: cal.startOfDay(for: Date())) ?? lendemainDuJour
+            let to = max(week.end, lendemainDuJour, horizon)
+            let all = try await service.loadRange(userId: userId, from: from, to: to)
             // Les archives qui recouvrent la fenêtre rechargée sont périmées
             // (repas supprimés ou modifiés depuis) : la quinzaine fait foi.
             let ids = Set(all.map(\.id))
             archives.removeAll { ids.contains($0.id) || ($0.consumedAt >= from && $0.consumedAt < to) }
             fortnight = all
             quinzaineChargee = true
+            CopieDeDemarrage.memoriser(repas: all, userId: userId)
             // Le brief du jour se calcule sur cette même quinzaine : on la garde
             // sur le téléphone pour qu'il s'affiche demain matin SANS attendre
             // le réseau (retour d'Arthur du 19 sept. : « il arrive au bout
             // d'une minute »).
-            BriefDuJourStore.memoriserRepas(all)
+            BriefDuJourStore.memoriserRepas(EchelleApports.repas(
+                all,
+                compositions: CompositionsStore.shared.connuesSansReseau(),
+                facteurs: EchelleApports.facteurs()
+            ))
             // Et les widgets : les calories par repas d'aujourd'hui.
             SynchroWidgets.memoriserRepas(all)
             meals = all.filter { Calendar.current.isDateInToday($0.consumedAt) }
             jourLePlusAncienCharge = min(jourLePlusAncienCharge, cal.startOfDay(for: from))
             jourLePlusRecentCharge = max(jourLePlusRecentCharge, cal.startOfDay(for: to))
+            // On regarde un jour plus ancien que la quinzaine : il se relit
+            // aussi, sinon un ajout ou un retrait n'y apparaissait pas.
+            if selectedDay < from { await relireLArchive(du: selectedDay) }
         } catch {
             AppLogger.database.warning("Journal load failed: \(error.localizedDescription, privacy: .public)")
         }
@@ -192,6 +237,17 @@ final class MealJournalViewModel: ObservableObject {
         // Après l'affichage des repas : les micronutriments arrivent ensuite,
         // sans retarder le Journal.
         await chargerCompositions()
+    }
+
+    /// Relit UN jour d'archive au serveur, et remplace ce qu'on en avait.
+    private func relireLArchive(du date: Date) async {
+        let debut = cal.startOfDay(for: date)
+        guard let userId = AuthService.shared.cachedCurrentUserIdString,
+              let fin = cal.date(byAdding: .day, value: 1, to: debut),
+              let repas = try? await service.loadRange(userId: userId, from: debut, to: fin) else { return }
+        let quinzaine = Set(fortnight.map(\.id))
+        archives.removeAll { $0.consumedAt >= debut && $0.consumedAt < fin }
+        archives.append(contentsOf: repas.filter { !quinzaine.contains($0.id) })
     }
 
     // MARK: - Mutations
@@ -215,41 +271,78 @@ final class MealJournalViewModel: ObservableObject {
                 slot: slot,
                 consumedAt: horodatageDeSaisie(slot: slot)
             )
+            Self.signalerEcriture()
             await load()
             Self.postJournalChanged()
         } catch {
+            ToastService.shared.confirmer("Repas non enregistré. Vérifie ta connexion et réessaie.")
             AppLogger.database.warning("Journal add failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
-    /// Une seule ÉCRITURE journal à la fois (suppression, quantité, ajout) :
-    /// deux mutations rapprochées sur des données périmées écriraient des
-    /// états incohérents (revue P1).
-    private var writeInFlight = false
+    /// Les ÉCRITURES du journal (suppression, quantité, ajout) passent une par
+    /// une, dans l'ordre des gestes : deux mutations simultanées sur des données
+    /// périmées écriraient des états incohérents (revue P1). Avant le 29 nov.
+    /// 2026, un geste fait pendant qu'un autre s'enregistrait était ignoré en
+    /// silence ; il attend maintenant son tour.
+    private var derniereEcriture: Task<Void, Never>?
+
+    private func aSonTour<T: Sendable>(_ ecriture: @escaping @MainActor () async -> T) async -> T {
+        let precedente = derniereEcriture
+        let tache = Task { @MainActor () -> T in
+            await precedente?.value
+            return await ecriture()
+        }
+        derniereEcriture = Task { _ = await tache.value }
+        return await tache.value
+    }
+
+    /// L'aliment tel qu'il est MAINTENANT : un geste qui a attendu son tour a
+    /// été fait sur une ligne que le précédent a pu changer (deux réglages de
+    /// quantité de suite). Pure — testable sans I/O.
+    nonisolated static func alimentActuel(
+        _ row: MealJournalRow,
+        dans repas: [MealJournalService.MealRecord]
+    ) -> MealJournalService.FoodEntry? {
+        guard let index = row.itemIndex, row.record.items.indices.contains(index) else { return nil }
+        let vu = row.record.items[index]
+        guard let frais = repas.first(where: { $0.id == row.record.id })?.items else { return vu }
+        if frais.contains(vu) { return vu }
+        if frais.indices.contains(index), frais[index].name == vu.name { return frais[index] }
+        return vu
+    }
+
+    /// Lignes dont la suppression est demandée et pas encore faite : un second
+    /// toucher sur la même ne retire pas un autre aliment du même nom.
+    private var suppressionsEnCours: Set<String> = []
 
     /// Supprime une LIGNE du journal : l'aliment seul quand le repas porte le
     /// détail par aliment (la ligne `meal_scans` est relue puis réécrite,
     /// agrégats recomposés), le repas entier sinon (soft delete).
     func delete(_ row: MealJournalRow) async {
-        guard !writeInFlight else { return }
-        writeInFlight = true
-        defer { writeInFlight = false }
-        do {
-            if row.deletesWholeRecord {
-                try await service.softDelete(id: row.record.id)
-                meals.removeAll { $0.id == row.record.id }
-                fortnight.removeAll { $0.id == row.record.id }
-            } else if let idx = row.itemIndex, row.record.items.indices.contains(idx) {
-                let removed = try await service.deleteItem(recordId: row.record.id,
-                                                           item: row.record.items[idx])
-                if !removed {
-                    AppLogger.database.info("Journal deleteItem: item introuvable (état périmé), rien écrit")
+        guard suppressionsEnCours.insert(row.id).inserted else { return }
+        await aSonTour { @MainActor [self] () async -> Void in
+            defer { suppressionsEnCours.remove(row.id) }
+            do {
+                if row.deletesWholeRecord {
+                    try await service.softDelete(id: row.record.id)
+                    Self.signalerEcriture()
+                    meals.removeAll { $0.id == row.record.id }
+                    fortnight.removeAll { $0.id == row.record.id }
+                    archives.removeAll { $0.id == row.record.id }
+                } else if let aliment = Self.alimentActuel(row, dans: repasCharges) {
+                    let removed = try await service.deleteItem(recordId: row.record.id, item: aliment)
+                    if !removed {
+                        AppLogger.database.info("Journal deleteItem: item introuvable (état périmé), rien écrit")
+                    }
+                    Self.signalerEcriture()
+                    await load()
                 }
-                await load()
+                Self.postJournalChanged()
+            } catch {
+                ToastService.shared.confirmer("Suppression non enregistrée. Vérifie ta connexion et réessaie.")
+                AppLogger.database.warning("Journal delete failed: \(error.localizedDescription, privacy: .public)")
             }
-            Self.postJournalChanged()
-        } catch {
-            AppLogger.database.warning("Journal delete failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -257,21 +350,23 @@ final class MealJournalViewModel: ObservableObject {
     /// persisté, agrégats recomposés. Ne fait rien si la ligne n'est pas
     /// éditable (pas de portion de base) ou si l'état a changé entre-temps.
     func updateQuantity(_ row: MealJournalRow, grams: Double) async {
-        guard !writeInFlight, grams > 0,
-              let idx = row.itemIndex, row.record.items.indices.contains(idx) else { return }
-        writeInFlight = true
-        defer { writeInFlight = false }
-        do {
-            let updated = try await service.updateItemQuantity(recordId: row.record.id,
-                                                               item: row.record.items[idx],
-                                                               newGrams: grams)
-            if !updated {
-                AppLogger.database.info("Journal updateQuantity: item introuvable/inéditable, rien écrit")
+        guard grams > 0, row.itemIndex != nil else { return }
+        await aSonTour { @MainActor [self] () async -> Void in
+            guard let aliment = Self.alimentActuel(row, dans: repasCharges) else { return }
+            do {
+                let updated = try await service.updateItemQuantity(recordId: row.record.id,
+                                                                   item: aliment,
+                                                                   newGrams: grams)
+                if !updated {
+                    AppLogger.database.info("Journal updateQuantity: item introuvable/inéditable, rien écrit")
+                }
+                Self.signalerEcriture()
+                await load()
+                Self.postJournalChanged()
+            } catch {
+                ToastService.shared.confirmer("Quantité non enregistrée. Vérifie ta connexion et réessaie.")
+                AppLogger.database.warning("Journal updateQuantity failed: \(error.localizedDescription, privacy: .public)")
             }
-            await load()
-            Self.postJournalChanged()
-        } catch {
-            AppLogger.database.warning("Journal updateQuantity failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -282,34 +377,37 @@ final class MealJournalViewModel: ObservableObject {
     func addFood(detail: MealJournalService.FoodDetail,
                  grams: Double,
                  slot: MealJournalService.MealSlot) async -> Bool {
-        guard !writeInFlight,
-              let userId = AuthService.shared.cachedCurrentUserIdString,
+        guard let userId = AuthService.shared.cachedCurrentUserIdString,
               let entry = MealJournalService.entry(for: detail, grams: grams) else { return false }
-        writeInFlight = true
-        defer { writeInFlight = false }
-        do {
-            try await TacheProtegee.executer("Ajout d'un aliment") {
-                try await service.insertFood(
-                    userId: userId,
-                    entry: entry,
-                    slot: slot,
-                    consumedAt: horodatageDeSaisie(slot: slot)
-                )
+        // Le jour et l'heure du geste, pas ceux de son tour.
+        let quand = horodatageDeSaisie(slot: slot)
+        return await aSonTour { @MainActor [self] () async -> Bool in
+            do {
+                try await TacheProtegee.executer("Ajout d'un aliment") {
+                    try await service.insertFood(
+                        userId: userId,
+                        entry: entry,
+                        slot: slot,
+                        consumedAt: quand
+                    )
+                }
+                Self.signalerEcriture()
+                await load()
+                Self.postJournalChanged()
+                return true
+            } catch {
+                AppLogger.database.report(error, context: "Journal addFood")
+                return false
             }
-            await load()
-            Self.postJournalChanged()
-            return true
-        } catch {
-            AppLogger.database.report(error, context: "Journal addFood")
-            return false
         }
     }
 
     /// Le journal a changé (ajout/suppression) → mêmes écouteurs que la fin
     /// d'un scan (accueil Scan, Bilan, Suivi, Plan rechargent leurs données).
     /// Nom hérité : `.healthmapMealScanned` signifie « journal modifié ».
+    /// L'écriture a déjà été signalée (`signalerEcriture`) avant la relecture :
+    /// les autres écrans réutilisent celle-ci au lieu d'en relancer une.
     private static func postJournalChanged() {
-        signalerEcriture()
         NotificationCenter.default.post(name: .healthmapMealScanned, object: nil)
     }
 

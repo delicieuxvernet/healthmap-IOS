@@ -234,8 +234,8 @@ struct JournalView: View {
               !GamificationService.shared.isZenMode else { return }
         guard entres.count == 1, let nouveau = entres.first,
               let gratification = GratificationRepas.calculer(
-                nouveau: nouveau,
-                repasDuJour: journal.dayMeals,
+                nouveau: journal.personnels([nouveau]).first ?? nouveau,
+                repasDuJour: journal.personnels(journal.dayMeals),
                 apportsARenforcer: dashboardVM.apportsEnAlerte,
                 quinzaine: journal.fortnight
               ) else { return }
@@ -255,8 +255,8 @@ struct JournalView: View {
     /// chargé (aucun réseau) : la feuille s'en sert pour ses étiquettes.
     private func gratificationDe(_ repas: MealJournalService.MealRecord) -> GratificationRepas? {
         GratificationRepas.calculer(
-            nouveau: repas,
-            repasDuJour: journal.dayMeals,
+            nouveau: journal.personnels([repas]).first ?? repas,
+            repasDuJour: journal.personnels(journal.dayMeals),
             apportsARenforcer: dashboardVM.apportsEnAlerte,
             quinzaine: journal.fortnight
         )
@@ -507,7 +507,7 @@ struct JournalView: View {
                 } message: {
                     Text(SpeechCaptureService.autorisationsRefusees
                          ? "Le micro ou la reconnaissance vocale sont bloqués pour Kiwio. Réactive-les dans les Réglages pour dicter tes repas."
-                         : "Pour transformer ta voix en repas, Kiwio a besoin du micro et de la reconnaissance vocale. Rien ne quitte ton téléphone : l'audio est transcrit puis effacé.")
+                         : "Pour transformer ta voix en repas, Kiwio a besoin du micro et de la reconnaissance vocale. L'audio est transcrit puis effacé ; seul le texte est envoyé à Kiwio pour reconnaître tes aliments.")
                 }
                 // Ouvert par le routage (« scanner » = le Journal, saisie dépliée).
                 .onReceive(NotificationCenter.default.publisher(for: .healthmapOuvrirAjout)) { _ in

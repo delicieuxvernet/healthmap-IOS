@@ -47,7 +47,7 @@ extension DatabaseService {
         // (logs edge : chaque 200 suivi d'un 401 ~5-9 s après, 4/4
         // suppressions). D'où : overload SANS décodage de réponse (le corps
         // de la réponse ne nous sert à rien), et aucun retry.
-        try await SupabaseService.shared.client.functions.invoke(
+        try await SupabaseService.shared.functions.invoke(
             "delete-user",
             options: .init(body: ["confirm": "DELETE_MY_ACCOUNT"])
         )

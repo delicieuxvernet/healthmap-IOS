@@ -72,7 +72,7 @@ final class HealthKitService {
     func importSnapshot() async -> HealthSnapshot {
         guard isAvailable else { return HealthSnapshot() }
         async let weight = mostRecentQuantity(bodyMassType, unit: .gramUnit(with: .kilo))
-        async let steps = sumToday(stepCountType, unit: .count())
+        async let steps = pasParJour()
         async let sleep = sleepHoursLastNight()
         return await HealthSnapshot(
             weightKg: weight,
@@ -119,6 +119,40 @@ final class HealthKitService {
         }
     }
 
+    /// Les pas d'une journée ordinaire : la moyenne des 14 derniers jours
+    /// mesurés. Le niveau d'activité du profil décrit la semaine ; importé à
+    /// 9 h du matin, le compteur du jour faisait de chacun un sédentaire.
+    /// Sans historique, les pas du jour.
+    private func pasParJour() async -> Double? {
+        let calendrier = Calendar.current
+        let aujourdhui = calendrier.startOfDay(for: Date())
+        guard let debut = calendrier.date(byAdding: .day, value: -14, to: aujourdhui) else { return nil }
+        let predicate = HKQuery.predicateForSamples(withStart: debut, end: aujourdhui, options: .strictStartDate)
+        let type = stepCountType
+        let jours: [Double] = await withCheckedContinuation { continuation in
+            let query = HKStatisticsCollectionQuery(
+                quantityType: type, quantitySamplePredicate: predicate, options: .cumulativeSum,
+                anchorDate: aujourdhui, intervalComponents: DateComponents(day: 1)
+            )
+            query.initialResultsHandler = { _, resultats, _ in
+                var sommes: [Double] = []
+                resultats?.enumerateStatistics(from: debut, to: aujourdhui) { jour, _ in
+                    if let somme = jour.sumQuantity()?.doubleValue(for: .count()) { sommes.append(somme) }
+                }
+                continuation.resume(returning: sommes)
+            }
+            store.execute(query)
+        }
+        if let moyenne = Self.moyenne(jours) { return moyenne }
+        return await sumToday(type, unit: .count())
+    }
+
+    /// Moyenne des jours mesurés ; `nil` sans aucun jour. Pure.
+    static func moyenne(_ jours: [Double]) -> Double? {
+        guard !jours.isEmpty else { return nil }
+        return jours.reduce(0, +) / Double(jours.count)
+    }
+
     /// Durée de sommeil de la dernière nuit (somme des phases « endormi » sur
     /// les dernières 24 h), en heures. `nil` si rien n'a été enregistré.
     private func sleepHoursLastNight() async -> Double? {
@@ -151,7 +185,7 @@ final class HealthKitService {
     // en dépend). Ces helpers traduisent une mesure Santé vers l'option attendue.
     // Statiques et purs → testables sans HealthKit.
 
-    /// Pas du jour → niveau d'activité (`strengthTraining`).
+    /// Pas par jour → niveau d'activité (`strengthTraining`).
     static func activityLevel(forSteps steps: Int) -> String {
         switch steps {
         case ..<3000:  return "none"

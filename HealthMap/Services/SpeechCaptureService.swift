@@ -1,6 +1,6 @@
 import AVFoundation
-import Foundation
 import Speech
+import UIKit
 
 /// Capture vocale façon mémo vocal (Snapchat, Instagram, WhatsApp) :
 /// **on enregistre d'abord, on transcrit ensuite**.
@@ -77,6 +77,9 @@ final class SpeechCaptureService: ObservableObject {
     /// Gardé en vie le temps de la transcription : la tâche de reconnaissance
     /// ne retient pas forcément son délégué.
     private var relaisReconnaissance: SuiviReconnaissance?
+    /// Appel téléphonique, Siri, alarme : le système met l'enregistrement en
+    /// pause. On le relance quand c'est fini.
+    private var observateursInterruption: [NSObjectProtocol] = []
 
     // MARK: - Autorisations
 
@@ -155,6 +158,7 @@ final class SpeechCaptureService: ObservableObject {
             fichier = url
             state = .listening
             demarrerHorloge()
+            surveillerLesInterruptions()
         } catch {
             echouer(.failed(error.localizedDescription))
         }
@@ -177,6 +181,40 @@ final class SpeechCaptureService: ObservableObject {
         }
     }
 
+    // MARK: - Interruptions (appel, Siri, alarme)
+
+    private func surveillerLesInterruptions() {
+        oublierLesInterruptions()
+        let centre = NotificationCenter.default
+        observateursInterruption = [
+            centre.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+                let brut = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                guard brut == AVAudioSession.InterruptionType.ended.rawValue else { return }
+                Task { @MainActor [weak self] in self?.reprendreApresInterruption() }
+            },
+            // L'app était en arrière-plan pendant l'appel : iOS n'annonce pas
+            // toujours la fin de l'interruption.
+            centre.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.reprendreApresInterruption() }
+            },
+        ]
+    }
+
+    private func oublierLesInterruptions() {
+        observateursInterruption.forEach(NotificationCenter.default.removeObserver)
+        observateursInterruption = []
+    }
+
+    /// La dictée reprend à la suite, dans le même fichier. Si iOS refuse, ce
+    /// qui a été dit avant l'interruption reste : terminer le transcrit.
+    private func reprendreApresInterruption() {
+        guard state == .listening, let rec = recorder, !rec.isRecording else { return }
+        try? AVAudioSession.sharedInstance().setActive(true, options: [])
+        if !rec.record() {
+            AppLogger.analysis.notice("Dictée : reprise refusée après interruption")
+        }
+    }
+
     // MARK: - Fin : transcription du fichier complet
 
     /// Termine l'enregistrement et transcrit l'enregistrement ENTIER.
@@ -185,6 +223,7 @@ final class SpeechCaptureService: ObservableObject {
     func finishAndTranscribe() async -> String {
         guard state == .listening, let rec = recorder, let url = fichier else { return transcript }
 
+        oublierLesInterruptions()
         rec.stop()
         horloge?.invalidate(); horloge = nil
         level = 0
@@ -290,6 +329,7 @@ final class SpeechCaptureService: ObservableObject {
 
     /// Annulation : on jette l'audio sans le transcrire.
     func stop() {
+        oublierLesInterruptions()
         recorder?.stop()
         horloge?.invalidate(); horloge = nil
         level = 0
@@ -311,6 +351,7 @@ final class SpeechCaptureService: ObservableObject {
     private func echouer(_ e: CaptureError) {
         error = e
         state = .stopped
+        oublierLesInterruptions()
         horloge?.invalidate(); horloge = nil
         level = 0
         nettoyerFichier()

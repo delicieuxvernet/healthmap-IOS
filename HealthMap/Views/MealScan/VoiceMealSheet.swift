@@ -1425,7 +1425,10 @@ struct VoiceMealSheet: View {
                         fats: r1(p.lipides * f),
                         fiber: r1(p.fibres * f)
                     ),
-                    micros: []
+                    micros: [],
+                    // Fiche illisible à l'instant : l'identifiant reste, et le
+                    // Journal relit la composition de l'aliment plus tard.
+                    raw: MealJournalService.identite(item.foodId)
                 ))
             }
         }

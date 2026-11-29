@@ -545,8 +545,15 @@ struct ObjectifsReglagesView: View {
             return
         }
 
+        let choisis = ordonnee
+        guard await dashboardVM.profilPretAEcrire() else {
+            erreur = "Ton profil n'a pas pu être relu. Vérifie ta connexion et réessaie."
+            HapticService.shared.error()
+            return
+        }
+
         let avant = dashboardVM.profile.goals
-        dashboardVM.profile.goals = ordonnee
+        dashboardVM.profile.goals = choisis
         do {
             try await NetworkService.shared.withRetry {
                 try await DatabaseService.shared.saveProfile(
@@ -556,6 +563,7 @@ struct ObjectifsReglagesView: View {
                     questionnaireData: dashboardVM.profile
                 )
             }
+            dashboardVM.memoriserProfil()
             // Les objectifs pèsent sur les cibles du jour : on recalcule.
             dashboardVM.computeLocalScores()
             HapticService.shared.success()

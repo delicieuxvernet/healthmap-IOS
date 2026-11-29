@@ -139,7 +139,9 @@ final class AuthService {
 
     // MARK: - Sign Out
     func signOut() async throws {
-        try await auth.signOut()
+        // Portée locale : se déconnecter ici ne ferme pas la session d'un autre
+        // appareil (l'ancien appel partait avec `scope=global`).
+        try await auth.signOut(scope: .local)
         pendingSignUpFirstName = nil
         ProfileResolver.shared.invalidate()
     }
@@ -150,7 +152,21 @@ final class AuthService {
     // Cache local pour éviter un round-trip à chaque appel.
     var currentSession: HMSession? {
         get async {
-            guard let session = try? await auth.session else { return nil }
+            let session: Session
+            do {
+                session = try await auth.session
+            } catch {
+                // Le jeton a expiré et son renouvellement a échoué. Réseau
+                // coupé, serveur lent ou en panne : la personne est TOUJOURS
+                // connectée, on garde la session enregistrée sur l'appareil
+                // (chaque requête retentera le renouvellement). Seul un refus
+                // du serveur la ferme. Avant le 29 nov. 2026, n'importe quel
+                // échec rendait `nil` et renvoyait à l'écran de connexion
+                // (renouvellement de 93 s le 28 nov.).
+                guard !Self.estUnRefusDeSession(error), let locale = auth.currentSession else { return nil }
+                AppLogger.auth.notice("Session non renouvelée, session locale gardée: \(error.localizedDescription, privacy: .public)")
+                session = locale
+            }
             let authUserId = session.user.id
 
             let profileId: UUID
@@ -175,6 +191,34 @@ final class AuthService {
             )
             return HMSession(user: user, accessToken: session.accessToken)
         }
+    }
+
+    /// La session telle que l'appareil la connaît, SANS réseau : ce qui permet
+    /// d'ouvrir l'app tout de suite. `nil` si personne n'est connecté, ou si le
+    /// profil de ce compte n'a encore jamais été résolu sur cet appareil.
+    var sessionLocale: HMSession? {
+        guard let session = auth.currentSession,
+              let profileId = ProfileResolver.shared.cachedProfileUUID(forAuthUserId: session.user.id)
+        else { return nil }
+        let user = HMUser(
+            id: profileId,
+            email: session.user.email,
+            firstName: session.user.userMetadata["first_name"]?.stringValue ?? pendingSignUpFirstName,
+            clerkId: ""
+        )
+        return HMSession(user: user, accessToken: session.accessToken)
+    }
+
+    /// Le serveur d'authentification a-t-il REFUSÉ la session (jeton révoqué,
+    /// compte supprimé) ? Tout le reste (réseau, délai, 5xx) est passager.
+    nonisolated static func estUnRefusDeSession(_ error: Error) -> Bool {
+        if error is URLError || error is CancellationError { return false }
+        let texte = "\(error) \(error.localizedDescription)".lowercased()
+        return [
+            "invalid refresh token", "refresh token not found", "refresh_token_not_found",
+            "refresh_token_already_used", "already used", "session_not_found", "session not found",
+            "sessionmissing", "session missing", "user_not_found", "user not found", "user_banned",
+        ].contains { texte.contains($0) }
     }
 
     var currentUser: HMUser? {
@@ -254,8 +298,15 @@ final class AuthService {
                     return
                 }
 
-                // Émet l'état initial immédiatement.
-                let initial = await self.currentSession
+                // Émet l'état initial immédiatement : la session gardée sur
+                // l'appareil d'abord, sans attendre le réseau. Le SDK envoie
+                // ensuite son propre état, qui confirme ou ferme la session.
+                let initial: HMSession?
+                if let locale = self.sessionLocale {
+                    initial = locale
+                } else {
+                    initial = await self.currentSession
+                }
                 continuation.yield((event: HMAuthChangeEvent.initialSession, session: initial))
 
                 for await (event, _) in self.client.auth.authStateChanges {

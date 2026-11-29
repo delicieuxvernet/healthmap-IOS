@@ -42,7 +42,6 @@ final class VoiceMealService {
 
     static let shared = VoiceMealService()
 
-    private var client: SupabaseClient { SupabaseService.shared.client }
 
     private init() {}
 
@@ -334,7 +333,7 @@ final class VoiceMealService {
     private func envoyerAvecUneRelance(_ corps: Body) async throws -> Analysis {
         let debut = Date()
         do {
-            return try await client.functions.invoke("parse-meal-voice", options: .init(body: corps))
+            return try await SupabaseService.shared.functions.invoke("parse-meal-voice", options: .init(body: corps))
         } catch {
             guard Self.estPassager(error),
                   Self.relanceUtile(apres: Date().timeIntervalSince(debut)) else { throw error }
@@ -343,7 +342,7 @@ final class VoiceMealService {
                 try? await AuthService.shared.refreshSession()
             }
             try await Task.sleep(for: .milliseconds(1500))
-            return try await client.functions.invoke("parse-meal-voice", options: .init(body: corps))
+            return try await SupabaseService.shared.functions.invoke("parse-meal-voice", options: .init(body: corps))
         }
     }
 

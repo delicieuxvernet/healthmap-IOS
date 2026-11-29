@@ -158,6 +158,23 @@ final class MealJournalService {
             amount = try? c.decode(Double.self, forKey: .amount)
             unit = try? c.decode(String.self, forKey: .unit)
         }
+
+        /// Le pourcentage pour une portion `facteur` fois plus grande, borné à
+        /// 0-100.
+        ///
+        /// Un pourcentage enregistré s'arrête à 100 : 100 g de foie portent
+        /// « 100 % » de B12 quand ils en apportent trente fois le repère. Le
+        /// ramener à 10 g donnait 10 % au lieu de 100 %. Quand le plafond est
+        /// atteint et que la vraie quantité est connue, on part d'elle — sauf si
+        /// elle contredit le pourcentage (vieilles lignes en µg pour la
+        /// vitamine D, dont le repère est en UI).
+        func pctRamene(facteur: Double) -> Int {
+            var base = Double(pctRDA)
+            if pctRDA >= 100, let amount, let repere = MealJournalService.canonRDA[id], repere > 0 {
+                base = max(base, amount / repere * 100)
+            }
+            return max(0, min(100, Int((base * facteur).rounded())))
+        }
     }
 
     /// Un aliment d'un repas, tel que persisté dans la colonne jsonb
@@ -274,7 +291,7 @@ final class MealJournalService {
             )
             let nmi = (micros ?? []).map { mp in
                 MicroPct(id: mp.id,
-                         pctRDA: max(0, min(100, Int((Double(mp.pctRDA) * k).rounded()))),
+                         pctRDA: mp.pctRamene(facteur: k),
                          amount: mp.amount.map { r2($0 * k) },
                          unit: mp.unit)
             }
@@ -454,8 +471,15 @@ final class MealJournalService {
     }
 
     /// Repas d'une plage `[from, to)` — nourrit le score de la semaine (14
-    /// derniers jours : semaine courante + précédente pour la comparaison).
+    /// derniers jours : semaine courante + précédente pour la comparaison). Une lecture
+    /// en cours, ou tout juste finie, qui couvre cette plage est réutilisée.
     func loadRange(userId: String, from: Date, to: Date, calendar: Calendar = .current) async throws -> [MealRecord] {
+        try await LecturesDuJournal.partage.lire(userId: userId, from: from, to: to) { [self] in
+            try await lireAuServeur(userId: userId, from: from, to: to, calendar: calendar)
+        }
+    }
+
+    private func lireAuServeur(userId: String, from: Date, to: Date, calendar: Calendar) async throws -> [MealRecord] {
         // `detected_foods` a DEUX formes en base (voir `FoodEntry`) : chaînes
         // nues (manuel/web/legacy) ou objets riches (scans photo Edge ≥ v5).
         // `FoodEntry` décode les deux — et conserve portion/macros/micros des
@@ -860,18 +884,23 @@ final class MealJournalService {
         }
     }
 
-    /// Fiche 100 g d'un aliment (`get_food`), pour la fiche portion.
+    /// Fiche 100 g d'un aliment (`get_food`), pour la fiche portion. Gardée sur
+    /// l'appareil (`FichesAliments`) : la feuille d'ajout redemandait les mêmes
+    /// six à dix fiches à chaque ouverture.
     func foodDetail(id: String) async throws -> FoodDetail {
+        if let connue = await FichesAliments.partage.connue(id) { return connue }
         struct Params: Encodable {
             let pFoodId: String
             enum CodingKeys: String, CodingKey {
                 case pFoodId = "p_food_id"
             }
         }
-        return try await client
+        let reponse: PostgrestResponse<Void> = try await client
             .rpc("get_food", params: Params(pFoodId: id))
             .execute()
-            .value
+        let fiche = try JSONDecoder().decode(FoodDetail.self, from: reponse.data)
+        await FichesAliments.partage.retenir(fiche, donnees: reponse.data, pour: id)
+        return fiche
     }
 
     /// Construit l'item à insérer pour `grams` grammes d'un aliment de la
@@ -895,7 +924,7 @@ final class MealJournalService {
             fiber: r1((detail.fiber100g ?? 0) * f)
         )
         let micros: [MicroPct] = detail.micros100g.compactMap { mp in
-            let pct = max(0, min(100, Int((Double(mp.pctRDA) * f).rounded())))
+            let pct = mp.pctRamene(facteur: f)
             let amount = mp.amount.map { r2($0 * f) }
             guard pct > 0 || (amount ?? 0) > 0 else { return nil }
             return MicroPct(id: mp.id, pctRDA: pct, amount: amount, unit: mp.unit)
@@ -904,7 +933,13 @@ final class MealJournalService {
         // L'identifiant de l'aliment voyage avec l'item (`food_id`) : c'est lui
         // qui permet de relire sa composition complète (`micros_detail_100g`).
         return FoodEntry(name: name, portionG: grams, macros: macros, micros: micros,
-                         raw: detail.id.isEmpty ? nil : ["food_id": .string(detail.id)])
+                         raw: identite(detail.id))
+    }
+
+    /// L'identifiant de l'aliment, tel qu'il voyage avec l'item (`food_id`).
+    static func identite(_ foodId: String?) -> [String: AnyJSON]? {
+        guard let foodId, !foodId.isEmpty else { return nil }
+        return ["food_id": .string(foodId)]
     }
 
     // MARK: - Composition détaillée des aliments (tous les micronutriments)
