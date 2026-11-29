@@ -131,8 +131,8 @@ final class ProfilLuTests: XCTestCase {
     func testSansProfilLuLePoidsNeSEnregistrePas() async {
         let base = MockDatabaseService()
         let vm = DashboardViewModel(
-            auth: MockAuthService(), database: base, subscription: MockSubscriptionService(),
-            analytics: MockAnalyticsService(), aiAnalysis: MockAIAnalysisService(),
+            auth: MockAuthService(), database: base, subscription: AbonnementMuet(),
+            analytics: MockAnalyticsService(), aiAnalysis: AnalyseMuette(),
             gamification: GamificationService.shared
         )
         XCTAssertFalse(vm.profilLu)
@@ -143,8 +143,8 @@ final class ProfilLuTests: XCTestCase {
 
     func testUnQuestionnaireEnregistreFaitFoi() {
         let vm = DashboardViewModel(
-            auth: MockAuthService(), database: MockDatabaseService(), subscription: MockSubscriptionService(),
-            analytics: MockAnalyticsService(), aiAnalysis: MockAIAnalysisService(),
+            auth: MockAuthService(), database: MockDatabaseService(), subscription: AbonnementMuet(),
+            analytics: MockAnalyticsService(), aiAnalysis: AnalyseMuette(),
             gamification: GamificationService.shared
         )
         var profil = UserProfile.empty
@@ -355,5 +355,23 @@ final class FichesAlimentsTests: XCTestCase {
         XCTAssertNil(perimee)
         let inconnue = await FichesAliments(dossier: dossier).connue("ciqual:1")
         XCTAssertNil(inconnue)
+    }
+}
+
+// MARK: Doublures
+
+private final class AbonnementMuet: SubscriptionServiceProtocol {
+    var isPremium = false
+    func checkPremiumStatus() async {}
+    func loadOfferings() async {}
+    func restorePurchases() async throws {}
+    func identify(userId: String) async {}
+}
+
+private final class AnalyseMuette: AIAnalysisServiceProtocol {
+    func fetchFullAnalysis(userId: String, profile: UserProfile, scores: [String: Int]?) async throws -> MergedAnalysis? { nil }
+    func fetchBilanV2(userId: String, profileHash: String, scores: [String: Int], statuts: [String: String],
+                      healthScore: Int, redFlags: [RedFlag], forceRefresh: Bool) async throws -> AIAnalysisV2 {
+        AIAnalysisV2(contract: "v2")
     }
 }
