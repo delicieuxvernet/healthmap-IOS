@@ -1,0 +1,53 @@
+# BACKLOG — agent d'amélioration continue Kiwio
+
+Dernière mise à jour : 2026-12-16 (audit initial, lecture seule). Voie A = fusion autonome si CI verte ; voie B = PR brouillon `a-valider` + maquette HTML.
+
+## P0 — Vitesse de lancement (voie A)
+Constats (HealthMap/App/HealthMapApp.swift, `init()` synchrone sur le thread principal avant le premier écran) :
+- [ ] `:26` `CrashReportingService.shared.start()` : légitime en premier, mais mesurer son coût.
+- [ ] `:34` `SupabaseService.shared.configure()` : client + Keychain, probablement nécessaire à la session ; à mesurer.
+- [ ] `:43` `Purchases.configure(...)` : RevenueCat fait du réseau/disque au configure. Candidat n°1 à différer (après le premier écran) ou à lancer hors main thread si le SDK le permet ; vérifier que `SubscriptionService` tolère l'ordre.
+- [ ] `:51` `AnalyticsService.shared.start()` + `.track(.appLaunched)` : différable après le premier affichage.
+- [ ] `:41` `URLCache.shared = URLCache(... 150 Mo)` : création du cache disque au démarrage, différable.
+- [ ] `:81-` `.task` sur la racine : `pushService.refreshAuthorizationStatus()` puis `DeviceIntegrityService.check()` ; vérifier qu'ils ne bloquent pas le rendu.
+- [ ] Parcours profil/bilan : vérifier que le Journal s'affiche depuis le cache (`LecturesDuJournal`, `CopieDeDemarrage`, session gardée existent déjà) sans spinner ; afficher des squelettes sinon.
+- [ ] Mesure : ajouter un signpost `os_signpost` du `init()` au premier écran utile pour chiffrer avant/après.
+
+## P0 — Pop-ups (voie A pour le timing, B si un écran disparaît)
+Inventaire : 87 `.sheet/.fullScreenCover/.alert/.confirmationDialog` dans HealthMap/. Automatiques à l'ouverture :
+- [ ] **Brief / Récap du jour** : `ContentView.swift:425` `.fullScreenCover(isPresented: $afficheBrief)`, déclenché par `presenter(_:)` (`:1072`) via `momentOpportun` (`:1055`), appelé `:756`, `:1013`, `:1048`. S'ouvre tout seul au lancement, ce qui contredit la règle d'Arthur « jamais d'auto-feuille au lancement ». À transformer en carte/bannière dans le Journal ou ouverture sur tap (changement de parcours : probablement voie B ; la partie « retirer l'attente réseau avant affichage » est voie A).
+- [ ] **Invitation notifications** : `ContentView.swift:841` `.sheet($afficheInvitationNotifs)` (armée `:932`), s'ajoute au brief.
+- [ ] **Récap animé fin de questionnaire** : `ContentView.swift:777` `.fullScreenCover($afficheRecap)` (OK car suite d'une action utilisateur, à garder).
+- [ ] **Alerte « Avertissement de sécurité »** (jailbreak) : `HealthMapApp.swift:98`, déclenchée au lancement par le `.task`. Passer en bannière discrète, hors file de lancement.
+- [ ] **Alerte « Ta session a expiré »** : `ContentView.swift:120`, légitime mais à passer dans la file unique.
+- [ ] **Paywall via deep link** : `ContentView.swift:620`.
+- [ ] Objectif : UNE file d'attente avec priorité (type `FilePopups`), apparition rapide, plus d'attente d'état réseau (`BriefDuJourStore.statutNotificationsMemorise` évite déjà d'attendre iOS, bien).
+
+## P1 — Saisie (voie B si la structure change)
+- [ ] Parcours questionnaire, dictée (`Views/MealScan/EcouteDictee.swift`), photo, recherche, check-in : cartographier les taps nécessaires par action, proposer raccourcis/récents/valeurs par défaut. Maquette avant tout code.
+
+## P1 — DA Aube (voir DA-AUBE.md)
+Audit couleurs en dur : 176 occurrences de `Color(hex:`, `kiwiGreen`, `.green` dans 19 fichiers. Les plus chargés :
+- [ ] `Views/Shared/KiwiVerre.swift` (42) — matière verre, à aligner sur la spec Aube (84→60 %, liseré 0,5 pt, ombre chaude, rayon 24)
+- [ ] `Utilities/Color+Theme.swift` (41) — `kiwiGreen #5DA838` (`:93`), `kiwiGreenSoft #EAF3DE`, `kiwiGreenInk #3B6D11` (`:220-222`)
+- [ ] `Utilities/KiwioPalette.swift` (17)
+- [ ] `Views/Shared/KiwiMascotte.swift` (9, vert à conserver : mascotte)
+- [ ] `Services/FoodScanService.swift` (9), `Services/GamificationService.swift` (8) — couleurs dans des services, à déplacer vers les tokens
+- [ ] `Views/Recommendations/PlanGraphComponents.swift` (7), `Views/Paywall/LimiteDuJour.swift` (6), `Views/MealScan/EcouteDictee.swift` (6), `Models/AIAnalysisV2.swift` (6), `Views/Profile/WidgetsReglagesView.swift` (5), `Views/Shared/KiwiDS.swift` (5)
+- Tokens centraux à basculer : `KiwiDS.swift:125` `dsFond #EEF2EC` (→ `#FFF8F0` + halos), `:127` `dsCarte` (→ verre), `:187` `dsAccent` (vert → dégradé orange), `:195` `dsCouvert #4C982B`, `:197` `dsVoile`, `:204` `dsACombler #FF3B30` (→ `#E5484D`), macros `:217-220`.
+- [ ] **PR 1** : bascule des tokens centraux + CLAUDE.md §2.3 + DESIGN-PAGES.md + adapter les tests de couleurs.
+- [ ] Puis un écran par passage : Journal, Progrès, Plan, Compléments, Réglages, onboarding, paywall, dictée.
+- [ ] Mode sombre : `HealthMapApp.swift:77` force `.light` ; décision sombre à prendre (voir DA-AUBE.md).
+
+## P2 — Fluidité (voie A)
+- [ ] `App/ContentView.swift` fait 1228 lignes avec ~15 `@State` d'affichage : recalculs de vue, à profiler.
+- [ ] Listes lourdes, animations, tâches redondantes, images non redimensionnées (à auditer).
+
+## P2 — Fiabilité (voie A)
+- [ ] États vide / erreur / hors ligne par écran ; accessibilité ; tests sur zones fragiles (file de pop-ups quand elle existera).
+
+## P3 — Idées de parcours (voie B, à proposer avant de maquetter)
+- (vide)
+
+## Actions d'Arthur en attente
+- **Accord Apple à signer** : le dernier run « Build & Deploy to TestFlight » sur main (run 46289329240, 2026-11-29) a le job `tests` vert mais `build-and-upload` en échec : « A required agreement is missing or has expired » (App Store Connect → Accords). Aucun build TestFlight depuis.
