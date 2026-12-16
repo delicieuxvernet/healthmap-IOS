@@ -8,3 +8,4 @@
 - Dernier build main en échec : accord Apple manquant (action d'Arthur).
 - Reste : P0 vitesse de lancement, puis P0 pop-ups.
 - Notes Obsidian à reporter : `Frontend iOS (SwiftUI).md` (DA Aube décidée le 16/12/2026) ; nouvelle ADR « DA Aube ».
+- Incident CI : le job `tests` de la PR #350 a été annulé après 15 min sans étape en échec (annulation côté runner) ; `gh api …/rerun-failed-jobs` renvoie 403 (« Resource not accessible by integration »). Relance par un commit de docs réel.
