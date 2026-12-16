@@ -9,3 +9,7 @@
 - Reste : P0 vitesse de lancement, puis P0 pop-ups.
 - Notes Obsidian à reporter : `Frontend iOS (SwiftUI).md` (DA Aube décidée le 16/12/2026) ; nouvelle ADR « DA Aube ».
 - Incident CI : le job `tests` de la PR #350 a été annulé après 15 min sans étape en échec (annulation côté runner) ; `gh api …/rerun-failed-jobs` renvoie 403 (« Resource not accessible by integration »). Relance par un commit de docs réel.
+
+## 2026-12-16 (19 h) — Passage 2 : reprise de la PR #350
+- La CI de #350 avait été annulée côté runner ; relance par ce commit de journal. Docs seules, aucun code.
+- Dès que `tests` est vert : fusion de #350, puis Z0a (couleurs et matière Aube) au passage suivant.
