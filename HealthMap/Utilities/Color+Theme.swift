@@ -91,9 +91,9 @@ extension Color {
     // Décision produit 26 juin 2026 : la zone alimentation (écran scan repas)
     // passe en vert kiwi. Tokens additifs, consommés par MealScanView. Le reste
     // de l'app reste sur l'accent bleu pour l'instant (migration progressive).
-    static let kiwiGreen = Color(hex: "5DA838")           // accent marque / "couvre un besoin"
-    static let kiwiTint = Color(hex: "EAF3DE")            // fond teinté kiwi
-    static let kiwiInk = Color(hex: "3B6D11")            // texte sur tint kiwi
+    static let kiwiGreen = Color(hex: "F2701F")           // accent marque (orange Aube, nom historique)
+    static let kiwiTint = Color(hex: "FFE6D2")            // fond teinté accent
+    static let kiwiInk = Color(hex: "A84406")            // texte sur tint accent
     // Macros (façon FoodVisor) — couleurs distinctes, hors sémantique de statut
     // (vert/ambre/rouge portent déjà un sens : couvre / à renforcer / à combler).
     static let macroProtein = Color(hex: "E5484D")        // rouge Aube
@@ -220,9 +220,9 @@ extension Color {
     // on ne les redéclare pas, on complète juste le langage v4.
 
     /// Fond teinté vert doux — cartes/pastilles « couvre un besoin ».
-    static let kiwiGreenSoft = Color(hex: "EAF3DE")
+    static let kiwiGreenSoft = Color(hex: "FFE6D2")
     /// Texte vert sur fond teinté (paliers récolte, etc.).
-    static let kiwiGreenInk = Color(hex: "3B6D11")
+    static let kiwiGreenInk = Color(hex: "A84406")
     /// Ex-crème du langage v4 : depuis la refonte du 23 août 2026, c'est le
     /// fond neutre (`systemGroupedBackground`). Le nom reste pour les
     /// appelants ; la valeur, elle, n'est plus crème.

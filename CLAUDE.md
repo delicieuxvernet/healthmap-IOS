@@ -2,7 +2,7 @@
 
 > **Ce fichier est la mémoire long terme du projet iOS.**
 > À lire intégralement au début de CHAQUE session avant d'écrire la moindre ligne de code.
-> Dernière mise à jour : 19 juillet 2026 (saisie vocale + règle « iOS uniquement »)
+> Dernière mise à jour : 16 décembre 2026 (DA Aube)
 
 > ## 🎯 CE REPO EST LE SEUL PRODUIT
 >
@@ -103,7 +103,7 @@ L'architecture canonique de HealthMap (web + iOS) vit dans le **vault Obsidian**
 > **Lire `DESIGN-PAGES.md` (racine du repo) AVANT tout ajustement UX/UI — c'est la
 > source de vérité de la structure de chaque écran.**
 
-8. **Palette et tokens : `KiwiDS.swift` (refonte 23 août 2026, préfixe `ds`) sur tout écran refondu ; `Color+Theme.swift` pour l'historique.** Fond neutre, cartes sans ombre rayon 14, gras ≤ 700, vert réservé à l'interactif. Pas de règle d'absolu inventée — demander au user avant de proposer une nouvelle teinte.
+8. **DA « Aube » (16 déc. 2026, remplace l'ancienne règle « fond neutre, cartes sans ombre, vert réservé à l'interactif »).** Tokens dans `KiwiDS.swift` (préfixe `ds`) et `KiwiVerre.swift`, jamais de couleur écrite en dur dans une vue. Fond chaud `#FFF8F0` + halos `#FFEBC2`/`#FFD9D0`, encre `#2B1D16`, accent orange (dégradé, texte `dsAccent`), cartes de verre rayon 24 avec ombre chaude, vert réservé à « objectif atteint » (logo et mascotte restent verts). Détail et écarts WCAG : `docs/agent/DA-AUBE.md`. Pas de règle d'absolu inventée — demander au user avant de proposer une nouvelle teinte.
 9. **Touch targets ≥ 44×44 pt** (HIG Apple).
 10. **Appui : scale 0.96** via `.dsPress` (refonte, `KiwiEchelle.appui`, ressort `kiwiVif` — maquette « Motion » du 1er octobre 2026) ; `.healthMapPressed` (historique) reste à 0.97. Les ressorts et les échelles se lisent dans `KiwiMotion.swift` : on consomme, on n'invente pas de courbe.
 11. **Dynamic Type : plancher `.large`, sans plafond global** (accessibilité du 9 oct. 2026 ; plancher rétabli le 10 oct. à la demande d'Arthur, pour que l'app ne rapetisse pas chez qui règle iOS en petit texte). Un texte en taille de maquette passe par `.dsPolice(15, .semibold)` (`KiwiDS.swift`, `@ScaledMetric`) : rendu identique à la taille par défaut, il grossit ensuite. `.font(.system(size:))` reste réservé aux icônes et aux chiffres logés dans une forme de taille fixe (anneau, pastille). Un plafond local se justifie en commentaire (barre d'onglets : taille d'iOS, `...large`, et loupe de grand contenu au-delà ; bulle de dictée : `accessibility1` ; gros chiffres décoratifs du Récap : `accessibility2`). Aux tailles d'accessibilité, ce qui est côte à côte passe en colonne avec `DSLigneOuColonne` (`KiwiDS.swift`).

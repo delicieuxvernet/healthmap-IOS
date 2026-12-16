@@ -18,9 +18,9 @@ enum HealthScale {
     /// Couleur d'état pour un score 0-100.
     /// Tokens existants de `Color+Theme.swift` uniquement — aucune teinte inventée.
     static func color(for score: Int) -> Color {
-        if score < 45 { return .scoreDeficient }   // rouge
-        if score < 70 { return .scoreLow }         // orange
-        return .scoreExcellent                     // vert
+        if score < 45 { return .dsACombler }       // rouge Aube
+        if score < 70 { return .dsARenforcer }     // jaune Aube
+        return .dsCouvert                          // vert « atteint »
     }
 
     /// La même échelle pour un TEXTE (chiffre, mot d'état) : les encres
@@ -28,9 +28,9 @@ enum HealthScale {
     /// 4,5:1 en texte (orange 2,0:1, vert 2,2:1 ; audit du 9 oct. 2026) ;
     /// elles restent pour les anneaux, jauges et pastilles.
     static func couleurTexte(for score: Int) -> Color {
-        if score < 45 { return .dsAComblerTexte }  // rouge foncé #C0322A
-        if score < 70 { return .dsARenforcerTexte } // ambre foncé #995600
-        return .dsAccent                           // vert forêt #3B6D11
+        if score < 45 { return .dsAComblerTexte }  // rouge foncé #A63035
+        if score < 70 { return .dsARenforcerTexte } // ambre foncé #7F5400
+        return .dsCouvertTexte                       // vert foncé #356B2B
     }
 
     // MARK: - Labels d'état fixes (loi 4)

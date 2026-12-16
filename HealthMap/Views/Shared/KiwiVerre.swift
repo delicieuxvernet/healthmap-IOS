@@ -74,11 +74,15 @@ enum Verre {
 /// pas dans la maquette : elles sont dérivées dans la même famille (même
 /// clarté, même saturation) pour que les dix apports restent distincts.
 extension Color {
-    static let teinteKiwi = Color(hex: "5DA838")
-    static let teinteKiwiTexte = Color(hex: "3B6D11")
-    static let teinteKiwiPale = Color(hex: "EAF3DE")
-    static let teinteKiwiClair = Color(hex: "9FD46F")
-    static let teinteKiwiPeau = Color(hex: "2F5A16")
+    // Famille « kiwi » = accent de marque. Depuis Aube (16 déc. 2026) elle porte
+    // l'ORANGE ; les noms restent le temps que chaque écran soit repris (Z1 à
+    // Z10), puis seront renommés en Z11. Logo et mascotte ont leurs propres
+    // verts (`KiwiMarque`). Le vert « atteint » est `dsCouvert`.
+    static let teinteKiwi = Color(hex: "F2701F")
+    static let teinteKiwiTexte = Color(hex: "A84406")
+    static let teinteKiwiPale = Color(hex: "FFE6D2")
+    static let teinteKiwiClair = Color(hex: "FFA45C")
+    static let teinteKiwiPeau = Color(hex: "8F3905")
 
     static let teinteEnergie = Color(hex: "F07040")
     static let teinteEnergieTexte = Color(hex: "A94620")

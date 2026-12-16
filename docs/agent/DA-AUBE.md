@@ -37,6 +37,20 @@ Plus clair et plus chaud, façon app Santé d'Apple : grands titres, grandes car
 - Dynamic Type bridé
 - Contraste WCAG : 4,5:1 pour le texte courant, 3:1 pour le gras de 17 pt et plus
 
+## Écarts assumés avec la maquette (WCAG, Z0a du 16/12/2026)
+Les valeurs de la maquette ne tiennent pas le contraste demandé en texte ; les jetons de TEXTE sont descendus d'un cran, les objets graphiques gardent la valeur d'origine.
+| Rôle | Maquette | Code | Contraste obtenu |
+|---|---|---|---|
+| Secondaire (texte) | `#8C7567` (3,7 à 4,1:1) | `#775F50` (`dsSecondaire`) ; `#8C7567` reste `dsTertiaire` (objets) | 4,6 à 5,6:1 |
+| Texte d'accent | `#C2540A` (3,5 à 4,4:1) | `#A84406` (`dsAccent`) | 4,6 à 5,7:1 |
+| Bouton principal | `#FFA45C → #F2701F → #DD5A0B` (2,0 à 3,8:1 sous du blanc) | `#E8782A → #D9640F → #C2540A` | 2,9 · 3,6 · 4,6:1 (libellé 17 gras centré : 3:1) |
+| Rouge texte | `#E5484D` | `#A63035` (`dsAComblerTexte`) | 5,2 à 6,4:1 |
+| Jaune texte | `#F5B82E` | `#7F5400` | 5,6 à 6,3:1 |
+| Vert « atteint » texte | `#6BAF5B` | `#356B2B` (`dsCouvertTexte`) | 5,5 à 6,1:1 |
+Jauges et anneaux : `#6BAF5B` (2,5:1) et `#F5B82E` (1,7:1) restent sur piste neutre ; la valeur est toujours écrite en texte à côté.
+Ombre des cartes : `dsCard` utilise rayon 32, décalage 12, `rgba(140,60,10,.22)` ; les petites matières (puces, boutons) gardent un rayon réduit.
+Les teintes d'apport (vitamines, minéraux) ne sont pas encore recolorées : Z5 (Compléments).
+
 ## Variante sombre (à documenter par l'agent)
 Statut : **non décidée**. Aujourd'hui l'app force le clair (`HealthMapApp.swift:77`, `.preferredColorScheme(.light)`). Règle par défaut : en cas de doute, garder les couleurs système en sombre. Proposition à valider (voie B) : fond `#1C1410`, cartes verre à 12 % de blanc, encre `#FFF3E8`, secondaire `#BFA899`, accent inchangé.
 
