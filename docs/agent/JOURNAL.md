@@ -1,0 +1,10 @@
+# JOURNAL — agent d'amélioration continue
+
+## 2026-12-16 — Passage 1 : amorçage
+- Tâche : création de `docs/agent/` (BACKLOG, JOURNAL, DA-AUBE) après audit en lecture seule du démarrage, des pop-ups et des couleurs en dur. Aucun code modifié.
+- PR : voir le compte rendu.
+- Constats clés : brief du jour en `fullScreenCover` automatique au lancement (`ContentView.swift:425`) ; init synchrone avec RevenueCat, analytics et cache disque (`HealthMapApp.swift:26-59`) ; 176 couleurs en dur dans 19 fichiers ; app forcée en clair (`HealthMapApp.swift:77`).
+- Chaîne de livraison : `gh pr list/create/merge` (porcelaine) est refusé (GraphQL) → utiliser `gh api repos/.../pulls`.
+- Dernier build main en échec : accord Apple manquant (action d'Arthur).
+- Reste : P0 vitesse de lancement, puis P0 pop-ups.
+- Notes Obsidian à reporter : `Frontend iOS (SwiftUI).md` (DA Aube décidée le 16/12/2026) ; nouvelle ADR « DA Aube ».
