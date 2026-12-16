@@ -119,96 +119,107 @@ enum DS {
 extension Color {
     // Neutres sémantiques (s'adaptent seuls au mode sombre et à l'accessibilité).
 
-    /// Base pâle du fond de verre (`#EEF2EC`). Un écran racine ne peint pas
+    /// Base chaude du fond Aube (`#FFF8F0`). Un écran racine ne peint pas
     /// cet aplat : il pose `DSPageBackground()`, le fond qui respire. La
     /// couleur ne sert qu'aux surfaces qui doivent rester opaques.
-    static let dsFond = Color(hex: "EEF2EC")
-    /// Surface d'une carte — blanc en clair.
-    static let dsCarte = Color(uiColor: .secondarySystemGroupedBackground)
+    static let dsFond = Color(hex: "FFF8F0")
+    /// Surface opaque d'une carte — blanc chaud en clair (la carte de verre
+    /// elle-même vient de `.dsCard()`).
+    static let dsCarte = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor.secondarySystemGroupedBackground
+            : UIColor(red: 1, green: 0xFC / 255, blue: 0xF8 / 255, alpha: 1)
+    })
     /// Texte principal.
     static let dsTexte = Color(uiColor: UIColor { trait in
-        // La maquette écrit en #1C1C1E, pas en noir pur ; le mode sombre garde
-        // l'encre système.
+        // Aube : l'encre est un brun très foncé (`#2B1D16`, 15:1 sur le fond),
+        // jamais un noir pur ; le mode sombre garde l'encre système.
         trait.userInterfaceStyle == .dark
             ? UIColor.label
-            : UIColor(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255, alpha: 1)
+            : UIColor(red: 0x2B / 255, green: 0x1D / 255, blue: 0x16 / 255, alpha: 1)
     })
-    /// Texte secondaire — le gris d'iOS, plus dense : `rgba(60,60,67,.80)`
-    /// (au lieu de .60), et `.94` sous « Augmenter le contraste ».
-    ///
-    /// Conformité WCAG AA (audit du 9 oct. 2026, maquette validée par Arthur) :
-    /// à .60 il ne tenait que 3,1 à 3,4:1 ; à .80 il tient 5,0:1 sur l'en-tête
-    /// vert du Journal (le fond le plus foncé) et 5,6 à 6,0:1 sur les cartes.
-    /// Il reste translucide : il prend la teinte du verre comme celui d'iOS.
+    /// Texte secondaire Aube : le brun doux `#8C7567` de la maquette, descendu
+    /// à `#775F50` pour tenir WCAG AA en texte courant (4,6 à 5,6:1 sur le fond
+    /// et les halos ; `#8C7567` plafonnait à 3,7 à 4,1:1). `#6B5648` sous
+    /// « Augmenter le contraste ».
     static let dsSecondaire = Color(uiColor: UIColor { trait in
         if trait.userInterfaceStyle == .dark { return .secondaryLabel }
-        return UIColor(red: 60 / 255, green: 60 / 255, blue: 67 / 255,
-                       alpha: trait.accessibilityContrast == .high ? 0.94 : 0.80)
+        return trait.accessibilityContrast == .high
+            ? UIColor(red: 0x6B / 255, green: 0x56 / 255, blue: 0x48 / 255, alpha: 1)
+            : UIColor(red: 0x77 / 255, green: 0x5F / 255, blue: 0x50 / 255, alpha: 1)
     })
-    /// Chevron passif, icône discrète, jour futur — `rgba(60,60,67,.62)`
-    /// (au lieu de .30), `.75` sous « Augmenter le contraste ». C'est une
-    /// teinte d'OBJET graphique (≥ 3:1, ici 3,2 à 3,4:1) : un texte qui doit
-    /// se lire prend `dsSecondaire`.
+    /// Chevron passif, icône discrète, jour futur — le brun `#8C7567` de la
+    /// maquette Aube (3:1 en objet graphique ; `#7A6254` sous « Augmenter le
+    /// contraste »). Un texte qui doit se lire prend `dsSecondaire`.
     static let dsTertiaire = Color(uiColor: UIColor { trait in
         if trait.userInterfaceStyle == .dark { return .tertiaryLabel }
-        return UIColor(red: 60 / 255, green: 60 / 255, blue: 67 / 255,
-                       alpha: trait.accessibilityContrast == .high ? 0.75 : 0.62)
+        return trait.accessibilityContrast == .high
+            ? UIColor(red: 0x7A / 255, green: 0x62 / 255, blue: 0x54 / 255, alpha: 1)
+            : UIColor(red: 0x8C / 255, green: 0x75 / 255, blue: 0x67 / 255, alpha: 1)
     })
-    /// Filet séparateur — `rgba(60,60,67,.22)` sur 0,5 pt.
+    /// Filet séparateur — brun chaud à 22 % sur 0,5 pt.
     static let dsSeparateur = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
             ? UIColor.separator
-            : UIColor(red: 60 / 255, green: 60 / 255, blue: 67 / 255, alpha: 0.22)
+            : UIColor(red: 0x8C / 255, green: 0x75 / 255, blue: 0x67 / 255, alpha: 0.28)
     })
-    /// Traits de liaison, grabber — `#D1D1D6` en clair.
-    static let dsTrait = Color(uiColor: .systemGray4)
-    /// Fond d'un bouton circulaire neutre (fermer) — `#E5E5EA` en clair.
-    static let dsBoutonNeutre = Color(uiColor: .systemGray5)
+    /// Traits de liaison, grabber — brun clair `#DCCFC4` en clair.
+    static let dsTrait = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor.systemGray4
+            : UIColor(red: 0xDC / 255, green: 0xCF / 255, blue: 0xC4 / 255, alpha: 1)
+    })
+    /// Fond d'un bouton circulaire neutre (fermer) — `#EFE5DB` en clair.
+    static let dsBoutonNeutre = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor.systemGray5
+            : UIColor(red: 0xEF / 255, green: 0xE5 / 255, blue: 0xDB / 255, alpha: 1)
+    })
     /// Piste inactive d'une jauge, pastille d'icône neutre —
     /// `rgba(120,120,128,.12)` : translucide, pour rester juste sur le verre.
     static let dsRemplissage = Verre.remplissage
-    /// Disque du jour courant dans le semainier — `#1C1C1E`.
+    /// Disque du jour courant dans le semainier — l'encre Aube `#2B1D16`.
     static let dsEncre = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark ? UIColor.white : UIColor(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255, alpha: 1)
+        trait.userInterfaceStyle == .dark ? UIColor.white : UIColor(red: 0x2B / 255, green: 0x1D / 255, blue: 0x16 / 255, alpha: 1)
     })
 
-    // Accent : UNIQUEMENT l'interactif.
+    // Accent Aube : l'orange. Réservé à ce qui compte (action principale,
+    // lien, onglet actif, alerte). Le vert ne dit plus que « atteint ».
 
-    /// Vert Kiwio de l'interactif — onglet actif, lien, `+`, chevron
-    /// d'action, coche : le vert forêt `#3B6D11` (le « vert kiwi texte » de la
-    /// palette), `#2F5A16` sous « Augmenter le contraste ».
-    ///
-    /// Conformité WCAG AA (audit du 9 oct. 2026, maquette validée par Arthur) :
-    /// le kiwi vif `#5DA838` ne tenait que 2,2 à 2,95:1 en texte. Le forêt
-    /// tient 4,7:1 sur l'en-tête vert du Journal, 4,9:1 sur le fond de
-    /// Progrès, 5,7 à 6,2:1 sur les cartes, et 6,2:1 sous un texte blanc. Le
-    /// kiwi vif reste la couleur de marque (`teinteKiwi`, halos, mascotte,
-    /// haut du bouton principal).
+    /// Orange Aube de l'interactif en TEXTE ou en trait — onglet actif, lien,
+    /// `+`, chevron d'action : `#A84406` (5,7:1 sur le fond, 4,6:1 sur le halo
+    /// rose ; le `#C2540A` de la maquette ne tenait que 4,4 et 3,5:1),
+    /// `#8F3905` sous « Augmenter le contraste ».
     static let dsAccent = Color(uiColor: UIColor { trait in
         trait.accessibilityContrast == .high
-            ? UIColor(red: 0x2F / 255, green: 0x5A / 255, blue: 0x16 / 255, alpha: 1)
-            : UIColor(red: 0x3B / 255, green: 0x6D / 255, blue: 0x11 / 255, alpha: 1)
+            ? UIColor(red: 0x8F / 255, green: 0x39 / 255, blue: 0x05 / 255, alpha: 1)
+            : UIColor(red: 0xA8 / 255, green: 0x44 / 255, blue: 0x06 / 255, alpha: 1)
     })
-    /// Remplissage d'une jauge « couverte » : `#4C982B`, le bas du dégradé du
-    /// bouton historique. Objet graphique : 3,3:1 sur une carte (seuil 3:1),
-    /// là où le kiwi vif tombait à 2,7:1.
-    static let dsCouvert = Color(hex: "4C982B")
-    /// Voile de marque (haut d'écran) — `#E9F2E2`, fondu vers le transparent.
-    static let dsVoile = Color(hex: "E9F2E2")
+    /// Orange vif de la maquette (`#F2701F`, milieu du dégradé) : objets
+    /// graphiques et halos, jamais du texte.
+    static let dsAccentVif = Color(hex: "F2701F")
+    /// Remplissage d'une jauge « couverte » : le vert « atteint » `#6BAF5B`.
+    static let dsCouvert = Color(hex: "6BAF5B")
+    /// Texte « atteint » : le même vert, assez dense pour se lire (`#356B2B`,
+    /// 5,5 à 6,1:1 sur le fond).
+    static let dsCouvertTexte = Color(hex: "356B2B")
+    /// Voile de marque (haut d'écran) — le halo ambre `#FFEBC2`, fondu vers le
+    /// transparent.
+    static let dsVoile = Color(hex: "FFEBC2")
     /// Pastille de l'avatar (Réglages), pastille d'un conseil numéroté.
-    static let dsAccentPale = Color.teinteKiwiPale
+    static let dsAccentPale = Color(hex: "FFE6D2")
 
     // Statut (jauges seulement).
 
     /// À combler.
-    static let dsACombler = Color(hex: "FF3B30")
+    static let dsACombler = Color(hex: "E5484D")
     /// Texte « à combler » posé sur fond clair : le rouge, assez dense pour
-    /// se lire en petit corps sur le verre (`#C0322A`).
-    static let dsAComblerTexte = Color(hex: "C0322A")
-    /// À renforcer — l'ambre de la palette (`#F1961D`).
-    static let dsARenforcer = Color.teinteVitamineD
-    /// Texte « à renforcer » posé sur fond clair (`#995600`).
-    static let dsARenforcerTexte = Color.teinteVitamineDTexte
+    /// se lire en petit corps sur le verre (`#A63035`, 5,2 à 6,4:1).
+    static let dsAComblerTexte = Color(hex: "A63035")
+    /// À renforcer — le jaune Aube (`#F5B82E`).
+    static let dsARenforcer = Color(hex: "F5B82E")
+    /// Texte « à renforcer » posé sur fond clair (`#7F5400`).
+    static let dsARenforcerTexte = Color(hex: "7F5400")
     /// Énergie : flamme, barre du jour hors cible (`#F07040`).
     static let dsCalories = Color.teinteEnergie
 
@@ -230,7 +241,7 @@ extension Color {
     /// La même échelle, pour un TEXTE (pourcentage, mot d'état) : les encres
     /// foncées de la palette, qui tiennent 4,5:1 sur le verre.
     static func dsStatutTexte(_ pct: Int) -> Color {
-        pct >= 60 ? .dsAccent : (pct >= 30 ? .dsARenforcerTexte : .dsAComblerTexte)
+        pct >= 60 ? .dsCouvertTexte : (pct >= 30 ? .dsARenforcerTexte : .dsAComblerTexte)
     }
 }
 

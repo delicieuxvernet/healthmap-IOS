@@ -34,23 +34,24 @@ extension Color {
     // Refonte « qualité Apple » (23 août 2026) : le fond devient NEUTRE, le
     // gris groupé des Réglages iOS (`systemGroupedBackground`, #F2F2F7). Le
     // beige code « wellness », le gris système code « instrument fiable ».
-    static let healthMapBackground = Color(uiColor: .systemGroupedBackground)
+    // Aube (16 déc. 2026) : le fond redevient chaud, `#FFF8F0` (voir `dsFond`).
+    static let healthMapBackground = Color.dsFond
     static let healthMapCard = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
             ? UIColor(red: 0x1A/255, green: 0x1E/255, blue: 0x2A/255, alpha: 1.0)
-            : UIColor.white
+            : UIColor(red: 1, green: 0xFC / 255, blue: 0xF8 / 255, alpha: 1.0)
     })
     static let healthMapCardHover = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
             ? UIColor(red: 0x23/255, green: 0x2A/255, blue: 0x3B/255, alpha: 1.0)
-            : UIColor(red: 0xEE/255, green: 0xF2/255, blue: 0xFA/255, alpha: 1.0)
+            : UIColor(red: 0xFF/255, green: 0xEF/255, blue: 0xDF/255, alpha: 1.0)
     })
 
     // Text (dynamic)
     static let healthMapText = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
             ? UIColor(red: 0xF2/255, green: 0xF2/255, blue: 0xF7/255, alpha: 1.0)
-            : UIColor(red: 0x1A/255, green: 0x1A/255, blue: 0x1A/255, alpha: 1.0)
+            : UIColor(red: 0x2B/255, green: 0x1D/255, blue: 0x16/255, alpha: 1.0)
     })
     /// Le gris secondaire historique : désormais le même que celui du DS
     /// (`dsSecondaire`, `rgba(60,60,67,.80)`). À `#6B7280` il ne tenait que
@@ -95,9 +96,9 @@ extension Color {
     static let kiwiInk = Color(hex: "3B6D11")            // texte sur tint kiwi
     // Macros (façon FoodVisor) — couleurs distinctes, hors sémantique de statut
     // (vert/ambre/rouge portent déjà un sens : couvre / à renforcer / à combler).
-    static let macroProtein = Color(hex: "4E82E5")        // bleu (verre)
-    static let macroCarb = Color(hex: "E6B731")           // jaune (verre)
-    static let macroFat = Color(hex: "F18336")            // orange (verre)
+    static let macroProtein = Color(hex: "E5484D")        // rouge Aube
+    static let macroCarb = Color(hex: "F5B82E")           // jaune Aube
+    static let macroFat = Color(hex: "F2701F")            // orange Aube
     // fibres = kiwiGreen (vert)
 
     // Urgency — red kept ONLY for genuine medical alerts (Apple HIG alert semantic).
@@ -116,16 +117,18 @@ extension Color {
     // Brand gradient (miroir du web : BRAND.gradient = linear-gradient(135deg, #007AFF, #5856D6)).
     // Consommer via `LinearGradient.healthMapBrand` pour les CTA / wordmark / badges.
     // Refonte 23 août 2026 : le « dégradé de marque » est le vert Kiwio, uni.
-    static let healthMapGradientStart = Color(hex: "5DA838")
-    static let healthMapGradientEnd = Color(hex: "5DA838")
+    // Aube (16 déc. 2026) : le dégradé de marque des CTA est l'orange, assez
+    // profond pour un libellé blanc (3,6 à 4,6:1).
+    static let healthMapGradientStart = Color(hex: "D9640F")
+    static let healthMapGradientEnd = Color(hex: "C2540A")
 
     // Teintes chaudes — fond unifié premium (WarmBackground), remplace le ruban
     // animé retiré. Dynamiques light/dark comme les autres neutres.
     // Refonte 23 août 2026 : le crème a disparu. Les deux tokens restent pour
     // les appelants historiques mais valent désormais le fond neutre et le
     // voile de marque (`#E9F2E2`) qui le coiffe sur 240 pt (cf. `KiwiDS`).
-    static let healthMapWarm = Color(uiColor: .systemGroupedBackground)
-    static let healthMapWarmGlow = Color(hex: "E9F2E2")
+    static let healthMapWarm = Color.dsFond
+    static let healthMapWarmGlow = Color(hex: "FFEBC2")
 
     // Hex initializer
     init(hex: String) {
@@ -223,10 +226,10 @@ extension Color {
     /// Ex-crème du langage v4 : depuis la refonte du 23 août 2026, c'est le
     /// fond neutre (`systemGroupedBackground`). Le nom reste pour les
     /// appelants ; la valeur, elle, n'est plus crème.
-    static let kiwiCream = Color(uiColor: .systemGroupedBackground)
+    static let kiwiCream = Color.dsFond
     /// Encre charbon des titres/aplats v4 (distincte de `kiwiInk`, qui est le
     /// vert « texte sur tint »).
-    static let kiwiCharcoal = Color(hex: "211F1A")
+    static let kiwiCharcoal = Color(hex: "2B1D16")
 }
 
 // MARK: - Écrin « analyse personnelle » (teasing premium, variante B — 18 août 2026)
