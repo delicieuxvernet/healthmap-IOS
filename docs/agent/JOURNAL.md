@@ -21,3 +21,6 @@
 - Reste : Z0b ; micronutriments (Z5) ; mode sombre ; renommer `teinteKiwi*`/`kiwiGreen` (Z11).
 - Notes Obsidian à reporter : `Frontend iOS (SwiftUI).md` (tokens Aube) ; ADR « DA Aube ».
 - CI : le code (f9f1f63) a passé `tests` ; le run du commit de docs suivant a été annulé côté runner, relancé par ce commit.
+
+## 2026-12-16 (23 h) — Passage 4 : reprise de #351
+- Le job `tests` du dernier commit avait été annulé côté runner (15 min) ; le code f9f1f63 avait passé. Relance par ce commit de journal, fusion si vert.
