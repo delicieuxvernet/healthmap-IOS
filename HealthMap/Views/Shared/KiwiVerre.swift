@@ -52,8 +52,9 @@ enum Verre {
 
     // MARK: Encres neutres de la maquette
 
-    /// Ombre portée du verre : un vert-noir, jamais un noir pur.
-    static let encreOmbre = Color(red: 22 / 255, green: 44 / 255, blue: 12 / 255)
+    /// Ombre portée du verre Aube : un brun chaud `rgb(140, 60, 10)`, jamais
+    /// un noir pur (l'opacité se règle à l'usage : 0,22 sous une carte).
+    static let encreOmbre = Color(red: 140 / 255, green: 60 / 255, blue: 10 / 255)
     /// Voile posé sous une feuille ou la dictée.
     static let encreVoile = Color(red: 16 / 255, green: 30 / 255, blue: 10 / 255)
     /// Piste d'une jauge, pastille d'icône neutre : `rgba(120,120,128,.12)`.
@@ -73,11 +74,15 @@ enum Verre {
 /// pas dans la maquette : elles sont dérivées dans la même famille (même
 /// clarté, même saturation) pour que les dix apports restent distincts.
 extension Color {
-    static let teinteKiwi = Color(hex: "5DA838")
-    static let teinteKiwiTexte = Color(hex: "3B6D11")
-    static let teinteKiwiPale = Color(hex: "EAF3DE")
-    static let teinteKiwiClair = Color(hex: "9FD46F")
-    static let teinteKiwiPeau = Color(hex: "2F5A16")
+    // Famille « kiwi » = accent de marque. Depuis Aube (16 déc. 2026) elle porte
+    // l'ORANGE ; les noms restent le temps que chaque écran soit repris (Z1 à
+    // Z10), puis seront renommés en Z11. Logo et mascotte ont leurs propres
+    // verts (`KiwiMarque`). Le vert « atteint » est `dsCouvert`.
+    static let teinteKiwi = Color(hex: "F2701F")
+    static let teinteKiwiTexte = Color(hex: "A84406")
+    static let teinteKiwiPale = Color(hex: "FFE6D2")
+    static let teinteKiwiClair = Color(hex: "FFA45C")
+    static let teinteKiwiPeau = Color(hex: "8F3905")
 
     static let teinteEnergie = Color(hex: "F07040")
     static let teinteEnergieTexte = Color(hex: "A94620")
@@ -87,16 +92,16 @@ extension Color {
     /// Texte d'une étiquette ambrée (« Nouveau · bêta »).
     static let teinteAmbreEncre = Color(hex: "7F490C")
 
-    static let teinteGlucides = Color(hex: "E6B731")
+    static let teinteGlucides = Color(hex: "F5B82E")
     static let teinteGlucidesTexte = Color(hex: "876200")
     /// Trait d'icône ou de courbe sur fond clair : le jaune, un cran plus dense.
     static let teinteGlucidesTrait = Color(hex: "D7A10C")
 
-    static let teinteLipides = Color(hex: "F18336")
+    static let teinteLipides = Color(hex: "F2701F")
     static let teinteLipidesTexte = Color(hex: "923F00")
 
-    static let teinteFibres = Color(hex: "4CAC91")
-    static let teinteFibresTexte = Color(hex: "206C58")
+    static let teinteFibres = Color(hex: "6BAF5B")
+    static let teinteFibresTexte = Color(hex: "356B2B")
 
     static let teinteVitamineC = Color(hex: "11A6AA")
     static let teinteVitamineCTexte = Color(hex: "006368")
@@ -105,9 +110,9 @@ extension Color {
     static let teinteEauTexte = Color(hex: "147298")
     static let teinteEauClair = Color(hex: "74C6F0")
 
-    static let teinteProteines = Color(hex: "4E82E5")
-    static let teinteProteinesTexte = Color(hex: "224FA7")
-    static let teinteProteinesPale = Color(hex: "BCD2F9")
+    static let teinteProteines = Color(hex: "E5484D")
+    static let teinteProteinesTexte = Color(hex: "A63035")
+    static let teinteProteinesPale = Color(hex: "FAC9CB")
 
     /// Iode, et le créneau du soir.
     static let teinteIode = Color(hex: "7368D4")
@@ -205,17 +210,22 @@ enum VerreTeinte: Int, CaseIterable, Hashable {
     case neutre
 
     var palette: VerrePalette {
+        // Aube : une seule ambiance chaude pour toute l'app. Base `#FFF8F0`,
+        // halo ambre `#FFEBC2` en haut à gauche, halo rose `#FFD9D0` en bas
+        // à droite (halos 0 et 1 : ambre ; halo 2 : rose, voir `VerreFond`).
+        // Les cinq teintes restent pour les appelants ; chacune ne déplace
+        // plus qu'un soupçon de couleur, pour que l'onglet se lise encore.
         switch self {
         case .kiwi:
-            return VerrePalette(base: VerreRVB(0xEDF2E9), a: VerreRVB(0xC9E6B4), b: VerreRVB(0xCFEDE2), c: VerreRVB(0xF3E8D2))
+            return VerrePalette(base: VerreRVB(0xFFF8F0), a: VerreRVB(0xFFEBC2), b: VerreRVB(0xFFEFD0), c: VerreRVB(0xFFD9D0))
         case .aube:
-            return VerrePalette(base: VerreRVB(0xF4F0EA), a: VerreRVB(0xF8D6BF), b: VerreRVB(0xD3EAC2), c: VerreRVB(0xF6E4B0))
+            return VerrePalette(base: VerreRVB(0xFFF8F0), a: VerreRVB(0xFFEBC2), b: VerreRVB(0xFFE3B8), c: VerreRVB(0xFFD9D0))
         case .ciel:
-            return VerrePalette(base: VerreRVB(0xECF0F6), a: VerreRVB(0xC7D8F7), b: VerreRVB(0xCFEDE2), c: VerreRVB(0xDFD8F5))
+            return VerrePalette(base: VerreRVB(0xFFF8F0), a: VerreRVB(0xFFEBC2), b: VerreRVB(0xFFEFD0), c: VerreRVB(0xFFDDD6))
         case .orchidee:
-            return VerrePalette(base: VerreRVB(0xF3EFF3), a: VerreRVB(0xE8D2F0), b: VerreRVB(0xF8DDBF), c: VerreRVB(0xCFEDE2))
+            return VerrePalette(base: VerreRVB(0xFFF8F0), a: VerreRVB(0xFFEBC2), b: VerreRVB(0xFFE6D6), c: VerreRVB(0xFFD9D0))
         case .neutre:
-            return VerrePalette(base: VerreRVB(0xEFF1F4), a: VerreRVB(0xD9E0EB), b: VerreRVB(0xDFEAD6), c: VerreRVB(0xE9E2EC))
+            return VerrePalette(base: VerreRVB(0xFFF8F0), a: VerreRVB(0xFFEDCB), b: VerreRVB(0xFFF0DA), c: VerreRVB(0xFFDDD6))
         }
     }
 }
@@ -327,8 +337,8 @@ struct VerreFond: View {
     private static let halos: [Halo] = [
         Halo(couleur: 0, x: -90, y: -70, diametre: 360),
         Halo(couleur: 1, x: 190, y: -30, diametre: 300),
-        Halo(couleur: 2, x: -40, y: 520, diametre: 380),
-        Halo(couleur: 0, x: 230, y: 380, diametre: 260),
+        Halo(couleur: 2, x: 170, y: 500, diametre: 380),
+        Halo(couleur: 1, x: -60, y: 330, diametre: 260),
     ]
 
     /// Écart-type du flou de la maquette (`blur(48px)`).
@@ -447,28 +457,29 @@ struct VerreMatiere {
     }
 
     /// Une couleur, et sa version plus foncée sous « Augmenter le contraste ».
-    private static func vert(_ normal: String, eleve: String) -> Color {
+    private static func orange(_ normal: String, eleve: String) -> Color {
         Color(uiColor: UIColor { trait in
             UIColor(Color(hex: trait.accessibilityContrast == .high ? eleve : normal))
         })
     }
 
-    /// Carte en verre dépoli : blanc 80 → 58 %, liseré intérieur.
+    /// Carte en verre dépoli Aube : blanc 84 → 60 %, liseré intérieur,
+    /// ombre chaude `rgba(140,60,10,.22)`.
     static let carte = VerreMatiere(
-        arrets: blanc(0.80, 0.58),
+        arrets: blanc(0.84, 0.60),
         refletHaut: 0.95,
         lisere: 0.7,
-        ombre: VerreOmbre(couleur: Verre.encreOmbre.opacity(0.11), rayon: 14, y: 10),
+        ombre: VerreOmbre(couleur: Verre.encreOmbre.opacity(0.22), rayon: 32, y: 12),
         liquide: .clair
     )
 
     /// La même carte, quand elle flotte au-dessus d'un contenu (Plan,
     /// transcription) : flou vivant en plus.
     static let carteFlottante = VerreMatiere(
-        arrets: blanc(0.80, 0.58),
+        arrets: blanc(0.84, 0.60),
         refletHaut: 0.95,
         lisere: 0.7,
-        ombre: VerreOmbre(couleur: Verre.encreOmbre.opacity(0.11), rayon: 14, y: 10),
+        ombre: VerreOmbre(couleur: Verre.encreOmbre.opacity(0.22), rayon: 32, y: 12),
         flouVivant: true,
         liquide: .clair
     )
@@ -484,18 +495,18 @@ struct VerreMatiere {
         liquide: .clair
     )
 
-    /// Verre clair « activé » (le bouton Autres déplié) : vert pâle.
+    /// Verre clair « activé » (le bouton Autres déplié) : orange pâle.
     static let clairActif = VerreMatiere(
         arrets: [
-            Gradient.Stop(color: Color(red: 228 / 255, green: 242 / 255, blue: 216 / 255).opacity(0.92), location: 0),
-            Gradient.Stop(color: Color(red: 206 / 255, green: 231 / 255, blue: 190 / 255).opacity(0.72), location: 1),
+            Gradient.Stop(color: Color(red: 255 / 255, green: 236 / 255, blue: 218 / 255).opacity(0.92), location: 0),
+            Gradient.Stop(color: Color(red: 255 / 255, green: 218 / 255, blue: 188 / 255).opacity(0.72), location: 1),
         ],
         refletHaut: 1,
         refletBas: 0.45,
         lisere: 0.85,
         ombre: VerreOmbre(couleur: Verre.encreOmbre.opacity(0.14), rayon: 8, y: 5),
-        opaque: Color.teinteKiwiPale,
-        liquide: .teinte(Color.teinteKiwi.opacity(0.22))
+        opaque: Color.dsAccentPale,
+        liquide: .teinte(Color.dsAccentVif.opacity(0.22))
     )
 
     /// Barre d'onglets : blanc 62 → 40 %, flou vivant.
@@ -546,43 +557,44 @@ struct VerreMatiere {
         opaque: Color(uiColor: .systemGray5)
     )
 
-    /// Action principale : verre vert profond, même reflet, libellé blanc.
+    /// Action principale Aube : verre orange, même reflet, libellé blanc.
     ///
-    /// Conformité WCAG AA (audit du 9 oct. 2026, maquette validée par Arthur) :
-    /// le blanc sur `#8AD262 → #5DA838 → #4C982B` ne tenait que 2,4 à 3,1:1
-    /// sous le libellé. `#4C9330 → #387A1C → #2C6416` tient 4,6 à 5,7:1 ;
-    /// sous « Augmenter le contraste », `#3E8424 → #2F6A19 → #24550F`.
+    /// Le dégradé de la maquette (`#FFA45C → #F2701F → #DD5A0B`) ne donne que
+    /// 2,0 à 3,8:1 sous un libellé blanc. On garde son esprit, un cran plus
+    /// profond : `#E8782A → #D9640F → #C2540A` (2,9 · 3,6 · 4,6:1 ; le
+    /// libellé de 17 pt gras, centré, tombe sur le milieu : 3:1 suffisent).
+    /// Sous « Augmenter le contraste » : `#D9650F → #C2540A → #A84406`.
     static let principal = VerreMatiere(
         arrets: [
-            Gradient.Stop(color: vert("4C9330", eleve: "3E8424"), location: 0),
-            Gradient.Stop(color: vert("387A1C", eleve: "2F6A19"), location: 0.55),
-            Gradient.Stop(color: vert("2C6416", eleve: "24550F"), location: 1),
+            Gradient.Stop(color: orange("E8782A", eleve: "D9650F"), location: 0),
+            Gradient.Stop(color: orange("D9640F", eleve: "C2540A"), location: 0.55),
+            Gradient.Stop(color: orange("C2540A", eleve: "A84406"), location: 1),
         ],
         refletHaut: 0.75,
         refletBas: 0.28,
-        refletBasCouleur: Color(red: 20 / 255, green: 60 / 255, blue: 0),
+        refletBasCouleur: Color(red: 120 / 255, green: 40 / 255, blue: 0),
         lisere: 0.3,
-        ombre: VerreOmbre(couleur: Color(red: 66 / 255, green: 132 / 255, blue: 38 / 255).opacity(0.42), rayon: 12, y: 9),
-        opaque: vert("387A1C", eleve: "2F6A19")
+        ombre: VerreOmbre(couleur: Verre.encreOmbre.opacity(0.36), rayon: 12, y: 9),
+        opaque: orange("D9640F", eleve: "C2540A")
     )
 
-    /// Le bouton Dicter : le même verre vert profond, bombé (éclat sur la
-    /// moitié haute, dégradé en biais).
+    /// Le bouton Dicter : le même verre orange, bombé (éclat sur la moitié
+    /// haute, dégradé en biais).
     static let principalBombe = VerreMatiere(
         arrets: [
-            Gradient.Stop(color: vert("4C9330", eleve: "3E8424"), location: 0),
-            Gradient.Stop(color: vert("387A1C", eleve: "2F6A19"), location: 0.52),
-            Gradient.Stop(color: vert("2C6416", eleve: "24550F"), location: 1),
+            Gradient.Stop(color: orange("E8782A", eleve: "D9650F"), location: 0),
+            Gradient.Stop(color: orange("D9640F", eleve: "C2540A"), location: 0.52),
+            Gradient.Stop(color: orange("C2540A", eleve: "A84406"), location: 1),
         ],
         debut: UnitPoint(x: 0.3, y: 0),
         fin: UnitPoint(x: 0.7, y: 1),
         refletHaut: 0.8,
         refletBas: 0.3,
-        refletBasCouleur: Color(red: 20 / 255, green: 60 / 255, blue: 0),
+        refletBasCouleur: Color(red: 120 / 255, green: 40 / 255, blue: 0),
         lisere: 0.35,
         eclat: 0.38,
-        ombre: VerreOmbre(couleur: Color(red: 66 / 255, green: 132 / 255, blue: 38 / 255).opacity(0.45), rayon: 13, y: 11),
-        opaque: vert("387A1C", eleve: "2F6A19")
+        ombre: VerreOmbre(couleur: Verre.encreOmbre.opacity(0.4), rayon: 13, y: 11),
+        opaque: orange("D9640F", eleve: "C2540A")
     )
 
     /// Carte en verre teintée d'une couleur de catégorie dans son coin haut

@@ -51,6 +51,14 @@
 > liquide ») ; le code du socle dans `Views/Shared/KiwiVerre.swift`, `KiwiMotion.swift`,
 > `KiwiMascotte.swift`.
 >
+> **16 décembre 2026 — DA « Aube » : elle l'emporte sur tout ce qui suit.** Fond chaud
+> `#FFF8F0` (halos `#FFEBC2` et `#FFD9D0`, identiques sur tous les onglets), encre `#2B1D16`,
+> carte de verre blanc 84 → 60 % avec ombre chaude `rgba(140,60,10,.22)`, accent ORANGE
+> (`dsAccent` en texte, dégradé orange sur l'action principale), vert réservé à « atteint »,
+> macros : protéines rouge, glucides jaune, lipides orange, fibres vert. Partout ci-dessous,
+> « vert » et « kiwi » (hors logo et mascotte) se lisent « orange » ; « bleu des protéines »
+> se lit « rouge ». Référence : `docs/agent/DA-AUBE.md`.
+>
 > Ce qu'elle remplace dans la refonte du 23 août décrite plus bas, sur TOUS les écrans :
 > - **le fond** : plus d'aplat neutre. Quatre halos flous qui dérivent sur une base pâle
 >   (`DSPageBackground()` = `VerreFond`), dont la teinte suit l'onglet : kiwi (Journal) · aube

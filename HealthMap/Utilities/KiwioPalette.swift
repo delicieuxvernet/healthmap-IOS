@@ -1,43 +1,37 @@
 import SwiftUI
 
-/// Palette Kiwio — source de vérité des couleurs de l'écran Scan et du vocal.
+/// Palette Kiwio — couleurs de l'écran Scan et du vocal. Basculée sur Aube le
+/// 16 déc. 2026 : `vert*` désigne désormais l'orange d'accent (noms gardés pour
+/// les appelants), le bleu des protéines est devenu rouge.
 ///
-/// Reprise du design validé (`Scan - kcal autonome.html`, juillet 2026) et des
-/// instructions associées : **un seul accent, le vert kiwi `#5DA838`**.
-///
-/// ⚠️ Le bleu `#2F6FE0` est réservé EXCLUSIVEMENT à la pastille macro
-/// « Protéines ». Il ne doit apparaître nulle part ailleurs — surtout pas sur un
-/// bouton ou une chip. C'est l'erreur qui a été commise au premier portage : le
-/// bouton micro et les chips de portions étaient bleus (`healthMapBlue`, le
-/// bleu iOS historique de l'app), ce qui diluait l'identité de marque.
-///
-/// `Color.healthMapBlue` et les autres tokens de `Color+Theme.swift` restent en
-/// place pour le reste de l'app ; cette palette-ci ne concerne que le Scan.
+/// Un seul accent : l'orange (`vert*` garde son nom pour les appelants). Le
+/// rouge `#E5484D` porte les protéines depuis Aube ; il porte aussi l'alerte.
+/// `Color+Theme.swift` et `KiwiDS.swift` restent la référence des autres écrans.
 enum Kiwio {
 
     // MARK: - Accent
 
     /// Vert kiwi — l'unique accent : micro, chips actives, CTA, chiffres en grammes.
-    static let vert = Color(hex: "5DA838")
+    static let vert = Color(hex: "D9640F")
     /// Vert foncé — texte sur fond vert pâle (badges « identifié »).
-    static let vertFonce = Color(hex: "3B6D11")
+    static let vertFonce = Color(hex: "A84406")
     /// Vert pâle — fond des badges.
-    static let vertPale = Color(hex: "EAF3DE")
+    static let vertPale = Color(hex: "FFE6D2")
 
     // MARK: - Fonds
 
     /// Fond d'écran : neutre depuis la refonte du 23 août 2026 (plus de crème).
-    static let fond = Color(uiColor: .systemGroupedBackground)
+    static let fond = Color.dsFond
     /// Fond des bottom-sheets : le même gris groupé.
-    static let fondSheet = Color(uiColor: .systemGroupedBackground)
+    static let fondSheet = Color.dsFond
     /// Cartes blanches.
-    static let carte = Color.white
+    static let carte = Color.dsCarte
 
     // MARK: - Texte
 
-    static let encre = Color(hex: "211F1A")
-    static let secondaire = Color(hex: "6B7280")
-    static let discret = Color(hex: "9CA3AF")
+    static let encre = Color(hex: "2B1D16")
+    static let secondaire = Color.dsSecondaire
+    static let discret = Color.dsTertiaire
 
     // MARK: - États
 
@@ -46,22 +40,22 @@ enum Kiwio {
     static let ambreBordure = Color(hex: "FF9500").opacity(0.5)
     static let ambreFond = Color(hex: "FF9500").opacity(0.14)
     /// Rouge — annulation, suppression, surplus de calories.
-    static let rouge = Color(hex: "FF3B30")
+    static let rouge = Color(hex: "E5484D")
 
     // MARK: - Surfaces neutres (style Apple natif)
 
     /// Fond des contrôles non actifs, search bar, pilule de waveform.
     static let neutre = Color(red: 120/255, green: 120/255, blue: 128/255).opacity(0.12)
-    static let bordure = Color(hex: "211F1A").opacity(0.08)
+    static let bordure = Color(hex: "2B1D16").opacity(0.08)
 
     // MARK: - Pastilles macros — SEUL endroit où le bleu est autorisé
 
-    static let proteines = Color(hex: "2F6FE0")
-    static let proteinesFond = Color(hex: "2F6FE0").opacity(0.10)
-    static let glucides = Color(hex: "B78A00")
-    static let glucidesFond = Color(hex: "F2B705").opacity(0.14)
-    static let lipides = Color(hex: "D96F00")
-    static let lipidesFond = Color(hex: "FB8500").opacity(0.12)
+    static let proteines = Color(hex: "E5484D")
+    static let proteinesFond = Color(hex: "E5484D").opacity(0.10)
+    static let glucides = Color(hex: "876200")
+    static let glucidesFond = Color(hex: "F5B82E").opacity(0.14)
+    static let lipides = Color(hex: "C2540A")
+    static let lipidesFond = Color(hex: "F2701F").opacity(0.12)
 }
 
 extension Font {

@@ -1,6 +1,11 @@
 # BACKLOG — agent d'amélioration continue Kiwio
 
-Dernière mise à jour : 2026-12-16 (audit initial, lecture seule). Voie A = fusion autonome si CI verte ; voie B = PR brouillon `a-valider` + maquette HTML.
+Dernière mise à jour : 2026-12-16 (Z0a faite). Voie A = fusion autonome si CI verte ; voie B = PR brouillon `a-valider` + maquette HTML.
+
+## Plan de refonte (une zone par passage)
+- [x] **Z0a Couleurs et matière** (16/12, PR #351) : tokens Aube (`KiwiDS`, `KiwiVerre`, `Color+Theme`, `KiwioPalette`), famille `teinteKiwi*`/`kiwiGreen` basculée sur l'orange (noms à renommer en Z11), échelle de score (vert « atteint »), fond de lancement `#FFF8F0`, CLAUDE.md §2.3, DESIGN-PAGES.md. **Reste de Z0a** : micronutriments (`#F2701F/#E5484D/#F5B82E`) non recolorés (10 apports doivent rester distincts → Z5) ; mode sombre non décidé (`HealthMapApp.swift:77` force `.light`) ; widgets/Partage ont leur palette (Z10) ; captures non vues (workflow Screenshots non lançable par l'agent : 403).
+- [ ] Z0b Mouvement et lancement
+- [ ] Z1 Journal · Z2 Saisie · Z3 Progrès et Suivi · Z4 Plan · Z5 Compléments · Z6 Profil et Réglages · Z7 Onboarding et questionnaire · Z8 Paywall et comparatif · Z9 Pop-ups et feuilles · Z10 Widgets et partage · Z11 Revue d'ensemble
 
 ## P0 — Vitesse de lancement (voie A)
 Constats (HealthMap/App/HealthMapApp.swift, `init()` synchrone sur le thread principal avant le premier écran) :

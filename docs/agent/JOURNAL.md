@@ -13,3 +13,14 @@
 ## 2026-12-16 (19 h) — Passage 2 : reprise de la PR #350
 - La CI de #350 avait été annulée côté runner ; relance par ce commit de journal. Docs seules, aucun code.
 - Dès que `tests` est vert : fusion de #350, puis Z0a (couleurs et matière Aube) au passage suivant.
+
+## 2026-12-16 (21 h) — Passage 3 : Z0a couleurs et matière (PR #351)
+- Fait : tokens Aube dans `KiwiDS.swift`, `KiwiVerre.swift` (fond FFF8F0 + halos, carte blanc 84→60 %, ombre chaude, bouton principal orange, macros), `Color+Theme.swift`, `KiwioPalette.swift`, `HealthScale` ; famille `teinteKiwi*` → orange ; fond de lancement ; CLAUDE.md §2.3, DESIGN-PAGES.md, DA-AUBE.md (écarts WCAG documentés).
+- Écarts assumés : textes secondaire/accent/rouge/jaune/vert assombris pour tenir 4,5:1 ; bouton orange un cran plus profond (voir DA-AUBE.md).
+- Limites : le workflow Screenshots n'est pas lançable par l'agent (403) → aucune capture vue ; compilation vérifiée par la CI seulement.
+- Reste : Z0b ; micronutriments (Z5) ; mode sombre ; renommer `teinteKiwi*`/`kiwiGreen` (Z11).
+- Notes Obsidian à reporter : `Frontend iOS (SwiftUI).md` (tokens Aube) ; ADR « DA Aube ».
+- CI : le code (f9f1f63) a passé `tests` ; le run du commit de docs suivant a été annulé côté runner, relancé par ce commit.
+
+## 2026-12-16 (23 h) — Passage 4 : reprise de #351
+- Le job `tests` du dernier commit avait été annulé côté runner (15 min) ; le code f9f1f63 avait passé. Relance par ce commit de journal, fusion si vert.
