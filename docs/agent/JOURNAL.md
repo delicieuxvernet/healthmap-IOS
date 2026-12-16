@@ -20,3 +20,4 @@
 - Limites : le workflow Screenshots n'est pas lançable par l'agent (403) → aucune capture vue ; compilation vérifiée par la CI seulement.
 - Reste : Z0b ; micronutriments (Z5) ; mode sombre ; renommer `teinteKiwi*`/`kiwiGreen` (Z11).
 - Notes Obsidian à reporter : `Frontend iOS (SwiftUI).md` (tokens Aube) ; ADR « DA Aube ».
+- CI : le code (f9f1f63) a passé `tests` ; le run du commit de docs suivant a été annulé côté runner, relancé par ce commit.
