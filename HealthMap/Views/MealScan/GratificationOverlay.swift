@@ -216,7 +216,7 @@ struct GratificationOverlay: View {
                 EtincelleVolante(taille: 18, vers: CGSize(width: 8, height: -66), tour: 90, retard: 0.35)
             }
             Circle()
-                .fill(LinearGradient(colors: [Color(hex: "7CCC54"), Color(hex: "4E9530")],
+                .fill(LinearGradient(colors: [Color.gainCocheClair, Color.dsCouvert],
                                      startPoint: .topLeading, endPoint: .bottomTrailing))
                 .scaleEffect(etape >= 2 ? 1 : 0.4)
                 .opacity(etape >= 2 ? 1 : 0)
@@ -326,7 +326,7 @@ private struct LigneGain: View {
                     ZStack(alignment: .leading) {
                         Capsule().fill(Verre.remplissage)
                         Capsule()
-                            .fill(LinearGradient(colors: [Color(hex: "8FD460"), Color.dsAccent],
+                            .fill(LinearGradient(colors: [Color.dsAccentPale, Color.dsAccentVif],
                                                  startPoint: .leading, endPoint: .trailing))
                             .overlay(alignment: .leading) {
                                 // Le reflet qui court sur le front de la jauge.
