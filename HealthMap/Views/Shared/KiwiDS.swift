@@ -69,7 +69,7 @@ enum DS {
     /// État d'appui : 0,96, ressort « vif » (`KiwiMotion`).
     static let ressortAppui = Animation.kiwiVif
     /// Remplissage des jauges et anneaux à l'apparition.
-    static let remplissage = Animation.easeOut(duration: 1.0)
+    static let remplissage = Animation.kiwiGauge
     /// Décalage en cascade entre éléments d'une même carte.
     static let cascade: Double = 0.05
 

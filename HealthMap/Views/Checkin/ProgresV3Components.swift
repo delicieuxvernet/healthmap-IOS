@@ -1113,7 +1113,7 @@ struct CheckinSymptomesSheet: View {
             guard position == index else { return }
             if index + 1 < symptomes.count {
                 if reduceMotion { index += 1 }
-                else { withAnimation(.easeOut(duration: 0.28)) { index += 1 } }
+                else { withAnimation(.kiwiSnap) { index += 1 } }
             } else {
                 rendre()
             }

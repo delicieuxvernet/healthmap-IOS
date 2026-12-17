@@ -151,11 +151,11 @@ struct PastilleConfirmation: View {
     static let remontee: CGFloat = -(48 + ecartSousIle)
 
     private var deplier: Animation {
-        reduceMotion ? Animation.easeOut(duration: 0.2) : Animation.kiwiCascade
+        reduceMotion ? Animation.kiwiFondu : Animation.kiwiCascade
     }
 
     private var replier: Animation {
-        reduceMotion ? Animation.easeOut(duration: 0.2) : Animation.kiwiFluide
+        reduceMotion ? Animation.kiwiFondu : Animation.kiwiFluide
     }
 
     var body: some View {
@@ -188,7 +188,7 @@ struct PastilleConfirmation: View {
                 .frame(width: Self.largeurDepliee)
                 .frame(minHeight: Self.hauteurDepliee)
                 .opacity(depliee ? 1 : 0)
-                .animation(.easeOut(duration: 0.25).delay((depliee && !reduceMotion) ? 0.2 : 0), value: depliee)
+                .animation(.kiwiSnap.delay((depliee && !reduceMotion) ? 0.2 : 0), value: depliee)
                 // `minWidth: 0` : sans lui, le cadre ne descendrait jamais sous
                 // la largeur de son contenu.
                 .frame(minWidth: 0, maxWidth: grande ? Self.largeurDepliee : Self.tailleIle.width)
@@ -199,7 +199,7 @@ struct PastilleConfirmation: View {
                 .background(
                     Color.black
                         .opacity(depliee ? 1 : 0)
-                        .animation(.easeOut(duration: 0.15).delay((depliee || reduceMotion) ? 0 : 0.3), value: depliee)
+                        .animation(.kiwiSnap.delay((depliee || reduceMotion) ? 0 : 0.3), value: depliee)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: rayon, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: rayon, style: .continuous))

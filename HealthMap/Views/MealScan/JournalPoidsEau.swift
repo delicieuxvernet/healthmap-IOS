@@ -313,7 +313,7 @@ struct JournalEauCard: View {
         .dsCard()
         // Hors de la carte : elle rogne son contenu, les gouttes en sortent.
         .verreGerbe(gerbe, couleurs: Self.couleursDeGerbe, nombre: 18, distance: 120)
-        .animation(reduceMotion ? Animation.easeOut(duration: 0.2) : Animation.kiwiVif, value: bus)
+        .animation(reduceMotion ? Animation.kiwiFondu : Animation.kiwiVif, value: bus)
         // Les gouttes retombent sur la carte d'en dessous : la carte de l'eau
         // passe devant ses voisines, sinon elles fileraient sous leur verre.
         .zIndex(1)

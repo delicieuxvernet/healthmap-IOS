@@ -200,7 +200,7 @@ struct GratificationOverlay: View {
             }
             .onChange(of: etape) { _, nouvelle in
                 guard nouvelle == 4, !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 1.2).delay(0.45)) { eclat = true }
+                withAnimation(.kiwiGauge.delay(0.45)) { eclat = true }
             }
     }
 
@@ -224,7 +224,7 @@ struct GratificationOverlay: View {
                 .trim(from: 0, to: etape >= 3 ? 1 : 0)
                 .stroke(Color.white, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
                 .frame(width: 40, height: 40)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: etape >= 3)
+                .animation(reduceMotion ? nil : .kiwiEntrance, value: etape >= 3)
         }
         .frame(width: 84, height: 84)
         .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.6), value: etape >= 2)
@@ -359,10 +359,10 @@ private struct LigneGain: View {
             }
         }
         .padding(.vertical, 13)
-        .animation(reduceMotion ? nil : .easeOut(duration: 1.1).delay(retard), value: remplie)
+        .animation(reduceMotion ? nil : .kiwiGauge.delay(retard), value: remplie)
         .onChange(of: remplie) { _, pleine in
             guard pleine, !reduceMotion else { return }
-            withAnimation(.easeOut(duration: 0.9).delay(0.7 + retard)) { reflet = true }
+            withAnimation(.kiwiGauge.delay(0.7 + retard)) { reflet = true }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(gain.nom), de \(gain.avant) à \(gain.apres) pour cent du besoin du jour")
@@ -384,7 +384,7 @@ private struct OndeDeChoc: View {
             .scaleEffect(partie ? 1.9 : 0.6)
             .opacity(partie ? 0 : 0.9)
             .onAppear {
-                withAnimation(.easeOut(duration: 1.0).delay(retard)) { partie = true }
+                withAnimation(.kiwiGauge.delay(retard)) { partie = true }
             }
     }
 }
@@ -404,7 +404,7 @@ private struct EtincelleVolante: View {
             .rotationEffect(.degrees(partie ? tour : 0))
             .opacity(partie ? 0 : 1)
             .onAppear {
-                withAnimation(.easeOut(duration: 1.2).delay(retard)) { partie = true }
+                withAnimation(.kiwiGauge.delay(retard)) { partie = true }
             }
     }
 }

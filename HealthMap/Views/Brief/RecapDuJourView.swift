@@ -81,7 +81,7 @@ struct RecapDuJourView: View {
                 terminer(raison: "glisser")
             }
         )
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: enInvitation)
+        .animation(reduceMotion ? nil : .kiwiSoft, value: enInvitation)
         .accessibilityAction(.escape) { terminer(raison: "echap") }
         .dynamicTypeSize(.large ... .accessibility3)
         .onAppear {

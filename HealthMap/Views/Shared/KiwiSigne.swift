@@ -240,6 +240,8 @@ struct KiwiPiedDePage: View {
             Text(detail)
                 .font(.system(size: 12))
                 .foregroundStyle(Color.dsTertiaire)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .accessibilityElement(children: .combine)
     }

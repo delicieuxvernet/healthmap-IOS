@@ -122,7 +122,7 @@ struct FunFactLabel: View {
                     )
             }
         }
-        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .healthMapQuick, value: fact)
+        .animation(reduceMotion ? .kiwiFondu : .healthMapQuick, value: fact)
         .onChange(of: value) { _, newValue in
             // Reporte la mise à jour tant que l'utilisateur fait défiler : on
             // n'affiche le repère que lorsqu'il s'arrête ~0,6 s sur une valeur.

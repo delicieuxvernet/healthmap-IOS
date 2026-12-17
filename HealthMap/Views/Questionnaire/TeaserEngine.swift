@@ -142,7 +142,7 @@ struct TeaserCardView: View {
         .opacity(appeared ? 1 : 0)
         .offset(y: appeared || reduceMotion ? 0 : 12)
         .onAppear {
-            withAnimation(reduceMotion ? .easeInOut(duration: 0.25) : .healthMapSpring.delay(0.35)) {
+            withAnimation(reduceMotion ? .kiwiFondu : .healthMapSpring.delay(0.35)) {
                 appeared = true
             }
         }

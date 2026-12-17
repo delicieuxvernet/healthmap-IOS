@@ -103,7 +103,7 @@ struct BriefDuJourView: View {
                 .padding(.top, Theme.spacingSM)
             }
         }
-        .animation(reduceMotion ? .none : .easeInOut(duration: 0.25), value: index)
+        .animation(reduceMotion ? .none : .kiwiSoft, value: index)
         .onAppear {
             AnalyticsService.shared.track(.screenViewed, properties: [
                 "screen": "brief_du_jour",

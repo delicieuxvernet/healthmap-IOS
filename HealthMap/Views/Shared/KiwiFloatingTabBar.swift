@@ -77,7 +77,7 @@ struct KiwiFloatingTabBar: View {
                         y: geo.size.height / 2
                     )
                     .animation(reduceMotion ? nil : Animation.kiwiPastille, value: selected)
-                    .animation(reduceMotion ? nil : Animation.easeInOut(duration: 0.22), value: etiree)
+                    .animation(reduceMotion ? nil : Animation.kiwiSoft, value: etiree)
             }
         }
         .verre(.barre, forme: Capsule(style: .continuous))
@@ -138,7 +138,7 @@ struct KiwiFloatingTabBar: View {
                     .minimumScaleFactor(0.7)
             }
             .foregroundStyle(actif ? Color.dsAccent : Color.dsSecondaire)
-            .animation(reduceMotion ? nil : Animation.easeInOut(duration: 0.2), value: selected)
+            .animation(reduceMotion ? nil : Animation.kiwiSoft, value: selected)
             .padding(.horizontal, 2)
             .frame(maxWidth: .infinity)
             .frame(minHeight: DS.cibleTactile)

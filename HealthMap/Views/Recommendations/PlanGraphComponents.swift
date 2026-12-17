@@ -206,7 +206,7 @@ struct PlanGraphView: View {
                     // remettre la toile à blanc avant de rejouer l'entrée (et
                     // d'entrée seule sous « Réduire les animations »).
                     .opacity(entre ? 1 : 0)
-                    .animation(entre ? Animation.easeOut(duration: 0.3) : nil, value: entre)
+                    .animation(entre ? Animation.kiwiSnap : nil, value: entre)
 
                     ForEach(Array(graphe.noeuds.enumerated()), id: \.element.id) { rang, noeud in
                         if let point = points[noeud.id] {
@@ -373,7 +373,7 @@ private struct PlanEclosion: ViewModifier {
 
     private var courbeDuFondu: Animation? {
         guard visible else { return nil }
-        return Animation.easeOut(duration: 0.3).delay(reduceMotion ? 0 : delai)
+        return Animation.kiwiSnap.delay(reduceMotion ? 0 : delai)
     }
 
     func body(content: Content) -> some View {
@@ -454,7 +454,7 @@ private struct PlanGraphNoeudView: View {
                     // La courbe de la maquette : 0,5 s qui dépasse, puis se pose.
                     .animation(reduceMotion ? nil : Animation.timingCurve(0.3, 1.6, 0.5, 1, duration: 0.5), value: choisi)
                     .opacity(choisi ? 1 : 0)
-                    .animation(Animation.easeOut(duration: 0.3), value: choisi)
+                    .animation(Animation.kiwiSnap, value: choisi)
                 Circle()
                     .fill(remplissage)
                     .overlay {
@@ -463,11 +463,11 @@ private struct PlanGraphNoeudView: View {
                         }
                     }
                     .frame(width: rayon * 2, height: rayon * 2)
-                    .animation(Animation.easeOut(duration: 0.3), value: allume)
+                    .animation(Animation.kiwiSnap, value: allume)
                 Image(systemName: symbole)
                     .font(.system(size: rayon * 0.9, weight: .medium))
                     .foregroundStyle(couleurDeLIcone)
-                    .animation(Animation.easeOut(duration: 0.3), value: choisi)
+                    .animation(Animation.kiwiSnap, value: choisi)
             }
             // Toucher un nœud : 1 → 0,86 → 1,1 → 1 (le disque, pas son nom).
             .verrePop(rebonds, creux: 0.86, crete: 1.1)
@@ -486,8 +486,8 @@ private struct PlanGraphNoeudView: View {
                     .frame(width: 120)
                     .fixedSize()
                     .offset(y: decalageDuNom)
-                    .animation(Animation.easeOut(duration: 0.3), value: choisi)
-                    .animation(Animation.easeOut(duration: 0.3), value: estompe)
+                    .animation(Animation.kiwiSnap, value: choisi)
+                    .animation(Animation.kiwiSnap, value: estompe)
             }
         }
         .buttonStyle(.plain)
@@ -573,12 +573,12 @@ struct PlanSelectionBandeau: View {
         return AnyTransition.asymmetric(
             insertion: AnyTransition.modifier(active: PlanFonduFloute(progression: 0),
                                               identity: PlanFonduFloute(progression: 1)),
-            removal: AnyTransition.opacity.animation(Animation.easeOut(duration: 0.1))
+            removal: AnyTransition.opacity.animation(Animation.kiwiSnap)
         )
     }
 
     private var courbeDeLEchange: Animation {
-        reduceMotion ? Animation.easeOut(duration: 0.2) : Animation.timingCurve(0.2, 0.8, 0.3, 1, duration: 0.38)
+        reduceMotion ? Animation.kiwiFondu : Animation.timingCurve(0.2, 0.8, 0.3, 1, duration: 0.38)
     }
 
     var body: some View {

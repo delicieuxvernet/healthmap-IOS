@@ -100,7 +100,7 @@ struct QuestionnaireContainerView: View {
         ZStack {
             sectionBackground
                 .ignoresSafeArea()
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: viewModel.currentSection)
+                .animation(reduceMotion ? nil : .kiwiEntrance, value: viewModel.currentSection)
 
             if viewModel.isSubmitting {
                 submittingView
@@ -123,7 +123,7 @@ struct QuestionnaireContainerView: View {
                     introTeaser = pendingTeaser
                     introSection = pendingIntroSection
                     pendingIntroSection = nil
-                    withAnimation(.easeInOut(duration: 0.3)) {
+                    withAnimation(.kiwiSoft) {
                         completingSection = nil
                     }
                 }
@@ -550,7 +550,7 @@ struct QuestionnaireContainerView: View {
     /// Animation des transitions d'écran. Reduce motion → crossfade simple
     /// (aucun déplacement), sinon spring maison.
     private var stepAnimation: Animation {
-        reduceMotion ? .easeInOut(duration: 0.25) : .healthMapSpring
+        reduceMotion ? .kiwiFondu : .healthMapSpring
     }
 
     /// Transition slide horizontale asymétrique : en avançant, le nouvel
@@ -593,7 +593,7 @@ struct QuestionnaireContainerView: View {
             pendingIntroSection = entered
             pendingTeaser = pickTeaserForIntro()
             completionStartFill = CGFloat(startFill)
-            withAnimation(.easeInOut(duration: 0.18)) {
+            withAnimation(.kiwiSoft) {
                 completingSection = finishedSection
             }
         }
@@ -893,7 +893,7 @@ private struct QuestionnaireGateView: View {
             // le même (indépendant du contenu des réponses).
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
-                withAnimation(reduceMotion ? .none : .easeOut(duration: 0.35)) {
+                withAnimation(reduceMotion ? .none : .kiwiEntrance) {
                     analyzing = false
                 }
             }
@@ -968,7 +968,7 @@ private struct QuestionnaireGateView: View {
         }
         .onAppear {
             if reduceMotion { appeared = true }
-            else { withAnimation(.easeOut(duration: 0.45)) { appeared = true } }
+            else { withAnimation(.kiwiEntrance) { appeared = true } }
         }
         .accessibilityElement(children: .contain)
     }
@@ -1056,7 +1056,7 @@ private struct SectionCompletionOverlay: View {
     /// nouvelle section est révélée par le parent.
     private func run() async {
         if reduceMotion {
-            withAnimation(.easeOut(duration: 0.25)) {
+            withAnimation(.kiwiSnap) {
                 thick = true; fill = 1; validated = true
             }
             try? await Task.sleep(nanoseconds: 900_000_000)
@@ -1068,10 +1068,10 @@ private struct SectionCompletionOverlay: View {
             atCenter = true; thick = true
         }
         try? await Task.sleep(nanoseconds: 500_000_000)
-        withAnimation(.easeOut(duration: 0.32)) { fill = 1 }
+        withAnimation(.kiwiSnap) { fill = 1 }
         withAnimation(.spring(response: 0.42, dampingFraction: 0.6)) { validated = true }
         try? await Task.sleep(nanoseconds: 720_000_000)
-        withAnimation(.easeIn(duration: 0.2)) { validated = false }
+        withAnimation(.kiwiSnap) { validated = false }
         try? await Task.sleep(nanoseconds: 120_000_000)
         withAnimation(.spring(response: 0.5, dampingFraction: 0.9)) {
             atCenter = false; thick = false

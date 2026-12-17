@@ -576,9 +576,16 @@ struct ReglagesView: View {
     /// Le pied de page de la maquette (signe mono, nom, version), puis la
     /// mention médicale. Version + build : on voit d'un coup d'œil QUEL build
     /// TestFlight tourne réellement sur l'appareil.
+    private var detailBuild: String {
+        let info = Bundle.main.infoDictionary
+        let base = "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
+        guard let lancement = LancementMesure.libelle else { return base }
+        return "\(base) · \(lancement)"
+    }
+
     private var version: some View {
         VStack(spacing: 6) {
-            KiwiPiedDePage(detail: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))")
+            KiwiPiedDePage(detail: detailBuild)
             Text("Ne remplace pas un avis médical")
                 .dsPolice(12)
                 .foregroundStyle(Color.dsSecondaire)
@@ -1224,7 +1231,7 @@ private struct InterrupteurVerre: View {
                 .fill(allume
                       ? Color.dsAccent
                       : Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255).opacity(0.2))
-                .animation(reduceMotion ? nil : Animation.easeInOut(duration: 0.25), value: allume)
+                .animation(reduceMotion ? nil : Animation.kiwiSoft, value: allume)
             Circle()
                 .fill(Color.white)
                 .frame(width: 27, height: 27)
