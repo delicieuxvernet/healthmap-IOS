@@ -206,6 +206,22 @@ extension Color {
     /// Voile de marque (haut d'écran) — le halo ambre `#FFEBC2`, fondu vers le
     /// transparent.
     static let dsVoile = Color(hex: "FFEBC2")
+    /// Bulle de dictée Aube : l'orbe liquide reprend l'orange du bouton Dicter
+    /// (fond `#FFA45C → #DD5A0B`, couche claire, lueur du cœur).
+    static let dicteeFondClair = Color(hex: "FFA45C")
+    static let dicteeFondProfond = Color(hex: "DD5A0B")
+    static let dicteeMilieu = Color(hex: "FFE3CC")
+    static let dicteeMilieuEclat = Color(hex: "FF9A4D")
+    static let dicteeCoeur = Color(hex: "FFF4EA")
+    /// Face du bouton micro, avant que la bulle ne le quitte : mêmes arrêts
+    /// que `VerreMatiere.principalBombe` (le blanc du micro y tient 3:1).
+    static let dicteeFace: [Gradient.Stop] = [
+        Gradient.Stop(color: Color(hex: "E8782A"), location: 0),
+        Gradient.Stop(color: Color(hex: "D9640F"), location: 0.5),
+        Gradient.Stop(color: Color(hex: "C2540A"), location: 1),
+    ]
+    /// Gratification d'ajout : coche de succès (vert « atteint ») et jauge du gain.
+    static let gainCocheClair = Color(hex: "8FC97F")
     /// Pastille de l'avatar (Réglages), pastille d'un conseil numéroté.
     static let dsAccentPale = Color(hex: "FFE6D2")
 

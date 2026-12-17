@@ -277,7 +277,7 @@ enum EcouteGeometrie {
         contexte.fill(
             contourLisse(pointsFond).applying(versEcran),
             with: .radialGradient(
-                Gradient(colors: [Color(hex: "8FD460"), Color(hex: "3E8A1E")]),
+                Gradient(colors: [Color.dicteeFondClair, Color.dicteeFondProfond]),
                 center: centreFond,
                 startRadius: 0,
                 endRadius: CGFloat(1.6 * rayonCoucheFond) * unite
@@ -296,7 +296,7 @@ enum EcouteGeometrie {
         coucheMilieu.fill(
             contourLisse(pointsMilieu).applying(versEcran),
             with: .radialGradient(
-                Gradient(colors: [Color(hex: "DDF5C4"), Color(hex: "7CCC54").opacity(0)]),
+                Gradient(colors: [Color.dicteeMilieu, Color.dicteeMilieuEclat.opacity(0)]),
                 center: centreMilieu,
                 startRadius: 0,
                 endRadius: CGFloat(1.4 * rayonCoucheMilieu) * unite
@@ -311,7 +311,7 @@ enum EcouteGeometrie {
         var coucheCoeur = contexte
         coucheCoeur.opacity = 0.55
         coucheCoeur.addFilter(.blur(radius: 6 * unite))
-        coucheCoeur.fill(contourLisse(pointsCoeur).applying(versEcran), with: .color(Color(hex: "F2FBEA")))
+        coucheCoeur.fill(contourLisse(pointsCoeur).applying(versEcran), with: .color(Color.dicteeCoeur))
 
         // Le reflet : une ellipse blanche, penchée de 30°.
         let ellipse = Path(ellipseIn: CGRect(x: -24, y: -12, width: 48, height: 24))
@@ -960,11 +960,7 @@ private struct BulleLiquide: View {
             RoundedRectangle(cornerRadius: rayon, style: .continuous)
                 .fill(
                     LinearGradient(
-                        stops: [
-                            Gradient.Stop(color: Color(hex: "7CCC54"), location: 0),
-                            Gradient.Stop(color: Color(hex: "5DA838"), location: 0.5),
-                            Gradient.Stop(color: Color(hex: "428426"), location: 1),
-                        ],
+                        stops: Color.dicteeFace,
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )

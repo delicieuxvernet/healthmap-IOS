@@ -40,3 +40,9 @@
 - Fait : la mosaïque des repas utilise `dsSquelette` pendant le chargement d'un jour d'archive (plus de créneaux faussement vides). Petit changement volontaire : compilation seule vérifiable (CI verte), aucune capture.
 - Reste : transitions partagées du Journal, puis Z2 Saisie.
 - CI : le run du commit de docs a échoué en 3 min (code 70, infra) ; le code (mosaïque) avait passé tests. Relancé par ce commit.
+
+## 2026-12-17 (21 h) — Passage 8 : Z2 Saisie, tranche 1
+- Fait : la bulle de dictée (orbe liquide + face du micro) était restée verte alors que le bouton Dicter est orange : elle passe à l'orange Aube via des tokens `dictee*` (`KiwiDS.swift`). Gratification d'ajout : coche en vert « atteint », jauge du gain en orange (plus de dégradé vert → orange brun).
+- Limites : compilation vérifiée par la CI seulement ; aucune capture (workflow Screenshots non lançable : 403).
+- Reste : suite de Z2 (voir BACKLOG).
+- Build main précédent : #916 (TestFlight vert).
