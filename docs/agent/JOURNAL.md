@@ -39,3 +39,4 @@
 ## 2026-12-17 (19 h) — Passage 7 : Z1 Journal, tranche 2 (PR #354)
 - Fait : la mosaïque des repas utilise `dsSquelette` pendant le chargement d'un jour d'archive (plus de créneaux faussement vides). Petit changement volontaire : compilation seule vérifiable (CI verte), aucune capture.
 - Reste : transitions partagées du Journal, puis Z2 Saisie.
+- CI : le run du commit de docs a échoué en 3 min (code 70, infra) ; le code (mosaïque) avait passé tests. Relancé par ce commit.
