@@ -1346,6 +1346,9 @@ struct JournalView: View {
             entree: entree,
             onOuvrir: { slot in repasOuvert = slot }
         )
+        // Jour en cours de chargement depuis l'archive : les repas respirent
+        // au lieu de montrer des créneaux faussement vides.
+        .dsSquelette(journal.chargeLArchive)
     }
 
     // MARK: - Saisie (sur la page)
