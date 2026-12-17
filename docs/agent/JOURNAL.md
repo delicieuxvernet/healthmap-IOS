@@ -35,3 +35,7 @@
 - Fait : `dsSquelette` (squelette partagé, Reduce Motion respecté) ; le libellé du jour respire pendant le chargement de l'archive au lieu d'un spinner.
 - Limites : compilation vérifiée par la CI seulement ; aucune capture. Passage volontairement court : pas de changement visible large sans pouvoir le regarder.
 - Reste : Z1 (cartes du Journal), puis Z2.
+
+## 2026-12-17 (19 h) — Passage 7 : Z1 Journal, tranche 2 (PR #354)
+- Fait : la mosaïque des repas utilise `dsSquelette` pendant le chargement d'un jour d'archive (plus de créneaux faussement vides). Petit changement volontaire : compilation seule vérifiable (CI verte), aucune capture.
+- Reste : transitions partagées du Journal, puis Z2 Saisie.
