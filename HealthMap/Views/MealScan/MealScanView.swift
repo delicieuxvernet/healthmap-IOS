@@ -702,11 +702,9 @@ struct JournalView: View {
                             .transition(rouleDuJour)
                     }
                     .clipped()
-                    if journal.chargeLArchive {
-                        ProgressView()
-                            .scaleEffect(0.6)
-                            .frame(width: 14, height: 14)
-                    }
+                    // Le jour se charge depuis l'archive : le libellé respire
+                    // au lieu d'afficher un spinner qui décale la capsule.
+                    .dsSquelette(journal.chargeLArchive)
                 }
                 .frame(minWidth: 92, minHeight: DS.cibleTactile)
                 .contentShape(Rectangle())

@@ -30,3 +30,8 @@
 - Limites : compilation vérifiée par la CI seulement ; aucune capture (workflow Screenshots non lançable).
 - Reste : squelettes, différé des services au lancement (après première mesure), transitions partagées.
 - Notes Obsidian à reporter : `Frontend iOS (SwiftUI).md` (vocabulaire de mouvement = ressorts ; 120 Hz ; mesure du lancement).
+
+## 2026-12-17 (3 h) — Passage 6 : Z1 Journal, tranche 1
+- Fait : `dsSquelette` (squelette partagé, Reduce Motion respecté) ; le libellé du jour respire pendant le chargement de l'archive au lieu d'un spinner.
+- Limites : compilation vérifiée par la CI seulement ; aucune capture. Passage volontairement court : pas de changement visible large sans pouvoir le regarder.
+- Reste : Z1 (cartes du Journal), puis Z2.
