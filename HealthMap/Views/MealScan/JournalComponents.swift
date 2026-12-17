@@ -1072,7 +1072,7 @@ struct JournalSaisieBloc: View {
             // fondu de 0,2 s une fois la scène au repos (maquette : `dicterOp`).
             boutonDicterVisuel
                 .opacity(ecoute.boutonCache ? 0 : 1)
-                .animation(ecoute.boutonCache ? nil : Animation.easeOut(duration: 0.2), value: ecoute.boutonCache)
+                .animation(ecoute.boutonCache ? nil : Animation.kiwiSnap, value: ecoute.boutonCache)
             // La cible du geste ne dépend PAS du visuel : une vue invisible
             // n'est plus touchable, et l'appui maintenu serait coupé à
             // l'instant où le bouton s'efface sous la bulle.

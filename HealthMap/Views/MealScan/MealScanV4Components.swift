@@ -135,7 +135,7 @@ struct MealCoverageHero: View {
                 animated = fraction
                 apparu = true
             } else {
-                withAnimation(.easeOut(duration: 1.1).delay(0.2)) { animated = fraction }
+                withAnimation(.kiwiGauge.delay(0.2)) { animated = fraction }
                 withAnimation(Animation.kiwiCompteur.delay(0.2)) { apparu = true }
                 withAnimation(.easeInOut(duration: 3.5).repeatForever(autoreverses: true)) { floaty = true }
             }
@@ -844,7 +844,7 @@ struct ScanNeedTile: View {
                 animated = target
                 apparu = true
             } else {
-                withAnimation(.easeOut(duration: 1.0).delay(0.35)) { animated = target }
+                withAnimation(.kiwiGauge.delay(0.35)) { animated = target }
                 withAnimation(Animation.kiwiCompteur.delay(0.35)) { apparu = true }
             }
         }

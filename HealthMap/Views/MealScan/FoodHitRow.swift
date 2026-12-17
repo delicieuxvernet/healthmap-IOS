@@ -84,7 +84,7 @@ struct VignetteAliment: View {
     private var contenu: some View {
         switch repere {
         case .photo(let url):
-            AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
+            AsyncImage(url: url, transaction: Transaction(animation: .kiwiSnap)) { phase in
                 switch phase {
                 case .success(let image):
                     image

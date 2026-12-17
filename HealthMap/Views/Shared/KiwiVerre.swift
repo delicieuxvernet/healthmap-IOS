@@ -1221,7 +1221,7 @@ struct VerreCascade: ViewModifier {
             .offset(y: (visible || reduceMotion) ? 0 : decalage)
             .animation((visible && !reduceMotion) ? Animation.kiwiCascade.delay(delai) : nil, value: visible)
             .opacity(visible ? 1 : 0)
-            .animation(visible ? Animation.easeOut(duration: 0.4).delay(reduceMotion ? 0 : delai) : nil, value: visible)
+            .animation(visible ? Animation.kiwiEntrance.delay(reduceMotion ? 0 : delai) : nil, value: visible)
     }
 }
 
@@ -1238,7 +1238,7 @@ struct VerreSurgir: ViewModifier {
             .scaleEffect((visible || reduceMotion) ? 1 : depart)
             .animation((visible && !reduceMotion) ? Animation.kiwiRebond.delay(delai) : nil, value: visible)
             .opacity(visible ? 1 : 0)
-            .animation(visible ? Animation.easeOut(duration: 0.3).delay(reduceMotion ? 0 : delai) : nil, value: visible)
+            .animation(visible ? Animation.kiwiSnap.delay(reduceMotion ? 0 : delai) : nil, value: visible)
     }
 }
 

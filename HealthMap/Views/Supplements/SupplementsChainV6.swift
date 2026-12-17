@@ -244,7 +244,7 @@ private struct RituelCreneau: View {
                 coche.padding(10)
             }
         }
-        .animation(reduceMotion ? nil : Animation.easeInOut(duration: 0.3), value: complet)
+        .animation(reduceMotion ? nil : Animation.kiwiSoft, value: complet)
         .contentShape(RoundedRectangle(cornerRadius: Verre.rayonTuile, style: .continuous))
     }
 
@@ -264,7 +264,7 @@ private struct RituelCreneau: View {
                 .trim(from: 0, to: complet ? 1 : 0)
                 .stroke(Color.white, style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
                 .frame(width: 14, height: 14)
-                .animation(reduceMotion ? nil : Animation.easeInOut(duration: 0.3).delay(complet ? 0.1 : 0), value: complet)
+                .animation(reduceMotion ? nil : Animation.kiwiSoft.delay(complet ? 0.1 : 0), value: complet)
         }
         .frame(width: 24, height: 24)
         .verrePop(salve, creux: 0.75, crete: KiwiEchelle.coche, duree: 0.45)

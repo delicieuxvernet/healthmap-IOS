@@ -1231,7 +1231,7 @@ struct FoodSearchSheet: View {
         .background(
             Color.dsAccent
                 .opacity(ajoutes.contains(hit.id) ? 0.10 : 0)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.6),
+                .animation(reduceMotion ? nil : .kiwiEntrance,
                            value: ajoutes.contains(hit.id))
         )
         .contextMenu {
@@ -1372,7 +1372,7 @@ struct FoodSearchSheet: View {
     /// Le ressort des surfaces qui s'installent ; un fondu court sous
     /// « Réduire les animations ».
     private var animationConfirmation: Animation {
-        reduceMotion ? Animation.easeOut(duration: 0.2) : Animation.kiwiFluide
+        reduceMotion ? Animation.kiwiFondu : Animation.kiwiFluide
     }
 
     /// « Yaourt ajouté · 96 kcal » : une capsule de verre vert pâle, la coche

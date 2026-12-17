@@ -494,7 +494,7 @@ struct EcouteSurcouche: View {
             }
         }
         .frame(width: taille.width, height: taille.height)
-        .animation(.easeInOut(duration: 0.4), value: centre.phase == .repos)
+        .animation(.kiwiEntrance, value: centre.phase == .repos)
     }
 }
 
@@ -521,7 +521,7 @@ private struct EcouteScene: View {
     private static let delaiAbandon: Duration = .seconds(4)
 
     private var entree: Animation {
-        reduceMotion ? Animation.easeOut(duration: 0.2) : Animation.kiwiFluide
+        reduceMotion ? Animation.kiwiFondu : Animation.kiwiFluide
     }
 
     /// Où en est la bulle.
@@ -582,7 +582,7 @@ private struct EcouteScene: View {
 
             VerreVoile()
                 .opacity(voile ? 1 : 0)
-                .animation(.easeInOut(duration: 0.4), value: voile)
+                .animation(.kiwiEntrance, value: voile)
                 .allowsHitTesting(false)
 
             CarteTranscription(centre: centre, speech: speech,
@@ -626,7 +626,7 @@ private struct EcouteScene: View {
             UIAccessibility.post(notification: .announcement, argument: "Kiwio relit ta dictée")
             try? await Task.sleep(for: Self.delaiAbandon)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.3)) { abandonPossible = true }
+            withAnimation(.kiwiSnap) { abandonPossible = true }
         }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
@@ -670,7 +670,7 @@ private struct EcouteScene: View {
         }
         .opacity(controlesVisibles ? 1 : 0)
         .offset(y: (controlesVisibles || reduceMotion) ? 0 : 12)
-        .animation(reduceMotion ? Animation.easeOut(duration: 0.2) : Animation.kiwiFluide, value: controlesVisibles)
+        .animation(reduceMotion ? Animation.kiwiFondu : Animation.kiwiFluide, value: controlesVisibles)
         .animation(reduceMotion ? nil : Animation.kiwiVif, value: centre.mainsLibres)
         .allowsHitTesting(controlesVisibles)
     }
@@ -790,7 +790,7 @@ private struct EcouteScene: View {
             }
         }
         .opacity(actif ? 1 : 0)
-        .animation(.easeOut(duration: 0.3), value: actif)
+        .animation(.kiwiSnap, value: actif)
         .allowsHitTesting(actif)
     }
 }
@@ -847,8 +847,8 @@ private struct CarteTranscription: View {
         .scaleEffect((visible || reduceMotion) ? 1 : 0.96)
         .animation(reduceMotion ? nil : Animation.kiwiFluide, value: visible)
         .opacity(visible ? 1 : 0)
-        .animation(.easeOut(duration: 0.35), value: visible)
-        .animation(.easeOut(duration: 0.2), value: centre.phase)
+        .animation(.kiwiEntrance, value: visible)
+        .animation(.kiwiSnap, value: centre.phase)
         // La transcription arrive : la carte grandit pour la recevoir.
         .animation(reduceMotion ? nil : Animation.kiwiFluide, value: transcrite)
         .accessibilityElement(children: .combine)
@@ -927,7 +927,7 @@ private struct BulleLiquide: View {
     }
 
     private var courbe: Animation {
-        reduceMotion ? Animation.easeOut(duration: 0.2) : Animation.kiwiFluide
+        reduceMotion ? Animation.kiwiFondu : Animation.kiwiFluide
     }
 
     var body: some View {
@@ -945,7 +945,7 @@ private struct BulleLiquide: View {
         // Verrouillée d'un glissé vers le haut, elle revient au centre.
         .animation(reduceMotion ? nil : Animation.kiwiVif, value: mainsLibres)
         .opacity(visible ? EcouteGeometrie.opacite(glisse: glisse) : 0)
-        .animation(.easeOut(duration: 0.3), value: visible)
+        .animation(.kiwiSnap, value: visible)
         // `duree` avance à chaque mesure du micro : c'est l'horloge des pics.
         .onChange(of: speech.duree) { _, _ in
             guetterUnPic()

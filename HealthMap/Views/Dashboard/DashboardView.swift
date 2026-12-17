@@ -557,7 +557,7 @@ struct FullAnalysisLoadingView: View {
                 ticks += 1
                 progress = min(0.9, progress + (0.9 - progress) * 0.012)
                 if !reduceMotion && ticks % 8 == 0 {
-                    withAnimation(.easeInOut(duration: 0.4)) {
+                    withAnimation(.kiwiEntrance) {
                         messageIndex = (messageIndex + 1) % messages.count
                     }
                 }
@@ -593,7 +593,7 @@ struct FullAnalysisLoadingView: View {
                 .progressViewStyle(.linear)
                 .tint(Color.dsAccent)
                 .frame(maxWidth: 200)
-                .animation(.easeInOut(duration: 0.4), value: progress)
+                .animation(.kiwiEntrance, value: progress)
 
             VStack(spacing: Theme.spacingSM) {
                 // Une étiquette, pas un bouton : le vert foncé du texte, sur

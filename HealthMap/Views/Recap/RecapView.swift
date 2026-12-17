@@ -154,7 +154,7 @@ struct RecapView: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .animation(reduceMotion ? .none : .easeInOut(duration: 0.25), value: progression.index)
+        .animation(reduceMotion ? .none : .kiwiSoft, value: progression.index)
     }
 
     // MARK: - Chrome

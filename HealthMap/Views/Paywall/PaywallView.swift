@@ -312,7 +312,7 @@ struct PaywallView: View {
     /// « Passer à Premium » sur le tableau : place aux formules, et la
     /// cascade de la feuille se joue à ce moment-là.
     private func passerAuxFormules() {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+        withAnimation(reduceMotion ? nil : .kiwiSnap) {
             montreComparatif = false
         }
         Task {
@@ -374,7 +374,7 @@ struct PaywallView: View {
         .animation((revele && !reduceMotion) ? Animation.spring(duration: 0.7, bounce: 0.4).delay(0.05) : nil,
                    value: revele)
         .opacity(revele ? 1 : 0)
-        .animation(revele ? Animation.easeOut(duration: 0.3) : nil, value: revele)
+        .animation(revele ? Animation.kiwiSnap : nil, value: revele)
         .accessibilityHidden(true)
     }
 

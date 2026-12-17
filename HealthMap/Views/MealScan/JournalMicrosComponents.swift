@@ -475,7 +475,7 @@ private struct LigneMicroPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(Color(uiColor: .systemGray6).opacity(configuration.isPressed ? 1 : 0))
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+            .animation(.kiwiSnap, value: configuration.isPressed)
     }
 }
 

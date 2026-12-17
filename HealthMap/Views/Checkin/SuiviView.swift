@@ -294,7 +294,7 @@ struct SuiviView: View {
             try? await Task.sleep(for: .milliseconds(60))
             guard attendu == jetonEntree else { return }
             traceSymptome = true
-            withAnimation(Animation.linear(duration: 1.3).delay(0.15)) { toileAvancement = 1 }
+            withAnimation(Animation.kiwiGauge.delay(0.15)) { toileAvancement = 1 }
         }
     }
 

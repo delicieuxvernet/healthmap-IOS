@@ -712,7 +712,7 @@ struct JournalView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .animation(reduceMotion ? Animation.easeOut(duration: 0.2) : Animation.kiwiRebond, value: journal.selectedDay)
+            .animation(reduceMotion ? Animation.kiwiFondu : Animation.kiwiRebond, value: journal.selectedDay)
             .accessibilityLabel("Choisir une date. Jour affiché : \(journal.dayLabel), \(journal.daySub)")
 
             chevronDeJour("chevron.right", libelle: "Jour suivant", estompe: isTodaySelected) {

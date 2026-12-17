@@ -291,7 +291,7 @@ struct AuthView: View {
         }
         .animation(reduceMotion ? .none : .healthMapSpring, value: isSignUp)
         .animation(reduceMotion ? .none : .healthMapSpring, value: authViewModel.errorMessage)
-        .animation(reduceMotion ? .none : .easeInOut(duration: 0.2), value: isExchangingAppleToken)
+        .animation(reduceMotion ? .none : .kiwiSoft, value: isExchangingAppleToken)
         .sheet(isPresented: $showForgotPassword) {
             ForgotPasswordSheet()
                 .healthMapActionSheet()

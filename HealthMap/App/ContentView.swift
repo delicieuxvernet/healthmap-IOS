@@ -42,9 +42,12 @@ struct ContentView: View {
                         .id(authViewModel.session?.user.id ?? UUID())
                 }
             }
-            .animation(reduceMotion ? .none : .easeInOut(duration: 0.3), value: authViewModel.isAuthenticated)
-            .animation(reduceMotion ? .none : .easeInOut(duration: 0.3), value: hasSeenOnboarding)
-            .animation(reduceMotion ? .none : .easeInOut(duration: 0.3), value: showLaunch)
+            .animation(reduceMotion ? .none : .kiwiSoft, value: authViewModel.isAuthenticated)
+            .animation(reduceMotion ? .none : .kiwiSoft, value: hasSeenOnboarding)
+            .animation(reduceMotion ? .none : .kiwiSoft, value: showLaunch)
+            .onChange(of: showLaunch) { _, enCours in
+                if !enCours { LancementMesure.terminer() }
+            }
 
             // Global offline banner — shows above every screen when the phone
             // loses connectivity. Sits at the top because the tab bar already
@@ -62,7 +65,7 @@ struct ContentView: View {
             ToastOverlayView()
                 .zIndex(2)
         }
-        .animation(reduceMotion ? .none : .easeInOut(duration: 0.25), value: connectivity.isOnline)
+        .animation(reduceMotion ? .none : .kiwiSoft, value: connectivity.isOnline)
         .task {
             // Premium au démarrage (cold start), non bloquant pour le splash :
             // l'app connaît l'état d'abonnement et a les offerings en cache même
@@ -76,8 +79,8 @@ struct ContentView: View {
             Task.detached(priority: .utility) {
                 await CatalogueRecherche.shared.preparer()
             }
-            // Durée plancher du splash (≈0,9 s) — le réveil du kiwi est toujours vu.
-            try? await Task.sleep(for: .seconds(0.9))
+            // Durée plancher du splash (≈0,6 s, raccourcie de 0,9 s le 17/12/2026) — le réveil du kiwi est toujours vu.
+            try? await Task.sleep(for: .seconds(0.6))
             minSplashElapsed = true
         }
         // Universal Links: when the user taps a `https://healthmap.fr/...`
@@ -226,7 +229,7 @@ private struct OfflineBanner: View {
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("healthmapDidReconnect"))) { _ in
             // Sous « Réduire les animations », la ligne se pose et s'en va
             // sans glisser.
-            let fondu: Animation? = reduceMotion ? nil : Animation.easeInOut(duration: 0.3)
+            let fondu: Animation? = reduceMotion ? nil : Animation.kiwiSoft
             withAnimation(fondu) {
                 showReconnected = true
             }
@@ -413,7 +416,7 @@ struct MainTabView: View {
                 LaunchScreenView()
             }
         }
-        .animation(reduceMotion ? .none : .easeInOut(duration: 0.3),
+        .animation(reduceMotion ? .none : .kiwiSoft,
                    value: dashboardVM.didFinishInitialLoad)
         // Le brief se tente ICI, et non dans l'interface : il n'a plus besoin
         // du réseau, donc plus aucune raison d'attendre la fin du chargement
@@ -509,11 +512,11 @@ struct MainTabView: View {
                         // La page arrive de côté en sortant d'un léger flou :
                         // flou 0,35 s, fondu 0,3 s, glisse 0,45 s.
                         .blur(radius: (actif || reduceMotion) ? 0 : 8)
-                        .animation(reduceMotion ? nil : Animation.easeInOut(duration: 0.35), value: selectedTab)
+                        .animation(reduceMotion ? nil : Animation.kiwiEntrance, value: selectedTab)
                         .opacity(actif ? 1 : 0)
                         // Le fondu reste sous « Réduire les animations » : il
                         // ne déplace rien (maquette : « fondus seuls »).
-                        .animation(Animation.easeInOut(duration: 0.3), value: selectedTab)
+                        .animation(Animation.kiwiSoft, value: selectedTab)
                         .scaleEffect((actif || reduceMotion) ? 1 : 0.985)
                         .offset(x: decalage(for: tab))
                         .animation(reduceMotion ? nil : Animation.kiwiGlisse, value: selectedTab)
@@ -733,7 +736,7 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: .healthmapNavigateToTab)) { notification in
             guard let raw = notification.object as? String,
                   let dest = NavCardDestination(rawValue: raw) else { return }
-            withAnimation(reduceMotion ? .none : .easeInOut(duration: 0.25)) {
+            withAnimation(reduceMotion ? .none : .kiwiSoft) {
                 selectedTab = Tab.pour(dest)
             }
             // « Scanner » = le Journal avec sa feuille d'ajout ouverte : c'est
@@ -743,7 +746,7 @@ struct MainTabView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .healthmapOpenProfile)) { _ in
-            withAnimation(reduceMotion ? .none : .easeInOut(duration: 0.25)) {
+            withAnimation(reduceMotion ? .none : .kiwiSoft) {
                 selectedTab = .reglages
             }
         }

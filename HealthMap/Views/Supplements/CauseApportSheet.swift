@@ -147,7 +147,7 @@ struct CauseApportSheet: View {
         .onAppear {
             guard !rempli else { return }
             if reduceMotion { rempli = true }
-            else { withAnimation(.easeOut(duration: 0.8).delay(0.35)) { rempli = true } }
+            else { withAnimation(.kiwiGauge.delay(0.35)) { rempli = true } }
         }
     }
 

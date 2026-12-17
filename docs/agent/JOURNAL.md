@@ -24,3 +24,9 @@
 
 ## 2026-12-16 (23 h) — Passage 4 : reprise de #351
 - Le job `tests` du dernier commit avait été annulé côté runner (15 min) ; le code f9f1f63 avait passé. Relance par ce commit de journal, fusion si vert.
+
+## 2026-12-17 (1 h) — Passage 5 : Z0b mouvement et lancement
+- Fait : clé `CADisableMinimumFrameDurationOnPhone` (120 Hz) ; `KiwiMotion` : entrée/jauge/soft/snap en ressorts + `kiwiFondu` (Reduce Motion) ; remplacement de ~80 courbes `easeInOut/easeOut` dans 31 fichiers ; splash plancher 0,9 → 0,6 s ; `LancementMesure` (processus → fin du splash) affiché dans le badge de build du Profil (« 2.0.5 (N) · lancement 1,2 s »).
+- Limites : compilation vérifiée par la CI seulement ; aucune capture (workflow Screenshots non lançable).
+- Reste : squelettes, différé des services au lancement (après première mesure), transitions partagées.
+- Notes Obsidian à reporter : `Frontend iOS (SwiftUI).md` (vocabulaire de mouvement = ressorts ; 120 Hz ; mesure du lancement).

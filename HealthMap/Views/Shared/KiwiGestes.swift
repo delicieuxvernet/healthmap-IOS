@@ -87,6 +87,6 @@ private struct KiwiSecousseModifier: ViewModifier {
         content
             .modifier(KiwiSecousse(animatableData: reduceMotion ? 0 : CGFloat(secousses)))
             // Une oscillation jouée une fois : sa durée fait partie du geste.
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.32), value: secousses)
+            .animation(reduceMotion ? nil : .kiwiSnap, value: secousses)
     }
 }

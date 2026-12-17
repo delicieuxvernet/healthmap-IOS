@@ -13,19 +13,23 @@ extension Animation {
 
     /// Du contenu qui arrive à l'écran (cartes, sections, listes).
     /// Sort vite, s'installe doucement : on suit le doigt, on ne le devance pas.
-    static let kiwiEntrance = Animation.easeOut(duration: 0.55)
+    static let kiwiEntrance = Animation.smooth(duration: 0.5)
 
     /// Une jauge, un anneau, une barre qui se remplit. Volontairement long :
     /// c'est le moment où l'utilisateur lit son résultat.
-    static let kiwiGauge = Animation.easeOut(duration: 1.0)
+    static let kiwiGauge = Animation.smooth(duration: 1.0)
 
     /// Un changement d'état discret (bascule, apparition d'un encart,
     /// bandeau hors ligne). Doit se remarquer sans se faire attendre.
-    static let kiwiSoft = Animation.easeInOut(duration: 0.25)
+    static let kiwiSoft = Animation.smooth(duration: 0.28)
 
     /// Réponse immédiate à un appui. En dessous de 0.2 s, l'œil ne perçoit
     /// plus une animation mais une réaction — c'est le but.
-    static let kiwiSnap = Animation.easeOut(duration: 0.18)
+    static let kiwiSnap = Animation.snappy(duration: 0.22)
+
+    /// Sous « Réduire les animations » : un fondu court, sans déplacement ni
+    /// rebond. Remplace les anciens `easeOut(0.2)` écrits au cas par cas.
+    static let kiwiFondu = Animation.smooth(duration: 0.2)
 }
 
 // MARK: - Quatre mouvements, partout (maquette « Motion v3 - Verre liquide », 2 octobre 2026)

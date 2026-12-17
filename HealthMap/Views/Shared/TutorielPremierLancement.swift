@@ -137,7 +137,7 @@ final class TutorielService: ObservableObject {
 
     private func aller(_ nouvelle: TutorielEtape) {
         // Hors d'une vue : la préférence se lit auprès du système.
-        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeOut(duration: 0.22)) { etape = nouvelle }
+        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .kiwiSnap) { etape = nouvelle }
         defauts.set(nouvelle.rawValue, forKey: cle)
     }
 }

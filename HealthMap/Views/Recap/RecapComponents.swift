@@ -74,7 +74,7 @@ struct RecapCompteur: View {
                     affiche = Double(valeur)
                     return
                 }
-                withAnimation(.easeOut(duration: 1.2)) {
+                withAnimation(.kiwiGauge) {
                     affiche = Double(valeur)
                 }
             }
@@ -169,7 +169,7 @@ struct RecapApparition: ViewModifier {
             .onAppear {
                 let delai = Double(rang) * 0.06
                 if reduceMotion {
-                    withAnimation(.easeOut(duration: 0.2).delay(delai)) { visible = true }
+                    withAnimation(.kiwiSnap.delay(delai)) { visible = true }
                 } else {
                     withAnimation(.spring(response: 0.5, dampingFraction: 0.85).delay(delai)) { visible = true }
                 }
