@@ -510,8 +510,8 @@ private struct BarreMacro: View {
 
     private var hachures: (fond: Color, raie: Color) {
         surplusFavorable
-            ? (Color(hex: "4E9530"), Color(hex: "6FBF43"))
-            : (Color(hex: "D9553F"), Color(hex: "F2762B"))
+            ? (Color.surplusFavorableFond, Color.surplusFavorableRaie)
+            : (Color.surplusAlerteFond, Color.surplusAlerteRaie)
     }
 
     var body: some View {

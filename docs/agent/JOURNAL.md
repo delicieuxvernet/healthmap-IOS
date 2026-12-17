@@ -46,3 +46,8 @@
 - Limites : compilation vérifiée par la CI seulement ; aucune capture (workflow Screenshots non lançable : 403).
 - Reste : suite de Z2 (voir BACKLOG).
 - Build main précédent : #916 (TestFlight vert).
+
+## 2026-12-17 (23 h) — Passage 9 : Z2 Saisie, tranche 2
+- Fait : hachures du surplus des macros, aura de la bulle de dictée (verte, désormais orange) et fond opaque de la feuille de dictée (vert pâle, désormais blanc chaud) lisent des tokens ; plus de couleur écrite en dur dans ces trois endroits.
+- Limites : compilation vérifiée par la CI seulement ; aucune capture (workflow Screenshots non lançable : 403 ; `gh pr` GraphQL refusé, REST utilisé).
+- Reste : feuille de résultats de dictée, recherche, scanner (voir BACKLOG).
