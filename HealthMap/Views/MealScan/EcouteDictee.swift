@@ -1039,11 +1039,11 @@ private struct BulleLiquide: View {
     }
 }
 
-/// L'aura verte, floue, derrière la bulle.
+/// L'aura orange, floue, derrière la bulle.
 private struct AuraDeVoix: View {
     let cote: CGFloat
 
-    private static let vert = Color(red: 143 / 255, green: 212 / 255, blue: 96 / 255)
+    private static let vert = Color.dicteeFondClair
 
     var body: some View {
         Circle()

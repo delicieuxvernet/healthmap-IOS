@@ -222,6 +222,14 @@ extension Color {
     ]
     /// Gratification d'ajout : coche de succès (vert « atteint ») et jauge du gain.
     static let gainCocheClair = Color(hex: "8FC97F")
+    /// Hachures du surplus d'une macro : vert « atteint » quand le dépassement
+    /// est favorable (fibres), rouge puis orange sinon.
+    static let surplusFavorableFond = Color(hex: "5A9A4A")
+    static let surplusFavorableRaie = Color(hex: "6BAF5B")
+    static let surplusAlerteFond = Color(hex: "D13C41")
+    static let surplusAlerteRaie = Color(hex: "F2701F")
+    /// Fond opaque de la feuille de dictée (repli sans verre) : le blanc chaud.
+    static let dsFeuilleOpaque = Color(hex: "FFFAF4")
     /// Pastille de l'avatar (Réglages), pastille d'un conseil numéroté.
     static let dsAccentPale = Color(hex: "FFE6D2")
 

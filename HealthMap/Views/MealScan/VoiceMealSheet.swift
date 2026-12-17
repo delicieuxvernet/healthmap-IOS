@@ -2242,7 +2242,7 @@ extension VerreMatiere {
         matiere.refletHaut = 1
         matiere.lisere = 0.8
         matiere.ombre = VerreOmbre(couleur: Color.black.opacity(0.16), rayon: 20, y: -10)
-        matiere.opaque = Color(red: 247 / 255, green: 250 / 255, blue: 245 / 255)
+        matiere.opaque = .dsFeuilleOpaque
         return matiere
     }()
 }
