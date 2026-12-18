@@ -1,6 +1,6 @@
 # BACKLOG — agent d'amélioration continue Kiwio
 
-> ⛔ **LIS D'ABORD `docs/agent/MISSION-UX.md`** (priorité d'Arthur du 18/12/2026 : friction, rétention, « pré-mâcher », boutons, accessibilité). Elle prime sur l'ordre des zones ci-dessous et corrige ton prompt (TestFlight OK, version 2.1.0 à ne jamais toucher, Journal/Dicter réservés).
+> ⛔ **LIS D'ABORD `docs/agent/MISSION-UX.md`** (priorité d'Arthur du 18/12/2026 : friction, rétention, « pré-mâcher », boutons, accessibilité). Elle prime sur l'ordre des zones ci-dessous et corrige ton prompt (TestFlight OK, version 2.1.0 à ne jamais toucher, Journal/Dicter réservés). **Puis `docs/agent/AUDIT-FLUIDITE-2026-12-18.md`** : défauts vérifiés de fluidité (F1–F7) et de marque (B1–B5) ; chaque passage fluidité met ce tableau à jour (fichier:ligne, chiffre avant/après).
 
 Dernière mise à jour : 2026-12-16 (Z0a faite). Voie A = fusion autonome si CI verte ; voie B = PR brouillon `a-valider` + maquette HTML.
 
