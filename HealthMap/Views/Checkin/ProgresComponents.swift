@@ -103,8 +103,8 @@ enum ProgresToile {
     static let depassement: Double = 1.10
 
     static let encrePointille = Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255).opacity(0.35)
-    static let encreCercle = Color(hex: "E6E6EA")
-    static let encreAxe = Color(hex: "E9E9EC")
+    static let encreCercle = Color.dsTrait
+    static let encreAxe = Color.dsSeparateur
     static let encreLibelle = Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255).opacity(0.55)
 
     /// Le libellé court d'un apport, pour tenir autour de la toile.
@@ -438,6 +438,8 @@ struct ProgresToileView: View {
                     .tracking(-1.4)
                     .foregroundStyle(Color.dsTexte)
                     .lineLimit(1)
+                    .contentTransition(.numericText(value: Double(choisi.pct)))
+                    .animation(reduceMotion ? nil : .kiwiSnap, value: choisi.pct)
                 Text(choisi.mot)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(choisi.aRenforcer ? Color.dsARenforcerTexte : Color.dsSecondaire)
