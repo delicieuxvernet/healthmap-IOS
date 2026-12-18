@@ -30,30 +30,30 @@ import SwiftUI
 
 enum PlanGraphTeintes {
     static let objectif = Color.dsAccent
-    /// Un objectif secondaire au repos (`#BFDDAE`).
-    static let objectifPale = Color(hex: "BFDDAE")
+    /// Un objectif secondaire au repos : l'orange pâle Aube.
+    static let objectifPale = Color.teinteKiwiPale
     /// Le bleu de la palette (`#4E82E5`), et sa version pâle au repos.
     static let symptome = Color.teinteProteines
     static let symptomePale = Color.teinteProteinesPale
-    static let levier = Color(hex: "C7C7CC")
-    static let levierFonce = Color(hex: "8E8E93")
+    static let levier = Color.dsTrait
+    static let levierFonce = Color.dsTertiaire
 
     /// Un lien au repos. La maquette dit `rgba(60,60,67,.16)`, mais sur le fond
     /// de verre les tiges disparaissaient : on ne voyait plus qu'elles TIENNENT
     /// les bulles (retour d'Arthur sur le build 714, « comme le graphe
     /// d'Obsidian »). Elles restent grises et fines, mais lisibles.
-    static let lienFroid = Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255).opacity(0.34)
+    static let lienFroid = Color.dsTertiaire.opacity(0.5)
     /// Le nom du centre, ou d'un nœud relié au nœud choisi : `rgba(60,60,67,.75)`.
-    static let nomVoisin = Verre.iconeNeutre
+    static let nomVoisin = Color.dsSecondaire
     /// Le nom d'un nœud hors du voisinage : `rgba(60,60,67,.35)`.
-    static let nomEstompe = Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255).opacity(0.35)
+    static let nomEstompe = Color.dsSecondaire.opacity(0.4)
 
     /// Le libellé de catégorie (« Symptôme suivi », « Ton objectif »).
     static func encre(_ genre: PlanGraph.Genre) -> Color {
         switch genre {
         case .objectif: return .teinteKiwiTexte
         case .symptome: return symptome
-        case .apport, .habitude: return Color(hex: "6B6B70")
+        case .apport, .habitude: return Color.dsSecondaire
         }
     }
 
@@ -70,7 +70,7 @@ enum PlanGraphTeintes {
         switch genre {
         case .objectif: return objectif
         case .symptome: return symptome
-        case .apport, .habitude: return Color(hex: "6B6B70")
+        case .apport, .habitude: return Color.dsSecondaire
         }
     }
 
@@ -520,7 +520,7 @@ struct PlanGraphLegende: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Vert : ton objectif. Bleu : tes symptômes. Gris : les leviers.")
+        .accessibilityLabel("Ton objectif au centre, tes symptômes autour, les leviers à l'extérieur.")
     }
 
     private func pastille(_ couleur: Color, _ nom: String) -> some View {
@@ -1006,11 +1006,11 @@ struct PlanGraphScreen: View {
             case .apport:
                 let score = voisin.score ?? 0
                 etat = DS.pourcent(score)
-                teinte = score < 40 ? Color(hex: "C0322A") : (score < 70 ? Color.dsARenforcerTexte : Color.teinteKiwiTexte)
+                teinte = score < 40 ? Color.dsAComblerTexte : (score < 70 ? Color.dsARenforcerTexte : Color.teinteKiwiTexte)
                 comment = topic.kind == .objectif ? "un apport qui compte pour ton objectif" : "un des apports en cause"
             case .habitude:
                 etat = "\(PointsApport.signe(voisin.points ?? 0)) points"
-                teinte = Color(hex: "C0322A")
+                teinte = Color.dsAComblerTexte
                 comment = "pèse sur cet apport, d'après tes réponses"
             case .symptome:
                 etat = "suivi"

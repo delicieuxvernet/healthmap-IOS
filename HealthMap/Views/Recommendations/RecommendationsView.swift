@@ -91,24 +91,46 @@ struct RecommendationsView: View {
             // plus jamais vide quand le Bilan, lui, s'affiche).
             RecommendationsV2ContentView(topics: v2Topics).kiwiEntrance()
         } else if dashboardVM.isLoadingAnalysis || dashboardVM.isLoadingAnalysisV2 {
-            VStack(spacing: Theme.spacingMD) {
-                // Loader signature : le signe Kiwio, ses pépins qui
-                // chargent. L'attente reste non bloquante.
-                KiwiLoader(size: 72)
-                Text("Chargement du plan…")
-                    .font(.dsSousTitre)
-                    .tracking(DSTracking.sousTitre)
+            // Jamais d'écran vide : le graphe d'exemple, estompé, tient la
+            // place pendant que le vrai plan se prépare (non touchable).
+            let exemples = planTopicsDecouverte()
+            PlanGraphScreen(
+                topics: exemples.filter { $0.kind != .apport },
+                apports: exemples.filter { $0.kind == .apport },
+                decouverte: {}
+            )
+            .opacity(0.45)
+            .allowsHitTesting(false)
+            .overlay(alignment: .bottom) {
+                Text("Je prépare ton plan…")
+                    .font(.dsPolice(15, .semibold))
                     .foregroundStyle(Color.dsSecondaire)
+                    .padding(.horizontal, 20)
+                    .frame(minHeight: 44)
+                    .verreClair()
+                    .padding(.bottom, 24)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Je prépare ton plan")
         } else {
+            // Pas de cul-de-sac : un seul bouton, qui relance l'analyse.
             VStack(spacing: Theme.spacingMD) {
-                // Le signe Kiwio plutôt qu'une icône système froide :
-                // l'état vide reste accueillant.
                 KiwiSigne(taille: 72)
-                Text("Aucune analyse disponible")
+                Text("Ton plan n'est pas encore prêt")
                     .font(.dsSousTitre)
                     .tracking(DSTracking.sousTitre)
                     .foregroundStyle(Color.dsSecondaire)
+                Button {
+                    Task { await dashboardVM.triggerAnalysis() }
+                } label: {
+                    Text("Préparer mon plan")
+                        .font(.dsPolice(17, .semibold))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 28)
+                        .frame(minHeight: 52)
+                        .verrePrincipal()
+                }
+                .buttonStyle(.dsPress)
             }
         }
     }
