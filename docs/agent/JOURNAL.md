@@ -61,3 +61,9 @@
 - Bilan de la semaine : le spinner de préparation est remplacé par le squelette partagé (`dsSquelette`) sur le sous-titre ; la carte garde sa forme.
 - Reste de Z3 : courbes en Swift Charts, captures (workflow Screenshots non lançable par l'agent).
 - Notes vault à reporter : aucune.
+
+## 2026-12-18 (19 h) — Z4 Plan, tranche 1
+- Friction : (1) cul-de-sac « Aucune analyse disponible » sans action ; (2) spinner à la place du graphe ; (3) légende lue « vert/bleu/gris » alors que les teintes sont orange/rouge/brun. Traité : 1, 2, 3 ; couleurs en dur du graphe (6 hex + 3 RVB) passées aux tokens.
+- Limites : compilation vérifiée par la CI seulement ; aucune capture (Screenshots non lançable). Écran à regarder : Plan (chargement, vide, graphe).
+- Reste : feuille du nœud, puis Z5.
+- CI : 1er run en échec d'infra (« Unable to find a device matching the provided destination »), aucun test lancé ; relance par ce commit de journal.
