@@ -742,6 +742,38 @@ if MODE == "app-audit"
   code, b = req(:get, "/v1/builds?filter[app]=#{app_id}&sort=-uploadedDate&limit=5&fields[builds]=version,processingState,expired,uploadedDate")
   report[:builds] = code == 200 ? b["data"].map { |x| x["attributes"] } : { error: code, body: b }
 
+  # TestFlight : les builds traités sont-ils vraiment distribués aux testeurs ?
+  # (état interne/externe + groupes). Lecture seule ; on n'affiche ni e-mail ni
+  # nom de testeur, le dépôt est public donc ses logs aussi.
+  code, bb = req(:get, "/v1/builds?filter[app]=#{app_id}&sort=-uploadedDate&limit=8&include=buildBetaDetail" \
+                       "&fields[builds]=version,processingState,expired,uploadedDate,usesNonExemptEncryption" \
+                       "&fields[buildBetaDetails]=internalBuildState,externalBuildState,autoNotifyEnabled")
+  if code == 200
+    details = (bb["included"] || []).select { |i| i["type"] == "buildBetaDetails" }
+                                    .map { |i| [i["id"], i["attributes"]] }.to_h
+    report[:testflightBuilds] = bb["data"].map do |x|
+      did = x.dig("relationships", "buildBetaDetail", "data", "id")
+      x["attributes"].merge("beta" => details[did])
+    end
+  else
+    report[:testflightBuilds] = { error: code, body: bb }
+  end
+  code, g = req(:get, "/v1/apps/#{app_id}/betaGroups?limit=50")
+  if code == 200
+    report[:testflightGroups] = g["data"].map do |grp|
+      gid = grp["id"]
+      c1, t = req(:get, "/v1/betaGroups/#{gid}/betaTesters?limit=200&fields[betaTesters]=state,inviteType")
+      c2, gb = req(:get, "/v1/betaGroups/#{gid}/builds?limit=200&fields[builds]=version")
+      versions = c2 == 200 ? gb["data"].map { |x| x.dig("attributes", "version").to_i }.sort.reverse.first(4) : "HTTP #{c2}"
+      grp["attributes"].slice("name", "isInternalGroup", "hasAccessToAllBuilds", "publicLinkEnabled", "feedbackEnabled")
+         .merge("testers" => (c1 == 200 ? t["data"].size : "HTTP #{c1}"),
+                "testerStates" => (c1 == 200 ? t["data"].map { |x| x.dig("attributes", "state") }.tally : nil),
+                "dernieresBuilds" => versions)
+    end
+  else
+    report[:testflightGroups] = { error: code, body: g }
+  end
+
   if report[:versions].is_a?(Array)
     report[:versions].each do |ver|
       vid = ver["id"]
