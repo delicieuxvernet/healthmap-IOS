@@ -72,3 +72,9 @@
 - Friction : (1) cul-de-sac « Rien à ajouter » sans action ; (2) spinner « Chargement… » à la place de la mosaïque ; (3) portes Premium dans chaque fiche d'apport (à regrouper). Traité : 1 et 2.
 - Limites : compilation vérifiée par la CI seulement ; aucune capture. Écran à regarder : Compléments (chargement, vide).
 - Reste : voir BACKLOG (Z5).
+
+## 2026-12-18 (23 h) — Z6 Profil et Réglages, tranche 1
+- Friction : (1) deux rappels Premium empilés (carte du haut + ligne « Abonnement · Gratuit ») ; (2) l'identité n'était qu'une ligne de 40 pt dans la liste ; (3) pas de lien identité → objectif. Traité : 1 et 2.
+- Fait : carte d'identité (avatar 64 pt, prénom en titre, e-mail, chevron) ; ligne « Abonnement » masquée tant que la carte Premium est visible ; interrupteur sans RVB ni noir en dur.
+- Limites : compilation vérifiée par la CI seulement ; aucune capture. Écran à regarder : Réglages (en haut), avec et sans offre Premium.
+- Reste : voir BACKLOG (Z6).

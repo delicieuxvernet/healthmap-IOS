@@ -113,8 +113,11 @@ struct ReglagesView: View {
 
                         // Plus d'en-tête : 24 pt sous la carte Premium, comme
                         // la maquette ; 14 pt sous le titre quand elle n'y est pas.
-                        compteList
+                        identiteCarte
                             .padding(.top, aCartePremium ? 24 : 14)
+
+                        compteList
+                            .padding(.top, DS.interCarte)
 
                         questionnaireCarte
                             .padding(.top, DS.interCarte)
@@ -297,20 +300,25 @@ struct ReglagesView: View {
         return dashboardVM.profile.goals.compactMap { libelles[$0] }.first
     }
 
-    private var compteList: some View {
+    /// L'identité ouvre la page : une vraie carte (avatar de 64 pt, prénom, e-mail), plus une ligne de liste parmi d'autres.
+    private var identiteCarte: some View {
         DSGroupedList {
             NavigationLink {
                 CompteReglagesView()
                     .environmentObject(authViewModel)
                     .environmentObject(dashboardVM)
             } label: {
-                LigneIdentite(prenom: prenom, email: authViewModel.userEmail,
-                              avatarKey: dashboardVM.profile.avatarKey, filet: true)
+                CarteIdentite(prenom: prenom, email: authViewModel.userEmail,
+                              avatarKey: dashboardVM.profile.avatarKey)
             }
             .buttonStyle(.dsPress)
             .accessibilityIdentifier("reglages.compte")
             .verreCascade(lignesVisibles, delai: delai(0), decalage: 10)
+        }
+    }
 
+    private var compteList: some View {
+        DSGroupedList {
             NavigationLink {
                 ObjectifsReglagesView()
                     .environmentObject(dashboardVM)
@@ -321,8 +329,10 @@ struct ReglagesView: View {
             .accessibilityIdentifier("reglages.objectifs")
             .verreCascade(lignesVisibles, delai: delai(1), decalage: 10)
 
-            // Abonné : le bloc du haut porte déjà l'abonnement.
-            if !subscriptionService.isPremium {
+            // Abonné, ou offre visible en haut : le bloc Premium porte déjà
+            // l'abonnement, un second rappel ferait un mur de Premium. La ligne
+            // reste quand l'offre est masquée (bilan pas encore fait).
+            if !subscriptionService.isPremium && !montreOffre {
                 NavigationLink {
                     AbonnementReglagesView()
                         .environmentObject(dashboardVM)
@@ -825,6 +835,64 @@ extension ReglageLigne where Accessoire == DSChevron {
     }
 }
 
+/// L'identité en tête des Réglages : avatar de 64 pt sur fond d'accent pâle,
+/// prénom en titre, e-mail. Toute la carte se
+/// touche ; le chevron dit qu'elle mène à la page du compte.
+struct CarteIdentite: View {
+    let prenom: String
+    let email: String?
+    let avatarKey: String?
+    private let tailleAvatar: CGFloat = 64
+
+    private var initiales: String {
+        let lettres = prenom.split(separator: " ").prefix(2)
+            .compactMap { $0.first }.map { String($0).uppercased() }
+        return lettres.isEmpty ? "?" : lettres.joined()
+    }
+
+    var body: some View {
+        HStack(spacing: 16) {
+            ZStack {
+                Circle().fill(Color.dsAccentPale)
+                if let avatarKey, let variant = AvatarVariant(key: avatarKey) {
+                    Image(variant.imageName)
+                        .resizable()
+                        .scaledToFill()
+                        .clipShape(Circle())
+                } else {
+                    Text(initiales)
+                        .font(.system(size: tailleAvatar * 0.36, weight: .semibold))
+                        .foregroundStyle(Color.dsAccent)
+                }
+            }
+            .frame(width: tailleAvatar, height: tailleAvatar)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(prenom)
+                    .font(.dsSection)
+                    .foregroundStyle(Color.dsTexte)
+                    .lineLimit(2)
+                if let email, !email.isEmpty {
+                    Text(email)
+                        .font(.dsLegende)
+                        .tracking(DSTracking.legende)
+                        .foregroundStyle(Color.dsSecondaire)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            Spacer(minLength: 8)
+            DSChevron()
+        }
+        .padding(DS.paddingCarte)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(email.map { "Mon compte, \(prenom), \($0)" } ?? "Mon compte, \(prenom)")
+    }
+}
+
 /// La première ligne du compte : l'avatar (ou les initiales), le prénom, l'e-mail.
 struct LigneIdentite: View {
     let prenom: String
@@ -1230,13 +1298,12 @@ private struct InterrupteurVerre: View {
             Capsule(style: .continuous)
                 .fill(allume
                       ? Color.dsAccent
-                      : Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255).opacity(0.2))
+                      : Color.dsTrait)
                 .animation(reduceMotion ? nil : Animation.kiwiSoft, value: allume)
             Circle()
-                .fill(Color.white)
+                .fill(Color.dsCarte)
                 .frame(width: 27, height: 27)
-                .shadow(color: Color.black.opacity(0.15), radius: 4, x: 0, y: 3)
-                .shadow(color: Color.black.opacity(0.08), radius: 0.5, x: 0, y: 1)
+                .shadow(color: Verre.encreOmbre.opacity(0.28), radius: 4, x: 0, y: 3)
                 .offset(x: allume ? 10 : -10)
                 .animation(reduceMotion ? nil : Animation.kiwiRebond, value: allume)
         }
