@@ -103,7 +103,7 @@ struct RecommendationsView: View {
             .allowsHitTesting(false)
             .overlay(alignment: .bottom) {
                 Text("Je prépare ton plan…")
-                    .font(.dsPolice(15, .semibold))
+                    .dsPolice(15, .semibold)
                     .foregroundStyle(Color.dsSecondaire)
                     .padding(.horizontal, 20)
                     .frame(minHeight: 44)
@@ -124,7 +124,7 @@ struct RecommendationsView: View {
                     Task { await dashboardVM.triggerAnalysis() }
                 } label: {
                     Text("Préparer mon plan")
-                        .font(.dsPolice(17, .semibold))
+                        .dsPolice(17, .semibold)
                         .foregroundStyle(Color.white)
                         .padding(.horizontal, 28)
                         .frame(minHeight: 52)
