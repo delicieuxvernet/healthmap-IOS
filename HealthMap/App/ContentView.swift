@@ -286,6 +286,14 @@ struct MainTabView: View {
     /// resumed from a notification tap (see `consumePendingRoute`).
     @State private var selectedTab: Tab = .journal
 
+    /// Onglets déjà montés. Au lancement, seul le Journal (l'accueil) l'est : les
+    /// quatre autres se montaient aussi, et chacun lançait ses chargements
+    /// (rappels, relecture du journal, analyse du Plan) pendant que le Journal
+    /// n'était même pas dessiné. Ils se montent 1,2 s après l'accueil, ou au
+    /// premier toucher sur leur onglet, et restent ensuite montés pour garder
+    /// position de défilement et données (voir `monterLesAutresOnglets`).
+    @State private var ongletsMontes: Set<Tab> = [.journal]
+
     /// Shown when a notification or deep link asks us to surface the paywall
     /// (e.g. renewal reminder, upsell). Kept separate from the `Profil` tab
     /// so the route doesn't force a tab switch on top of the sheet.
@@ -497,6 +505,16 @@ struct MainTabView: View {
         }
     }
 
+    /// Les quatre autres onglets se montent une fois l'accueil affiché : l'attente
+    /// laisse le Journal finir son premier dessin et son premier chargement, sans
+    /// que l'utilisateur voie la différence (un onglet touché avant se monte à ce
+    /// moment-là).
+    private func monterLesAutresOnglets() async {
+        try? await Task.sleep(for: .milliseconds(1200))
+        guard !Task.isCancelled else { return }
+        ongletsMontes = Set(Tab.allCases)
+    }
+
     private var mainInterface: some View {
         GeometryReader { geo in
             ZStack {
@@ -507,7 +525,13 @@ struct MainTabView: View {
                 VerreFond()
                 ForEach(Tab.allCases) { tab in
                     let actif = tab == selectedTab
-                    tabContent(tab)
+                    Group {
+                        if actif || ongletsMontes.contains(tab) {
+                            tabContent(tab)
+                        } else {
+                            Color.clear
+                        }
+                    }
                         .environment(\.estOngletActif, actif)
                         // La page arrive de côté en sortant d'un léger flou :
                         // flou 0,35 s, fondu 0,3 s, glisse 0,45 s.
@@ -528,6 +552,11 @@ struct MainTabView: View {
                 VerreBordHaut()
             }
             .frame(width: geo.size.width, height: geo.size.height)
+            .task { await monterLesAutresOnglets() }
+            // Le tutoriel passe d'un onglet à l'autre : tout doit être en place.
+            .onChange(of: tutoriel.etape != nil) { _, enCours in
+                if enCours { ongletsMontes = Set(Tab.allCases) }
+            }
             // Pas de `.clipped()` ici : il rognait les fonds `ignoresSafeArea`
             // des onglets à la ligne de la barre d'état (bande blanche « hors
             // de l'app » en haut de chaque onglet). Rien à rogner par ailleurs :
@@ -544,6 +573,7 @@ struct MainTabView: View {
                 name: .healthmapTabDidChange,
                 object: nouvel.route
             )
+            ongletsMontes.insert(nouvel)
             tutoriel.ongletChange()
             if nouvel == .journal { proposerOffre() }
         }
