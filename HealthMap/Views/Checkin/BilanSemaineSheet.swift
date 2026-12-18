@@ -294,6 +294,7 @@ struct BilanSemaineCarte: View {
                             .foregroundStyle(sousTitreCouleur)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
+                            .dsSquelette(enPreparation)
                     }
                     Spacer(minLength: 6)
                     accessoire
@@ -362,11 +363,15 @@ struct BilanSemaineCarte: View {
     @ViewBuilder
     private var accessoire: some View {
         switch etat {
-        case .enPreparation: ProgressView()
         case .pret: DSChevron()
         case .erreur: Image(systemName: "arrow.clockwise").foregroundStyle(Color.dsAccent)
-        case .enCours, .verrouille: EmptyView()
+        case .enCours, .verrouille, .enPreparation: EmptyView()
         }
+    }
+
+    private var enPreparation: Bool {
+        if case .enPreparation = etat { return true }
+        return false
     }
 
     private var estInactive: Bool {

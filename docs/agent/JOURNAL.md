@@ -56,3 +56,8 @@
 - Fait : cercle et axes de la toile des apports sur tokens chauds (plus de gris froid en dur) ; le pourcentage central roule quand on change d'apport. Z2 jugée terminée côté couleurs.
 - Limites : compilation vérifiée par la CI seulement ; aucune capture (Screenshots non lançable : 403).
 - Reste : voir BACKLOG (Z3).
+
+## 2026-12-18 — Z3 tranche 2 (Progrès et Suivi)
+- Bilan de la semaine : le spinner de préparation est remplacé par le squelette partagé (`dsSquelette`) sur le sous-titre ; la carte garde sa forme.
+- Reste de Z3 : courbes en Swift Charts, captures (workflow Screenshots non lançable par l'agent).
+- Notes vault à reporter : aucune.
