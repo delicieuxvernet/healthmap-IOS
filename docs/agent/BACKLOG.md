@@ -1,5 +1,7 @@
 # BACKLOG — agent d'amélioration continue Kiwio
 
+> ⛔ **LIS D'ABORD `docs/agent/MISSION-UX.md`** (priorité d'Arthur du 18/12/2026 : friction, rétention, « pré-mâcher », boutons, accessibilité). Elle prime sur l'ordre des zones ci-dessous et corrige ton prompt (TestFlight OK, version 2.1.0 à ne jamais toucher, Journal/Dicter réservés).
+
 Dernière mise à jour : 2026-12-16 (Z0a faite). Voie A = fusion autonome si CI verte ; voie B = PR brouillon `a-valider` + maquette HTML.
 
 ## Plan de refonte (une zone par passage)
