@@ -206,14 +206,8 @@ struct SupplementsView: View {
                 } else if hasContent {
                     mainContent
                 } else if dashboardVM.isLoadingAnalysis {
-                    sousLeTitre {
-                        VStack(spacing: 16) {
-                            KiwiLoader(size: 72)
-                            Text("Chargement...")
-                                .font(.dsSousTitreMoyen)
-                                .foregroundStyle(Color.dsSecondaire)
-                        }
-                    }
+                    // Jamais un écran vide : la mosaïque respire à sa place.
+                    squeletteMosaique
                 } else {
                     sousLeTitre { emptyState }
                 }
@@ -947,13 +941,62 @@ struct SupplementsView: View {
                 .font(Theme.conclusionFont)
                 .tracking(Theme.conclusionTracking)
                 .foregroundStyle(Color.dsTexte)
-            Text("Ton bilan ne fait ressortir aucun complément utile. Si tu viens de le remplir, laisse-lui un instant.")
-                .font(.system(.subheadline).weight(.medium))
+            Text("Ton bilan ne fait ressortir aucun complément utile. Si tu viens de le remplir, actualise-le.")
+                .dsPolice(15, .medium)
                 .lineSpacing(3)
                 .foregroundStyle(Color.dsSecondaire)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
+            // Pas de cul-de-sac : un seul bouton, qui relance l'analyse.
+            Button {
+                Task { await dashboardVM.triggerAnalysis() }
+            } label: {
+                Text("Actualiser mon bilan")
+                    .dsPolice(17, .semibold)
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 28)
+                    .frame(minHeight: 52)
+                    .verrePrincipal()
+            }
+            .buttonStyle(.dsPress)
+            .padding(.top, 4)
         }
+    }
+
+    // MARK: - Chargement
+
+    /// Le titre, puis quatre tuiles de verre qui respirent à la place de la
+    /// mosaïque : la page garde sa forme, rien ne saute à l'arrivée.
+    private var squeletteMosaique: some View {
+        VStack(spacing: 0) {
+            titreOnglet
+                .padding(.horizontal, DS.marge)
+                .padding(.top, -5)
+            VStack(spacing: 12) {
+                ForEach(0..<2, id: \.self) { _ in
+                    HStack(spacing: 12) {
+                        ForEach(0..<2, id: \.self) { _ in
+                            VStack(spacing: 12) {
+                                Circle()
+                                    .fill(Color.dsRemplissage)
+                                    .frame(width: 64, height: 64)
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill(Color.dsRemplissage)
+                                    .frame(width: 72, height: 12)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 148)
+                            .verreCarte()
+                        }
+                    }
+                }
+            }
+            .dsSquelette(true)
+            .padding(.horizontal, DS.marge)
+            .padding(.top, 24)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Chargement de tes compléments")
     }
 }
 

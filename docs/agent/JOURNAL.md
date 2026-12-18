@@ -67,3 +67,8 @@
 - Limites : compilation vérifiée par la CI seulement ; aucune capture (Screenshots non lançable). Écran à regarder : Plan (chargement, vide, graphe).
 - Reste : feuille du nœud, puis Z5.
 - CI : 1er run en échec d'infra (« Unable to find a device matching the provided destination »), aucun test lancé ; relance par ce commit de journal.
+
+## 2026-12-18 (21 h) — Z5 Compléments, tranche 1
+- Friction : (1) cul-de-sac « Rien à ajouter » sans action ; (2) spinner « Chargement… » à la place de la mosaïque ; (3) portes Premium dans chaque fiche d'apport (à regrouper). Traité : 1 et 2.
+- Limites : compilation vérifiée par la CI seulement ; aucune capture. Écran à regarder : Compléments (chargement, vide).
+- Reste : voir BACKLOG (Z5).
