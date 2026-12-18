@@ -51,3 +51,8 @@
 - Fait : hachures du surplus des macros, aura de la bulle de dictée (verte, désormais orange) et fond opaque de la feuille de dictée (vert pâle, désormais blanc chaud) lisent des tokens ; plus de couleur écrite en dur dans ces trois endroits.
 - Limites : compilation vérifiée par la CI seulement ; aucune capture (workflow Screenshots non lançable : 403 ; `gh pr` GraphQL refusé, REST utilisé).
 - Reste : feuille de résultats de dictée, recherche, scanner (voir BACKLOG).
+
+## 2026-12-18 (1 h) — Passage 10 : Z3 Progrès, tranche 1
+- Fait : cercle et axes de la toile des apports sur tokens chauds (plus de gris froid en dur) ; le pourcentage central roule quand on change d'apport. Z2 jugée terminée côté couleurs.
+- Limites : compilation vérifiée par la CI seulement ; aucune capture (Screenshots non lançable : 403).
+- Reste : voir BACKLOG (Z3).
