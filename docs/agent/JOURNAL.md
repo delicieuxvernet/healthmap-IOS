@@ -66,3 +66,4 @@
 - Friction : (1) cul-de-sac « Aucune analyse disponible » sans action ; (2) spinner à la place du graphe ; (3) légende lue « vert/bleu/gris » alors que les teintes sont orange/rouge/brun. Traité : 1, 2, 3 ; couleurs en dur du graphe (6 hex + 3 RVB) passées aux tokens.
 - Limites : compilation vérifiée par la CI seulement ; aucune capture (Screenshots non lançable). Écran à regarder : Plan (chargement, vide, graphe).
 - Reste : feuille du nœud, puis Z5.
+- CI : 1er run en échec d'infra (« Unable to find a device matching the provided destination »), aucun test lancé ; relance par ce commit de journal.
