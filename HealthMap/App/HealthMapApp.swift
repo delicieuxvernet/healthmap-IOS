@@ -15,7 +15,54 @@ struct HealthMapApp: App {
     @State private var showIntegrityWarning = false
     @State private var integrityMessage = ""
 
-    // MARK: - AppDelegate (needed for APNs callbacks)
+    // MARK: - Bandeau d'intégrité
+
+/// Avertissement de sécurité (appareil modifié) : un bandeau de verre en haut
+/// de l'écran, qu'on ferme d'un toucher, à la place d'une alerte qui bloquait
+/// tout au lancement.
+private struct IntegriteBandeau: View {
+    let message: String
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "exclamationmark.shield.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color.dsACombler)
+                .padding(.top, 2)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Avertissement de sécurité")
+                    .dsPolice(15, .semibold)
+                    .foregroundStyle(Color.dsTexte)
+                Text(message)
+                    .dsPolice(13, .regular)
+                    .foregroundStyle(Color.dsSecondaire)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.dsSecondaire)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("J'ai compris")
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 4)
+        .padding(.vertical, 8)
+        .verreCarteFlottante(rayon: Verre.rayonCarte)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+// MARK: - AppDelegate (needed for APNs callbacks)
 
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
@@ -63,6 +110,7 @@ struct HealthMapApp: App {
     // MARK: - Scene
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some Scene {
         WindowGroup {
@@ -87,19 +135,29 @@ struct HealthMapApp: App {
                     let integrityResult = DeviceIntegrityService.shared.check()
                     if integrityResult.isCompromised, let message = integrityResult.alertMessage {
                         integrityMessage = message
-                        showIntegrityWarning = true
 
                         AnalyticsService.shared.track(.errorOccurred, properties: [
                             "type": "device_integrity",
                             "warnings_count": "\(integrityResult.warnings.count)"
                         ])
+
+                        // Jamais une alerte modale au lancement : l'app s'ouvre
+                        // d'abord, le bandeau arrive ensuite, sans rien bloquer.
+                        try? await Task.sleep(for: .seconds(3))
+                        showIntegrityWarning = true
                     }
                 }
-                .alert("Avertissement de sécurité", isPresented: $showIntegrityWarning) {
-                    Button("J'ai compris", role: .cancel) { }
-                } message: {
-                    Text(integrityMessage)
+                .overlay(alignment: .top) {
+                    if showIntegrityWarning {
+                        IntegriteBandeau(message: integrityMessage) {
+                            showIntegrityWarning = false
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                 }
+                .animation(reduceMotion ? nil : .kiwiFluide, value: showIntegrityWarning)
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
                         Task { @MainActor in

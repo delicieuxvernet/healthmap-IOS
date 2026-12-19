@@ -98,7 +98,11 @@ struct AttentionDetailSheet: View {
             .padding(.top, Theme.spacingLG)
             .padding(.bottom, 30)
         }
-        // La feuille ne peint plus d'aplat : fond de verre et coins de 38.
+        // Mi-hauteur d'abord (le contexte reste visible), pleine hauteur d'un
+        // glissement ; fond de verre et coins de 38.
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(Verre.rayonFeuille)
         .verreFeuille()
         .onAppear { arrive = true }
     }
