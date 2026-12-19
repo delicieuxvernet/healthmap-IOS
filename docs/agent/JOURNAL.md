@@ -78,3 +78,9 @@
 - Fait : carte d'identité (avatar 64 pt, prénom en titre, e-mail, chevron) ; ligne « Abonnement » masquée tant que la carte Premium est visible ; interrupteur sans RVB ni noir en dur.
 - Limites : compilation vérifiée par la CI seulement ; aucune capture. Écran à regarder : Réglages (en haut), avec et sans offre Premium.
 - Reste : voir BACKLOG (Z6).
+
+## 2026-12-19 (1 h) — Z7 Onboarding, tranche 1
+- Friction : (1) trois pages de texte avec une simple icône : rien ne montre ce que l'app fera ; (2) la page de garde répète la promesse de l'accueil ; (3) dans le questionnaire, un choix unique demande un second toucher sur « Continuer ». Traité : 1. Les autres vont au BACKLOG.
+- Fait : aperçu en carte de verre sur chaque page (apports, score, plan), bouton principal à 54 pt ; aucune couleur en dur ajoutée.
+- Limites : compilation vérifiée par la CI seulement ; aucune capture. Écran à regarder : Onboarding, pages 2 à 4.
+- Notes vault à reporter : aucune.

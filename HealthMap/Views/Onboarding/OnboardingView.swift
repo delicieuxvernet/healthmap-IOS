@@ -14,17 +14,17 @@ struct OnboardingView: View {
 
     private let featurePages: [OnboardingPage] = [
         OnboardingPage(
-            icon: "fork.knife",
+            vignette: .apports,
             title: "Analyse ton alimentation",
             description: "Réponds à quelques questions sur ton mode de vie et ton alimentation. Notre algorithme évalue 10 nutriments essentiels."
         ),
         OnboardingPage(
-            icon: "chart.bar.fill",
+            vignette: .score,
             title: "Détecte tes points faibles",
             description: "Découvre ton score nutritionnel global, les nutriments à renforcer et les interactions entre tes habitudes."
         ),
         OnboardingPage(
-            icon: "list.clipboard",
+            vignette: .plan,
             title: "Plan d'action personnalisé",
             description: "Reçois un plan sur mesure : aliments à privilégier, compléments recommandés et astuces pratiques."
         ),
@@ -101,7 +101,7 @@ struct OnboardingView: View {
                         .tracking(DSTracking.corps)
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
-                        .frame(height: DS.hauteurBouton)
+                        .frame(height: Verre.hauteurAction)
                         .verrePrincipal()
                         .contentShape(Capsule())
                 }
@@ -120,7 +120,7 @@ struct OnboardingView: View {
 
 // MARK: - Data Model
 private struct OnboardingPage {
-    let icon: String
+    let vignette: OnboardingVignette.Genre
     let title: String
     let description: String
 }
@@ -213,15 +213,10 @@ private struct OnboardingPageView: View {
         VStack(spacing: Theme.spacingLG) {
             Spacer()
 
-            // Icône verte dans un disque de verre clair.
-            Image(systemName: page.icon)
-                .font(.system(size: 44, weight: .medium))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(Color.dsAccent)
-                .frame(width: 120, height: 120)
-                .verreClair(Circle())
-                .accessibilityHidden(true)
-                .scaleEffect(appeared ? 1.0 : 0.6)
+            // Vignette : un aperçu de ce que la page promet, en carte de verre.
+            OnboardingVignette(genre: page.vignette)
+                .padding(.horizontal, Theme.spacingLG)
+                .scaleEffect(appeared ? 1.0 : 0.92)
                 .opacity(appeared ? 1 : 0)
                 .animation(staged(0), value: appeared)
 
@@ -256,6 +251,116 @@ private struct OnboardingPageView: View {
     /// Apparition étagée — instantanée si Reduce Motion.
     private func staged(_ delay: Double) -> Animation? {
         reduceMotion ? nil : .healthMapSpring.delay(delay)
+    }
+}
+
+// MARK: - Vignettes (aperçus décoratifs des pages)
+/// Aperçu miniature de ce que promet chaque page. Purement décoratif :
+/// masqué à VoiceOver (le titre et la description portent le sens), et sans
+/// couleur écrite en dur (teintes de nutriments et tokens `ds`).
+private struct OnboardingVignette: View {
+    enum Genre { case apports, score, plan }
+    let genre: Genre
+
+    var body: some View {
+        Group {
+            switch genre {
+            case .apports: apports
+            case .score: score
+            case .plan: plan
+            }
+        }
+        .padding(Theme.spacingMD)
+        .frame(maxWidth: .infinity)
+        .verreCarte()
+        .accessibilityHidden(true)
+    }
+
+    // Les apports suivis, chacun avec sa teinte.
+    private var apports: some View {
+        let puces: [(String, Color)] = [
+            ("Fer", .teinteFer), ("B12", .teinteB12), ("Vitamine D", .teinteVitamineD),
+            ("Vitamine C", .teinteVitamineC), ("Magnésium", .teinteMagnesium), ("Zinc", .teinteZinc),
+            ("Oméga-3", .teinteOmega3), ("Iode", .teinteIode), ("Calcium", .teinteCalcium),
+        ]
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: Theme.spacingSM)],
+                         spacing: Theme.spacingSM) {
+            ForEach(puces, id: \.0) { puce in
+                HStack(spacing: 6) {
+                    Circle().fill(puce.1).frame(width: 8, height: 8)
+                    Text(puce.0)
+                        .font(.dsLegendeMoyenne)
+                        .foregroundStyle(Color.dsTexte)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .verreClair()
+            }
+        }
+    }
+
+    // Un score global et trois apports à des niveaux différents.
+    private var score: some View {
+        HStack(spacing: Theme.spacingMD) {
+            ZStack {
+                Circle().stroke(Verre.pisteAnneau, lineWidth: 9)
+                Circle()
+                    .trim(from: 0, to: 0.72)
+                    .stroke(Color.dsAccent, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text("72")
+                    .font(.dsValeur24)
+                    .foregroundStyle(Color.dsTexte)
+            }
+            .frame(width: 88, height: 88)
+
+            VStack(spacing: Theme.spacingSM) {
+                barre("Fer", 0.35, .teinteFer)
+                barre("B12", 0.62, .teinteB12)
+                barre("Oméga-3", 0.9, .teinteOmega3)
+            }
+        }
+    }
+
+    private func barre(_ nom: String, _ niveau: CGFloat, _ teinte: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(nom)
+                .font(.dsLegendeMoyenne)
+                .foregroundStyle(Color.dsSecondaire)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.dsRemplissage)
+                    Capsule().fill(teinte).frame(width: geo.size.width * niveau)
+                }
+            }
+            .frame(height: 6)
+        }
+    }
+
+    // Les trois volets du plan.
+    private var plan: some View {
+        VStack(spacing: Theme.spacingSM) {
+            ligne("leaf.fill", "Aliments à privilégier", .teinteFibres)
+            ligne("pills.fill", "Compléments adaptés", .teinteKiwi)
+            ligne("lightbulb.fill", "Astuces du quotidien", .teinteGlucides)
+        }
+    }
+
+    private func ligne(_ symbole: String, _ libelle: String, _ teinte: Color) -> some View {
+        HStack(spacing: Theme.spacingSM) {
+            Image(systemName: symbole)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(teinte)
+                .frame(width: 36, height: 36)
+                .background(Circle().fill(teinte.opacity(0.16)))
+            Text(libelle)
+                .font(.dsSousTitreFort)
+                .foregroundStyle(Color.dsTexte)
+            Spacer(minLength: 0)
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(Color.dsCouvert)
+        }
     }
 }
 
