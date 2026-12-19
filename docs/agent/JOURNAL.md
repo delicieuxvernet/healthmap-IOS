@@ -90,3 +90,9 @@
 - Fait : squelette de deux formules + bouton à la place du loader ; palette des captures sur tokens (fond, carte, encre, trait, alerte) ; cadre du téléphone d'exemple sur l'encre chaude.
 - Limites : compilation vérifiée par la CI seulement ; aucune capture (Screenshots refusé : 403). Écrans à regarder : Premium (chargement), feuille « limite du jour ».
 - Notes vault à reporter : aucune.
+
+## 2026-12-19 (21 h) — Z9 Pop-ups et feuilles, tranche 1
+- Friction : (1) alerte modale d'appareil modifié au lancement, qui bloque l'écran ; (2) brief/récap du jour qui s'ouvre seul au lancement (voie B, au BACKLOG) ; (3) une fiche sans détents. Traité : 1 et 3.
+- Fait : bandeau de verre fermable (44 pt, Reduce Motion) 3 s après le premier écran ; fiche « point d'attention » en mi-hauteur puis pleine hauteur.
+- Limites : compilation vérifiée par la CI seulement ; aucune capture (Screenshots refusé : 403). Écran à regarder : Bilan → point d'attention.
+- Notes vault à reporter : aucune.
