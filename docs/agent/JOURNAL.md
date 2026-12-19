@@ -84,3 +84,9 @@
 - Fait : aperçu en carte de verre sur chaque page (apports, score, plan), bouton principal à 54 pt ; aucune couleur en dur ajoutée.
 - Limites : compilation vérifiée par la CI seulement ; aucune capture. Écran à regarder : Onboarding, pages 2 à 4.
 - Notes vault à reporter : aucune.
+
+## 2026-12-19 (19 h) — Z8 Paywall, tranche 1
+- Friction : (1) chargement des offres = spinner, écran vide d'offres ; (2) captures d'exemple de la feuille « limite » en gris/vert froid, hors Aube ; (3) comparatif à relire. Traité : 1 et 2.
+- Fait : squelette de deux formules + bouton à la place du loader ; palette des captures sur tokens (fond, carte, encre, trait, alerte) ; cadre du téléphone d'exemple sur l'encre chaude.
+- Limites : compilation vérifiée par la CI seulement ; aucune capture (Screenshots refusé : 403). Écrans à regarder : Premium (chargement), feuille « limite du jour ».
+- Notes vault à reporter : aucune.

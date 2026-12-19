@@ -175,9 +175,9 @@ private struct CadreTelephone<Ecran: View>: View {
         .background(Capture.fond)
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .padding(5)
-        .background(RoundedRectangle(cornerRadius: 31, style: .continuous).fill(Color(hex: "1C1C1E")))
+        .background(RoundedRectangle(cornerRadius: 31, style: .continuous).fill(Color.dsEncre))
         .frame(width: Capture.largeur, height: Capture.hauteur)
-        .shadow(color: .black.opacity(0.18), radius: 14, y: 8)
+        .shadow(color: Color.dsEncre.opacity(0.18), radius: 14, y: 8)
         .environment(\.dynamicTypeSize, .large)
     }
 
@@ -196,7 +196,7 @@ private struct CadreTelephone<Ecran: View>: View {
             }
             .foregroundStyle(Capture.texte)
             Capsule()
-                .fill(Color.black)
+                .fill(Color.dsEncre)
                 .frame(width: 58, height: 17)
         }
         .padding(.top, 7)
@@ -210,12 +210,12 @@ private enum Capture {
     /// Taille d'un téléphone de capture, cadre compris.
     static let largeur: CGFloat = 196
     static let hauteur: CGFloat = 400
-    static let fond = Color(hex: "EEF3EA")
-    static let carte = Color.white
-    static let texte = Color(hex: "1C1C1E")
-    static let secondaire = Color(hex: "6E6E73")
-    static let rail = Color(hex: "E7E7EC")
-    static let rouge = Color(hex: "E5484D")
+    static let fond = Color.dsFond
+    static let carte = Color.dsCarte
+    static let texte = Color.dsTexte
+    static let secondaire = Color.dsSecondaire
+    static let rail = Color.dsTrait
+    static let rouge = Color.dsACombler
 }
 
 /// Une carte blanche de capture.

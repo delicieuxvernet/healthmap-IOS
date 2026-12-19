@@ -539,7 +539,7 @@ struct PaywallView: View {
     /// Une carte de formule. Le PRIX est l'information principale : la durée
     /// seule ne se compare pas, et c'est le prix qu'on vient chercher ici.
     /// Le badge est posé à GAUCHE — à droite il chevauchait la coche de
-    /// sélection. Carte de verre ; la formule choisie porte un liseré vert.
+    /// sélection. Carte de verre ; la formule choisie porte un liseré d'accent.
     private func planCard(plan: PlanOption, title: String, detail: String?, badge: String?,
                           prix: String? = nil) -> some View {
         let isSelected = selectedPlan?.id == plan.id
@@ -635,13 +635,23 @@ struct PaywallView: View {
     }
 
     private var loadingState: some View {
-        VStack(spacing: Theme.spacingSM) {
-            KiwiLoader(size: 48)
-            Text("Chargement des offres…")
-                .font(.dsLegende)
-                .foregroundStyle(Color.dsSecondaire)
+        // Squelette : deux formules et le bouton à leur place, jamais de
+        // spinner. Les formes ne sont pas lues (VoiceOver : un seul libellé).
+        VStack(spacing: 12) {
+            ForEach(0..<2, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: DS.rayonCarte, style: .continuous)
+                    .fill(Color.dsTrait)
+                    .frame(height: 72)
+            }
+            Capsule()
+                .fill(Color.dsTrait)
+                .frame(height: 54)
+                .padding(.top, 12)
         }
-        .padding(.vertical, Theme.spacingXL)
+        .padding(.top, 24)
+        .dsSquelette(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Chargement des offres")
     }
 
     /// Échec (ou timeout) du chargement des offres StoreKit : message clair +
