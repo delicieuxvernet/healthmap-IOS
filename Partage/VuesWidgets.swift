@@ -28,12 +28,14 @@ import AppIntents
 // MARK: - Couleurs
 
 enum TeinteW {
-    /// Vert Kiwio (`teinteKiwi`).
-    static let vert = Color(hex: "5DA838")
-    /// Haut du dégradé des boutons verts de la maquette.
-    static let vertClair = Color(hex: "96E26C")
-    /// Calories restantes, anneau du jour, Dynamic Island.
-    static let kcal = Color(hex: "FFB547")
+    /// Orange Aube de l'action principale (`dsAccent`, milieu du dégradé).
+    static let accent = Color(hex: "F2701F")
+    /// Haut du dégradé des boutons d'action (reflet Aube).
+    static let accentClair = Color(hex: "FFB070")
+    /// Bas du dégradé des boutons d'action.
+    static let accentFonce = Color(hex: "DD5A0B")
+    /// Calories restantes, anneau du jour, Dynamic Island (énergie Aube).
+    static let kcal = Color(hex: "F5B82E")
     /// Au-dessus du budget du jour.
     static let depasse = Color(hex: "FF8F80")
 
@@ -67,9 +69,21 @@ enum TeinteW {
     }
 
     /// L'eau qui remplit le verre : du haut vers le bas.
-    static let eauHaut = Color(red: 150 / 255, green: 226 / 255, blue: 255 / 255).opacity(0.95)
-    static let eauBas = Color(red: 60 / 255, green: 170 / 255, blue: 240 / 255).opacity(0.9)
-    static let eauSurface = Color(red: 200 / 255, green: 240 / 255, blue: 255 / 255).opacity(0.95)
+    static let eauHaut = Color(hex: "96E2FF").opacity(0.95)
+    static let eauBas = Color(hex: "3CAAF0").opacity(0.9)
+    static let eauSurface = Color(hex: "C8F0FF").opacity(0.95)
+
+    /// Base du fond d'accueil, en trois paliers : orange de marque en haut à
+    /// gauche (4,9:1 sous le texte blanc), brun chaud au centre, encre en bas.
+    static let fondHaut = Color(hex: "C2540A")
+    static let fondMilieu = Color(hex: "8F3A12")
+    static let fondBas = Color(hex: "3A2018")
+    /// Halo de lumière en haut à gauche.
+    static let fondHalo = Color(hex: "FFA45C")
+    /// Encre chaude (`dsEncre`) : fond de la carte de l'activité en direct.
+    static let encreChaude = Color(hex: "2B1D16")
+    /// Ombre chaude sous les boutons d'action.
+    static let ombreAccent = Color(hex: "4A1E05")
 
     /// Piste des anneaux.
     static let piste = Color.white.opacity(0.22)
@@ -101,18 +115,19 @@ extension Font {
 
 // MARK: - Fonds
 
-/// Le fond d'un widget d'accueil (`containerBackground`). La base reprend la
-/// teinte du fond d'écran de la maquette sous le verre (vert clair en haut à
-/// gauche, vert sarcelle en bas à droite) ; le verre se dessine par-dessus.
+/// Le fond d'un widget d'accueil (`containerBackground`). DA Aube (19 déc.
+/// 2026) : la base passe du vert de la maquette d'octobre à un dégradé chaud
+/// (orange de marque, brun, encre) qui porte le texte blanc et les teintes
+/// claires des apports ; le verre se dessine par-dessus.
 struct FondVerreW: View {
     var body: some View {
         ZStack {
             LinearGradient(
-                colors: [Color(hex: "79BE5D"), Color(hex: "3F9C63"), Color(hex: "2C8270")],
+                colors: [TeinteW.fondHaut, TeinteW.fondMilieu, TeinteW.fondBas],
                 startPoint: UnitPoint(x: 0.1, y: 0),
                 endPoint: UnitPoint(x: 0.9, y: 1)
             )
-            RadialGradient(colors: [Color(hex: "A9DB78").opacity(0.5), Color.clear],
+            RadialGradient(colors: [TeinteW.fondHalo.opacity(0.4), Color.clear],
                            center: .topLeading, startRadius: 0, endRadius: 240)
             // Le verre : blanc 26 % → 8 % → 14 %, à 155°.
             LinearGradient(
@@ -137,12 +152,13 @@ struct FondVerreW: View {
 
 /// Le fond de la carte de l'activité en direct : verre sombre (maquette W7).
 enum FondActiviteW {
-    static let teinte = Color(red: 26 / 255, green: 36 / 255, blue: 28 / 255).opacity(0.62)
+    static let teinte = TeinteW.encreChaude.opacity(0.7)
 }
 
 // MARK: - Matières : bouton vert, pastille pâle
 
-/// Le bouton vert (« G ») et la pastille de verre pâle (« P ») de la maquette,
+/// Le bouton d'action (« G », orange Aube depuis le 19 déc. 2026 ; le nom
+/// `boutonVertW` reste celui de la maquette) et la pastille de verre pâle (« P ») de la maquette,
 /// dans la forme qu'on leur donne. Hors des couleurs pleines (Teinté,
 /// Transparent), un voile blanc : iOS recolore tout, un dégradé n'y aurait
 /// plus de sens.
@@ -157,8 +173,9 @@ private struct MatiereW<Forme: InsettableShape>: ViewModifier {
             if rendu == .fullColor {
                 if verte {
                     forme
-                        .fill(LinearGradient(colors: [Color(red: 150 / 255, green: 226 / 255, blue: 108 / 255).opacity(0.95),
-                                                      Color(red: 93 / 255, green: 168 / 255, blue: 56 / 255).opacity(0.92)],
+                        .fill(LinearGradient(colors: [TeinteW.accentClair.opacity(0.98),
+                                                      TeinteW.accent.opacity(0.98),
+                                                      TeinteW.accentFonce.opacity(0.96)],
                                              startPoint: .top, endPoint: .bottom))
                         .overlay(
                             forme.strokeBorder(
@@ -166,7 +183,7 @@ private struct MatiereW<Forme: InsettableShape>: ViewModifier {
                                                startPoint: .top, endPoint: .bottom),
                                 lineWidth: 0.8)
                         )
-                        .shadow(color: Color(red: 30 / 255, green: 80 / 255, blue: 10 / 255).opacity(ombre ? 0.45 : 0),
+                        .shadow(color: TeinteW.ombreAccent.opacity(ombre ? 0.5 : 0),
                                 radius: 4, x: 0, y: 5)
                 } else {
                     forme
@@ -187,7 +204,7 @@ private struct MatiereW<Forme: InsettableShape>: ViewModifier {
 }
 
 extension View {
-    /// Fond du bouton vert de la maquette (Voir le calcul, + 25 cl, C'est
+    /// Fond du bouton d'action de la maquette (Voir le calcul, + 25 cl, C'est
     /// fait, Dicter…). `ombre: false` pour les petits boutons ronds.
     func boutonVertW<Forme: InsettableShape>(_ forme: Forme, ombre: Bool = true) -> some View {
         modifier(MatiereW(forme: forme, verte: true, ombre: ombre))

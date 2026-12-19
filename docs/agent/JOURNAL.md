@@ -96,3 +96,9 @@
 - Fait : bandeau de verre fermable (44 pt, Reduce Motion) 3 s après le premier écran ; fiche « point d'attention » en mi-hauteur puis pleine hauteur.
 - Limites : compilation vérifiée par la CI seulement ; aucune capture (Screenshots refusé : 403). Écran à regarder : Bilan → point d'attention.
 - Notes vault à reporter : aucune.
+
+## 2026-12-19 (23 h) — Z10 Widgets et partage, tranche 1
+- Friction : (1) widgets restés sur la palette verte d'octobre, hors Aube ; (2) bouton « Dicter » du widget vert alors que l'action principale est orange partout ailleurs ; (3) pas de capture pour juger. Traité : 1 et 2.
+- Fait : fond d'accueil chaud (orange de marque 4,9:1 sous le blanc), boutons d'action en dégradé orange avec ombre chaude, énergie jaune Aube, carte d'activité en direct sur l'encre chaude, couleurs centralisées dans `TeinteW`. Aucune logique touchée.
+- Limites : compilation vérifiée par la CI seulement ; aucune capture (Screenshots refusé : 403). Écrans à regarder : widgets Journée et Apports (petit/moyen), Dynamic Island, aperçus Réglages. Texte blanc sur bouton orange ≈ 3,3:1 (gras seulement).
+- Notes vault à reporter : aucune.
