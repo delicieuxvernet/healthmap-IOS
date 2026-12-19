@@ -297,8 +297,8 @@ struct VueIleEtendue: View {
                 .padding(.horizontal, 14)
                 .frame(maxWidth: etat.eau == nil ? .infinity : nil)
                 .frame(height: 34)
-                // Vert plein sur le noir de l'île (pas le dégradé du verre).
-                .background(Capsule().fill(TeinteW.vert))
+                // Orange plein sur le noir de l'île (pas le dégradé du verre).
+                .background(Capsule().fill(TeinteW.accent))
                 .contentShape(Capsule())
             }
             .accessibilityLabel("Dicter un repas")
@@ -614,7 +614,7 @@ private struct JourneeTuileRepasW: View {
             } else {
                 Text("Ajouter")
                     .font(.texteW(11, .semibold))
-                    .foregroundStyle(TeinteW.vertClair)
+                    .foregroundStyle(TeinteW.accentClair)
             }
         }
         .lineLimit(1)
