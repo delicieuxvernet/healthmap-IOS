@@ -13,7 +13,8 @@ Dernière mise à jour : 2026-12-16 (Z0a faite). Voie A = fusion autonome si CI 
 - [ ] **Z4 Plan** (tranche 1, 18/12) : couleurs en dur du graphe → tokens chauds, légende VoiceOver sans couleur, chargement = graphe d'exemple estompé (plus de spinner), état vide = bouton « Préparer mon plan ». **Reste** : feuille du nœud (`PlanSolutionsComponents`), captures.
 - [ ] **Z5 Compléments** (tranche 1, 18/12) : chargement = mosaïque-squelette (plus de spinner), état vide = bouton « Actualiser mon bilan » (plus de cul-de-sac). **Reste** : gris des freins (`AnneauDeCause.swift:30`, `48484A`/système) à passer en tokens chauds, micronutriments `#F2701F/#E5484D/#F5B82E`, un seul rappel Premium (`FicheApport.swift:474`, `CauseApportSheet.swift:107`), captures.
 - [ ] **Z6 Profil et Réglages** (tranche 1, 18/12) : carte d'identité en tête (avatar 64 pt, prénom en titre), plus de ligne « Abonnement · Gratuit » quand la carte Premium est visible, interrupteur sur tokens. **Reste** : `WidgetsReglagesView` (aperçus verts, lié à B2), `EditProfileView` (801 l., polices en dur), sous-pages, captures.
-- [ ] Z7 Onboarding et questionnaire · Z8 Paywall et comparatif · Z9 Pop-ups et feuilles · Z10 Widgets et partage · Z11 Revue d'ensemble
+- [ ] **Z7 Onboarding et questionnaire** (tranche 1, 19/12) : les 3 pages d'introduction montrent un aperçu en carte de verre (apports colorés, score + barres, volets du plan) au lieu d'un disque d'icône ; bouton principal à 54 pt. **Reste** : questionnaire (choix unique qui avance au toucher ? voie B à valider), `BilanComposants.swift:595` (teinte de peau en dur, donnée métier), écran d'accueil `LandingView`, captures.
+- [ ] Z8 Paywall et comparatif · Z9 Pop-ups et feuilles · Z10 Widgets et partage · Z11 Revue d'ensemble
 
 ## P0 — Vitesse de lancement (voie A)
 Constats (HealthMap/App/HealthMapApp.swift, `init()` synchrone sur le thread principal avant le premier écran) :
