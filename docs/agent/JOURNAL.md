@@ -102,3 +102,8 @@
 - Fait : fond d'accueil chaud (orange de marque 4,9:1 sous le blanc), boutons d'action en dégradé orange avec ombre chaude, énergie jaune Aube, carte d'activité en direct sur l'encre chaude, couleurs centralisées dans `TeinteW`. Aucune logique touchée.
 - Limites : compilation vérifiée par la CI seulement ; aucune capture (Screenshots refusé : 403). Écrans à regarder : widgets Journée et Apports (petit/moyen), Dynamic Island, aperçus Réglages. Texte blanc sur bouton orange ≈ 3,3:1 (gras seulement).
 - Notes vault à reporter : aucune.
+
+## 2026-12-20 (1 h) — Z11 Revue d'ensemble, tranche 1
+- Friction : gris froids iOS (60/60/67) et bruns en dur sur un fond chaud Aube ; traité. Aucune logique touchée.
+- Limites : compilation vérifiée par la CI seulement ; aucune capture (Screenshots refusé). Écrans à regarder : Progrès (courbes), dictée, récap du jour.
+- Notes vault à reporter : aucune.

@@ -345,7 +345,7 @@ struct ProgresCourbeSymptome: View {
                 chemin.move(to: CGPoint(x: 0, y: Self.base))
                 chemin.addLine(to: CGPoint(x: largeur, y: Self.base))
             }
-            .stroke(Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255).opacity(0.15), lineWidth: 1)
+            .stroke(Color.dsSecondaire.opacity(0.15), lineWidth: 1)
 
             // L'apport d'abord : sa courbe passe sous celle du symptôme.
             if let couleur = apport?.teinte {

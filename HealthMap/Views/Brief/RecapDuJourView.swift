@@ -204,7 +204,7 @@ struct RecapDuJourView: View {
 
             ZStack(alignment: .bottom) {
                 Ellipse()
-                    .fill(Color(red: 40 / 255, green: 30 / 255, blue: 20 / 255).opacity(0.16))
+                    .fill(Color.dsEncre.opacity(0.16))
                     .frame(width: 76, height: 10)
                     .blur(radius: 5)
                     .offset(y: 6)
@@ -246,7 +246,7 @@ struct RecapDuJourView: View {
             illustration(aliment.illustration, taille: 92)
                 .offset(y: -6 * flotte)
             Ellipse()
-                .fill(Color(red: 40 / 255, green: 30 / 255, blue: 20 / 255).opacity(0.18 * (1 - 0.45 * flotte)))
+                .fill(Color.dsEncre.opacity(0.18 * (1 - 0.45 * flotte)))
                 .frame(width: 60 * (1 - 0.2 * flotte), height: 9)
                 .blur(radius: 4)
                 .padding(.top, 4)

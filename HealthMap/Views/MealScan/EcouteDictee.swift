@@ -835,7 +835,7 @@ private struct CarteTranscription: View {
                 Text(ecoute ? "Je t'écoute…" : "Je relis ce que tu as dit…")
                     .font(MotsQuiArrivent.policeGrande)
                     .tracking(-0.5)
-                    .foregroundStyle(Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255).opacity(0.35))
+                    .foregroundStyle(Color.dsSecondaire.opacity(0.35))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

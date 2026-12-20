@@ -546,7 +546,7 @@ struct QuotaMeter: View {
                     .font(.system(size: 12.5, weight: .bold)).foregroundColor(Color.dsTexte)
                 + Text(remaining > 1 ? ", encore de quoi avancer aujourd’hui." : ". Ton quota revient demain."))
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundColor(Color(hex: "3A3833"))
+                .foregroundColor(Color.dsTexte)
                 .padding(.top, 11)
                 .fixedSize(horizontal: false, vertical: true)
         }

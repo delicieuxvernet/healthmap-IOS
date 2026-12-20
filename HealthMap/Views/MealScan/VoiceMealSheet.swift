@@ -277,7 +277,7 @@ struct VoiceMealSheet: View {
 
     private var poignee: some View {
         Capsule(style: .continuous)
-            .fill(Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255).opacity(0.25))
+            .fill(Color.dsSecondaire.opacity(0.25))
             .frame(width: 36, height: 5)
             .padding(.top, 12)
             .frame(maxWidth: .infinity)
@@ -2002,7 +2002,7 @@ private struct RegleGrammes: View {
             let milieu = taille.width / 2
             let demi = Int((milieu / Self.ecart).rounded(.up)) + 1
             let centre = Int((grammes / pas).rounded())
-            let encre = Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255)
+            let encre = Color.dsSecondaire
             for k in max(0, centre - demi)...(centre + demi) {
                 let valeur = Double(k) * pas
                 if valeur > maximum { break }
