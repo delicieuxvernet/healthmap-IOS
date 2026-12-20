@@ -102,10 +102,10 @@ enum ProgresToile {
     /// Les axes et la toile s'arrêtent à 110 % du besoin (maquette : `min(v, 110)`).
     static let depassement: Double = 1.10
 
-    static let encrePointille = Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255).opacity(0.35)
+    static let encrePointille = Color.dsSecondaire.opacity(0.35)
     static let encreCercle = Color.dsTrait
     static let encreAxe = Color.dsSeparateur
-    static let encreLibelle = Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255).opacity(0.55)
+    static let encreLibelle = Color.dsSecondaire.opacity(0.55)
 
     /// Le libellé court d'un apport, pour tenir autour de la toile.
     static func libelleCourt(_ id: String, defaut: String) -> String {
@@ -556,7 +556,7 @@ struct ProgresToileLegende: View {
                     chemin.move(to: CGPoint(x: 0, y: 1))
                     chemin.addLine(to: CGPoint(x: 18, y: 1))
                 }
-                .stroke(Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255).opacity(0.5),
+                .stroke(Color.dsSecondaire.opacity(0.5),
                         style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
                 .frame(width: 18, height: 2)
                 .accessibilityHidden(true)
@@ -640,7 +640,7 @@ struct ProgresBarChart: View {
                         p.move(to: CGPoint(x: colonne / 2, y: y))
                         p.addLine(to: CGPoint(x: largeur - colonne / 2, y: y))
                     }
-                    .stroke(Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255).opacity(0.5),
+                    .stroke(Color.dsSecondaire.opacity(0.5),
                             style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4, 5]))
                     .accessibilityHidden(true)
                 }
