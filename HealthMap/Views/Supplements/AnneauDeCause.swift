@@ -27,13 +27,11 @@ enum AnneauTeintes {
     /// juste sur le verre.
     static let piste = Verre.pisteAnneau
     static let causes: [Color] = [
-        Color(uiColor: UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor.systemGray
-                : UIColor(red: 0x48 / 255, green: 0x48 / 255, blue: 0x4A / 255, alpha: 1)
-        }),
-        Color(uiColor: .systemGray),
-        Color(uiColor: .systemGray3),
+        // Bruns chauds Aube, du plus marqué au plus discret (plus de gris froid
+        // iOS sur le fond chaud) ; en sombre, les gris système des tokens.
+        Color.dsSecondaire,
+        Color.dsTertiaire,
+        Color.dsTrait,
     ]
 
     static func cause(rang: Int) -> Color {

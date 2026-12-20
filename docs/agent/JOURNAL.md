@@ -107,3 +107,8 @@
 - Friction : gris froids iOS (60/60/67) et bruns en dur sur un fond chaud Aube ; traité. Aucune logique touchée.
 - Limites : compilation vérifiée par la CI seulement ; aucune capture (Screenshots refusé). Écrans à regarder : Progrès (courbes), dictée, récap du jour.
 - Notes vault à reporter : aucune.
+
+## 2026-12-20 (3 h) — Z11 Revue d'ensemble, tranche 2
+- Friction : gris froids iOS dans l'anneau de cause, étincelles indigo hors Aube, hex en dur dans la gerbe d'eau. Traité. Aucune logique touchée.
+- Limites : compilation vérifiée par la CI seulement ; aucune capture (Screenshots refusé). Écrans à regarder : Compléments (anneau de cause), gerbe d'eau du Journal, étincelles de fin de série.
+- Notes vault à reporter : aucune.
