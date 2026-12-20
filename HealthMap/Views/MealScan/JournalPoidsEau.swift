@@ -284,7 +284,7 @@ struct JournalEauCard: View {
 
     /// Les gouttes de la gerbe : l'eau, puis deux bleus plus pâles.
     private static let couleursDeGerbe: [Color] = [
-        Color.teinteEau, Color(hex: "98D8F9"), Color(hex: "C8EBFE"),
+        Color.teinteEau, Color.teinteEau.opacity(0.6), Color.teinteEau.opacity(0.35),
     ]
 
     private var objectifAtteint: Bool { bus >= SuiviEau.gobeletsParJour }
