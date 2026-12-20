@@ -112,3 +112,9 @@
 - Friction : gris froids iOS dans l'anneau de cause, étincelles indigo hors Aube, hex en dur dans la gerbe d'eau. Traité. Aucune logique touchée.
 - Limites : compilation vérifiée par la CI seulement ; aucune capture (Screenshots refusé). Écrans à regarder : Compléments (anneau de cause), gerbe d'eau du Journal, étincelles de fin de série.
 - Notes vault à reporter : aucune.
+
+## 2026-12-20 (19 h) — Z11 Revue d'ensemble, tranche 3 (audit, sans code Swift)
+- Friction : l'app est cohérente en couleurs ; les tokens Aube couvrent désormais toutes les vues. Aucune PR visible possible sans captures : tout le reste de Z11 (mode sombre, Dynamic Type, relecture sur images) demande de VOIR l'app, et le workflow Screenshots m'est refusé (403).
+- Fait : balayage complet des couleurs en dur (résultat dans BACKLOG, Z11 tranche 3) ; audit produit du dimanche, 5 idées classées dans IDEES.md (Siri, écriture Apple Santé, favoris, rappel intelligent, partage du récap).
+- Limites : docs seulement ; aucune capture. Écrans à regarder (lancés depuis le poste d'Arthur) : tous, en priorité Journal, Progrès, Compléments, Profil, en taille de texte AX3 et en mode sombre.
+- Notes vault à reporter : aucune.
