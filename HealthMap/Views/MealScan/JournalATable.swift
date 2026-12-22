@@ -22,6 +22,11 @@ struct JournalATable: View {
         }
     }
 
+    private var invitation: String {
+        if ouvert { return "Réduire" }
+        return idee.plat == .pates ? "≈ 4 g de fibres en plus" : "Voir l’idée"
+    }
+
     private var texte: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(moment, systemImage: "sparkles")
@@ -34,7 +39,7 @@ struct JournalATable: View {
                 .font(.dsLegendeMoyenne)
                 .foregroundStyle(Color.dsSecondaire)
             HStack(spacing: 4) {
-                Text(ouvert ? "Réduire" : "Voir l’idée")
+                Text(invitation)
                 Image(systemName: "chevron.right")
                     .rotationEffect(.degrees(ouvert ? 90 : 0))
             }
@@ -108,7 +113,7 @@ struct JournalATable: View {
                 withAnimation(reduire ? nil : .kiwiVif) { ouvert.toggle() }
             } label: { disposition }
             .buttonStyle(.dsPress)
-            .accessibilityLabel("\(moment). \(idee.plat.titre). \(idee.plat.geste)")
+            .accessibilityLabel("\(moment). \(idee.plat.titre). \(idee.plat.geste) \(invitation)")
             .accessibilityHint(ouvert ? "Masquer les détails" : "Comprendre cette idée de repas")
             .accessibilityIdentifier("journal.idee")
             if ouvert {

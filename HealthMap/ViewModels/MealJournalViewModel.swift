@@ -98,7 +98,25 @@ final class MealJournalViewModel: ObservableObject {
     private var cacheMicros: (contexte: ContexteMicros, tableau: TableauMicros)?
     private var cachePersonnel: (facteurs: [String: Double], quinzaine: [MealJournalService.MealRecord])?
 
+    private var cacheIdee: (creneau: MealJournalService.MealSlot, profil: ProfilAlimentaire,
+                            courses: [String: Int], idee: IdeeJournal?)?
+
+    /// Comme pour les totaux, ne pas réanalyser les noms des aliments
+    /// de la quinzaine à chaque rafraîchissement de la dictée.
+    func ideePourLeRepas(_ creneau: MealJournalService.MealSlot, profil: ProfilAlimentaire,
+                          courses: [String: Int]) -> IdeeJournal? {
+        if let cacheIdee, cacheIdee.creneau == creneau, cacheIdee.profil == profil,
+           cacheIdee.courses == courses {
+            return cacheIdee.idee
+        }
+        let idee = IdeeJournal.choisir(creneau: creneau, profil: profil, courses: courses,
+                                        repas: fortnight, maintenant: selectedDay)
+        cacheIdee = (creneau, profil, courses, idee)
+        return idee
+    }
+
     private func invaliderJour() {
+        cacheIdee = nil
         cachePersonnel = nil
         cacheDayMeals = nil
         cacheDayTotaux = nil

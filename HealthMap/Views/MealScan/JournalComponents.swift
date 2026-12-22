@@ -908,8 +908,7 @@ struct JournalFinQuestionnaireCard: View {
     }
 }
 
-// MARK: - Saisie (Dicter · Photo · Autres)
-
+// MARK: - Saisie vocale et accès directs
 
 // MARK: - L'appui maintenu sur « Dicter »
 

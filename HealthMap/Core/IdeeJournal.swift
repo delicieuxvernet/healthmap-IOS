@@ -29,7 +29,7 @@ struct IdeeJournal: Equatable {
 
         var geste: String {
             switch self {
-            case .pates: return "Ajoute les petits pois à ta sauce tomate."
+            case .pates: return "Avec 80 g de petits pois dans la sauce tomate."
             case .lentilles: return "Ajoute des radis pour le croquant."
             case .bol: return "Coupe le kiwi sur tes flocons d’avoine."
             case .kiwi: return "À la cuillère, avec ta collation."
@@ -50,6 +50,15 @@ struct IdeeJournal: Equatable {
             case .lentilles: return ["lentilles"]
             case .bol: return ["flocons_avoine", "kiwis"]
             case .kiwi: return ["kiwis"]
+            }
+        }
+
+        var ingredientNote: String {
+            switch self {
+            case .pates: return "des pâtes"
+            case .lentilles: return "des lentilles"
+            case .bol: return "de l’avoine ou du muesli"
+            case .kiwi: return "du kiwi"
             }
         }
 
@@ -91,10 +100,10 @@ struct IdeeJournal: Equatable {
 
     var raison: String {
         if jours > 0 {
-            return "Tu as noté cet ingrédient de base \(jours) jour\(jours == 1 ? "" : "s") au cours des 14 derniers jours."
+            return "Tu as noté \(plat.ingredientNote) \(jours) jour\(jours == 1 ? "" : "s") sur les deux dernières semaines."
         }
         if dansLesCourses { return "Un des ingrédients figure dans les aliments que tu as renseignés." }
-        return "Une idée pour ce créneau, à adapter à tes goûts."
+        return "Tu peux adapter cette idée à tes goûts."
     }
 
     /// Les mots du journal orientent le choix sans déduire une préférence.

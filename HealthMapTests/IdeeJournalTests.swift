@@ -1,7 +1,21 @@
 import XCTest
 @testable import HealthMap
 
+@MainActor
 final class IdeeJournalTests: XCTestCase {
+    func testLaSuggestionSuitLeJournalLeProfilEtLeCreneau() throws {
+        let journal = MealJournalViewModel()
+        journal.selectedDay = maintenant
+        XCTAssertEqual(journal.ideePourLeRepas(.dinner, profil: .inconnu, courses: [:])?.plat, .pates)
+        journal.fortnight = [try repas("Lentilles", ilYA: 2)]
+        XCTAssertEqual(journal.ideePourLeRepas(.dinner, profil: .inconnu, courses: [:])?.plat, .lentilles)
+        XCTAssertEqual(journal.ideePourLeRepas(.dinner, profil: .inconnu, courses: ["pates": 1])?.plat, .pates)
+        XCTAssertNil(journal.ideePourLeRepas(.dinner, profil: .init(allergies: ["milk"]), courses: ["pates": 1]))
+        XCTAssertEqual(journal.ideePourLeRepas(.breakfast, profil: .inconnu, courses: [:])?.plat, .bol)
+        journal.selectedDay = maintenant.addingTimeInterval(-4 * 86_400)
+        XCTAssertEqual(journal.ideePourLeRepas(.dinner, profil: .inconnu, courses: [:])?.jours, 0)
+    }
+
     private let maintenant = Date(timeIntervalSince1970: 1_800_000_000)
     private var calendrier: Calendar {
         var calendrier = Calendar(identifier: .gregorian)

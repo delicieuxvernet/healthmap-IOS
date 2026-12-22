@@ -71,7 +71,13 @@ struct JournalView: View {
     /// Calendrier plein écran de la barre de jour (aucune date interdite).
     @State private var montreCalendrier = false
     /// Recherche d'aliment présentée en bottom-sheet.
-    @State private var showSearch = false
+    /// La requête et le créneau voyagent ensemble, dès la première ouverture.
+    private struct RechercheJournal: Identifiable {
+        let id = UUID()
+        var texte = ""
+        var slot = MealJournalService.MealSlot.from(date: Date())
+    }
+    @State private var recherche: RechercheJournal?
     /// Scanner de code-barres.
     @State private var showBarcode = false
     /// Code lu, en attente de résolution produit. Passe par un `@State` plutôt
@@ -132,12 +138,11 @@ struct JournalView: View {
     @State private var activeEnergyToday: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Les cinq onglets restent montés : c'est ce signal qui dit qu'on vient
-    /// d'arriver sur le Journal, pour rejouer son entrée.
+    /// d'arriver sur le Journal, pour actualiser le créneau.
     @Environment(\.estOngletActif) private var estOngletActif
 
     /// L'entrée de la page est jouée : les repas montent en cascade, les
-    /// anneaux des apports se tracent. Repasse à faux puis à vrai à chaque
-    /// arrivée sur l'onglet et à chaque changement de jour.
+    /// anneaux des apports se tracent. L'entrée se rejoue au changement de jour.
     @State private var entree = false
     @State private var entreeEnAttente: Task<Void, Never>?
     /// La carte qu'une puce d'en-tête vient de viser : la page y défile.
@@ -149,7 +154,6 @@ struct JournalView: View {
     @State private var effacementAjout: Task<Void, Never>?
 
     @State private var bilanDeplie = false
-    @State private var rechercheInitiale = ""
     @State private var ideeEcartee: MealJournalService.MealSlot?
     @State private var creneau = MealJournalService.MealSlot.from(date: Date())
     /// Le premier chargement est passé : avant lui, TOUS les repas sembleraient
@@ -187,7 +191,7 @@ struct JournalView: View {
     /// dictée en cours de calcul (la bulle tourne) compte aussi : sa feuille
     /// va monter.
     private var saisieOuverte: Bool {
-        showVoice || showTexte || showSearch || showBarcode || repasOuvert != nil
+        showVoice || showTexte || recherche != nil || showBarcode || repasOuvert != nil
             || barcodeDetail != nil || selectedFood != nil || viewModel.analysisResult != nil
             || calculDictee != nil
     }
@@ -449,8 +453,8 @@ struct JournalView: View {
                 }) {
                     resultSheet
                 }
-                .sheet(isPresented: $showSearch, onDismiss: { rechercheInitiale = "" }) {
-                    searchSheet
+                .sheet(item: $recherche) { demande in
+                    searchSheet(demande)
                 }
                 .sheet(isPresented: $showBarcode) {
                     BarcodeScannerSheet { code in scannedBarcode = code }
@@ -523,10 +527,10 @@ struct JournalView: View {
     // La même feuille que « Ajouter » d'un repas (`FoodSearchSheet`) : récents,
     // favoris, « Tes aliments » et la recherche rapide. Le créneau se déduit
     // de l'heure, comme avant.
-    private var searchSheet: some View {
-        let slot = MealJournalService.MealSlot.from(date: Date())
+    private func searchSheet(_ demande: RechercheJournal) -> some View {
+        let slot = demande.slot
         return FoodSearchSheet(slot: slot, recents: AlimentsHabituels.recents(journal.fortnight),
-                               rechercheInitiale: rechercheInitiale) { detail, grammes in
+                               rechercheInitiale: demande.texte) { detail, grammes in
             await journal.addFood(detail: detail, grams: grammes, slot: slot)
         }
         .presentationDetents([.large])
@@ -618,7 +622,7 @@ struct JournalView: View {
                 showPhotoLibrary = true
             }
         case .rechercher:
-            showSearch = true
+            recherche = RechercheJournal()
         case .apport(let id):
             // « Voir le calcul », « Pourquoi ? » : la même fiche que depuis la
             // carte « Apports à renforcer », porte Premium comprise. Un apport
@@ -905,15 +909,15 @@ struct JournalView: View {
     // MARK: - Contenu
 
     private var ideeDuMoment: IdeeJournal? {
-        guard journalCharge, isTodaySelected, dashboardVM.hasCompletedQuestionnaire,
+        guard journalCharge || !journal.fortnight.isEmpty, isTodaySelected, dashboardVM.hasCompletedQuestionnaire,
               !journal.chargeLArchive, creneau != ideeEcartee,
               !journal.dayMeals.contains(where: { $0.slot == creneau }) else { return nil }
         let profil = dashboardVM.profile
-        return IdeeJournal.choisir(
-            creneau: creneau,
+        return journal.ideePourLeRepas(
+            creneau,
             profil: ProfilAlimentaire(regime: profil.dietType, allergies: profil.allergies,
                                       enceinte: profil.pregnancyStatus == "pregnant"),
-            courses: profil.groceries, repas: journal.fortnight, maintenant: journal.selectedDay
+            courses: profil.groceries
         )
     }
 
@@ -968,8 +972,7 @@ struct JournalView: View {
 
             if let idee = ideeDuMoment, viewModel.selectedImage == nil, !viewModel.isAnalyzing {
                 JournalATable(idee: idee, creneau: creneau, chercher: {
-                    rechercheInitiale = idee.plat.recherche
-                    showSearch = true
+                    recherche = RechercheJournal(texte: idee.plat.recherche, slot: creneau)
                 }, passer: {
                     withAnimation(reduceMotion ? nil : .kiwiVif) { ideeEcartee = creneau }
                 })
@@ -1409,7 +1412,7 @@ struct JournalView: View {
                     showPhotoLibrary = true
                 }
             },
-            onRechercher: { HapticService.shared.tap(); showSearch = true },
+            onRechercher: { HapticService.shared.tap(); recherche = RechercheJournal() },
             onCodeBarres: { HapticService.shared.tap(); showBarcode = true },
             onEcrire: { ecrireUnRepas() }
         )
