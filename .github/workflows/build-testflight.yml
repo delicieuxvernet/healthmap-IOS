@@ -26,7 +26,9 @@ jobs:
   # main, assumé pour ce garde-fou (audit d'architecture du 2026-07-05).
   tests:
     if: ${{ !inputs.sans_tests }}
-    runs-on: macos-15
+    # Repli explicite en cas de saturation ARM. Sans le marqueur, le runner
+    # habituel reste sélectionné. Même Xcode, même simulateur, mêmes tests.
+    runs-on: ${{ contains(github.event.pull_request.title || github.event.head_commit.message, '[macos-intel]') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 40
 
     env:
@@ -60,9 +62,9 @@ jobs:
             ~/Library/Caches/org.swift.swiftpm
             ~/Library/org.swift.swiftpm
             ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
-          key: ${{ runner.os }}-spm-${{ hashFiles('**/Package.resolved', 'project.yml') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-spm-${{ hashFiles('**/Package.resolved', 'project.yml') }}
           restore-keys: |
-            ${{ runner.os }}-spm-
+            ${{ runner.os }}-${{ runner.arch }}-spm-
 
       - name: Resolve SPM dependencies
         run: |
@@ -112,7 +114,7 @@ jobs:
   build-and-upload:
     if: ${{ always() && github.event_name != 'pull_request' && (needs.tests.result == 'success' || (needs.tests.result == 'skipped' && inputs.sans_tests)) }}
     needs: tests
-    runs-on: macos-15
+    runs-on: ${{ contains(github.event.head_commit.message, '[macos-intel]') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 60
 
     env:
@@ -189,9 +191,9 @@ jobs:
             ~/Library/Caches/org.swift.swiftpm
             ~/Library/org.swift.swiftpm
             ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
-          key: ${{ runner.os }}-spm-${{ hashFiles('**/Package.resolved', 'project.yml') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-spm-${{ hashFiles('**/Package.resolved', 'project.yml') }}
           restore-keys: |
-            ${{ runner.os }}-spm-
+            ${{ runner.os }}-${{ runner.arch }}-spm-
 
       - name: Resolve SPM dependencies
         run: |
