@@ -9,14 +9,8 @@ struct ContentView: View {
     @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Durée plancher du splash : garantit que le réveil du kiwi (≈550 ms) est
-    /// toujours vu, même quand l'auth se résout instantanément (utilisateur
-    /// déconnecté / première ouverture, sans aller-retour réseau).
-    @State private var minSplashElapsed = false
-
-    /// Le splash reste affiché tant que l'auth charge OU que la durée plancher
-    /// n'est pas écoulée.
-    private var showLaunch: Bool { authViewModel.isLoading || !minSplashElapsed }
+    /// La restauration de la session commande l’ouverture, sans délai artificiel.
+    private var showLaunch: Bool { authViewModel.isLoading }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -79,9 +73,6 @@ struct ContentView: View {
             Task.detached(priority: .utility) {
                 await CatalogueRecherche.shared.preparer()
             }
-            // Durée plancher du splash (≈0,6 s, raccourcie de 0,9 s le 17/12/2026) — le réveil du kiwi est toujours vu.
-            try? await Task.sleep(for: .seconds(0.6))
-            minSplashElapsed = true
         }
         // Universal Links: when the user taps a `https://healthmap.fr/...`
         // link in Mail, Messages, Safari, or any other app, iOS routes the
@@ -251,15 +242,20 @@ private struct OfflineBanner: View {
 /// l'autre ne bouge pas d'un point, les pépins se mettent simplement à charger.
 /// Le nom se pose 12 pt dessous sans décaler le signe.
 ///
-/// Verre liquide : le fond est celui de l'app (`VerreFond`), à la teinte kiwi
-/// IMPOSÉE et non lue dans l'environnement. Cet écran est affiché à deux
-/// endroits (le splash racine, puis le chargement du profil dans
-/// `MainTabView`) qui doivent montrer les mêmes pixels : la position des halos
-/// ne dépend que de l'heure, la teinte ne dépend plus de rien.
+/// Même fond que l'écran système. Une lueur se pose derrière le signe,
+/// sans bloquer la première page et sans changer le placement du logo.
 struct LaunchScreenView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduire
+    @State private var pret = false
+
     var body: some View {
         ZStack {
-            VerreFond(teinte: VerreTeinte.kiwi)
+            Color.dsFond
+            RadialGradient(colors: [.dicteeFondClair.opacity(0.34), .dsVoile.opacity(0.44), .clear],
+                           center: .center, startRadius: 16, endRadius: 184)
+                .opacity(reduire || pret ? 1 : 0)
+                .scaleEffect(reduire || pret ? 1 : 0.8)
+                .onAppear { withAnimation(reduire ? nil : .kiwiSoft) { pret = true } }
             KiwiLoader(size: 72)
                 .overlay(alignment: .bottom) {
                     KiwiWordmark(taille: 22)
@@ -472,13 +468,10 @@ struct MainTabView: View {
     /// survit au changement d'onglet. Seuls l'offset, l'opacité et la capture
     /// tactile changent.
     /// Décalage horizontal d'un onglet. L'onglet courant est à 0 ; les autres
-    /// attendent à 28 pt, du côté qui correspond à leur position dans la
-    /// barre — c'est ce qui produit un sens de glissement toujours cohérent.
-    /// Verre liquide : la page n'arrive plus de l'autre bout de l'écran, elle
-    /// arrive de côté en sortant d'un léger flou (28 pt, échelle 0,985, flou 8).
+    /// attendent du côté correspondant à leur position dans la barre.
     private func decalage(for tab: Tab) -> CGFloat {
         guard tab != selectedTab, !reduceMotion else { return 0 }
-        return tab.position < selectedTab.position ? -28 : 28
+        return tab.position < selectedTab.position ? -12 : 12
     }
 
     /// Contenu d'un onglet. Entrée libre (V12a) : plus AUCUN verrou — les cinq
@@ -533,17 +526,10 @@ struct MainTabView: View {
                         }
                     }
                         .environment(\.estOngletActif, actif)
-                        // La page arrive de côté en sortant d'un léger flou :
-                        // flou 0,35 s, fondu 0,3 s, glisse 0,45 s.
-                        .blur(radius: (actif || reduceMotion) ? 0 : 8)
-                        .animation(reduceMotion ? nil : Animation.kiwiEntrance, value: selectedTab)
+                        // Une seule transition, sans flouter les pages déjà montées.
                         .opacity(actif ? 1 : 0)
-                        // Le fondu reste sous « Réduire les animations » : il
-                        // ne déplace rien (maquette : « fondus seuls »).
-                        .animation(Animation.kiwiSoft, value: selectedTab)
-                        .scaleEffect((actif || reduceMotion) ? 1 : 0.985)
                         .offset(x: decalage(for: tab))
-                        .animation(reduceMotion ? nil : Animation.kiwiGlisse, value: selectedTab)
+                        .animation(reduceMotion ? Animation.kiwiFondu : Animation.kiwiSnap, value: selectedTab)
                         .allowsHitTesting(actif)
                         .accessibilityHidden(!actif)
                 }

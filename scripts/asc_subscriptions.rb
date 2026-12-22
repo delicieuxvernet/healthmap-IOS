@@ -131,6 +131,14 @@ def find_editable_version(app_id)
   code, v = req(:get, "/v1/apps/#{app_id}/appStoreVersions?limit=10" \
     "&fields[appStoreVersions]=versionString,appStoreState,platform,releaseType")
   return nil unless code == 200 && v["data"]&.any?
+  cible = ENV["VERSION_STRING"].to_s
+  unless cible.empty?
+    version = v["data"].find do |x|
+      x.dig("attributes", "versionString") == cible && x.dig("attributes", "platform") == "IOS" &&
+        EDITABLE_VERSION_STATES.include?(x.dig("attributes", "appStoreState"))
+    end
+    return version && [version["id"], version["attributes"]]
+  end
   hit = v["data"].find { |x| EDITABLE_VERSION_STATES.include?(x.dig("attributes", "appStoreState")) }
   hit ||= v["data"][0]
   [hit["id"], hit["attributes"]]
@@ -746,7 +754,7 @@ if MODE == "app-audit"
     report[:versions].each do |ver|
       vid = ver["id"]
       code, rd = req(:get, "/v1/appStoreVersions/#{vid}/appStoreReviewDetail")
-      ver["reviewDetail"] = code == 200 && rd["data"] ? rd["data"]["attributes"] : "absent (HTTP #{code})"
+      ver["reviewDetail"] = code == 200 && rd["data"] ? "présent" : "absent (HTTP #{code})"
       # Pièces jointes App Review (la vidéo sandbox) : les notes en parlent, on
       # vérifie donc qu'elle est bien là avant d'envoyer.
       if code == 200 && rd["data"]
@@ -870,19 +878,12 @@ if MODE == "apply-app"
       this submission contains the app version only. The Monthly subscription
       is not displayed in the app.
 
-      INTRODUCTORY OFFER (new in 2.0.2): from October 13 to October 31, 2026,
-      the Annual subscription has an App Store introductory offer (pay as
-      you go): 17.99 EUR for the first year, then 30 EUR per year. Accounts
-      eligible for it (no introductory offer used before) see it announced
-      once in a pop-up on launch and on the Annual card of the paywall
-      ("17,99 EUR la 1re annee - Puis 30,00 EUR / an"), with the renewal
-      price stated before purchase. Ineligible accounts see 30 EUR.
-
-      NEW IN 2.0.4: a "Recap du jour" screen opens once a day on launch (what
-      was lowest the day before, and one simple food to add today). Premium
-      users also get a weekly review card in the Progres tab once 10 meals
-      are logged over at least 3 days in the last 7 days. Like the rest of the
-      app, both are general wellness information, never medical advice.
+      NEW IN 2.1.0
+      Open Journal to log a meal by voice, photo, text, search or barcode.
+      Tap "Bilan du jour" to expand the nutrient and activity breakdown.
+      For eligible profiles, a meal idea appears before the current meal
+      has been logged. The suggestion is selected on device and does not
+      log any food automatically. It provides general wellness information.
 
       HEALTHKIT (2.5.1): Apple Health is read-only. Path: Reglages tab >
       "Apple Sante" row (section "Compte") > "Apple Sante" card (imports
@@ -914,21 +915,26 @@ if MODE == "apply-app"
                 relationships: { appStoreVersion: { data: { type: "appStoreVersions", id: version_id } } } } })
   end
 
-  # Rattache le dernier build traité (VALID) à la version
-  code, b = req(:get, "/v1/builds?filter[app]=#{app_id}&filter[processingState]=VALID&sort=-uploadedDate&limit=1")
+  # Une soumission ciblée ne doit jamais prendre le build d'une autre livraison.
+  numero = ENV["BUILD"].to_s
+  abort_with("build", 0, "numéro invalide") unless numero.empty? || numero.match?(/\A[0-9]+\z/)
+  filtre = numero.empty? ? "" : "&filter[version]=#{numero}"
+  code, b = req(:get, "/v1/builds?filter[app]=#{app_id}&filter[processingState]=VALID#{filtre}&sort=-uploadedDate&limit=1")
   if code == 200 && b["data"]&.any?
     build = b["data"][0]
-    puts "Dernier build VALID : ##{build.dig("attributes", "version")}"
-    write("rattachement du build ##{build.dig("attributes", "version")}", :patch,
+    abort_with("build", 0, "build inattendu") unless numero.empty? || build.dig("attributes", "version") == numero
+    puts "Build VALID : ##{build.dig("attributes", "version")}"
+    ok, = write("rattachement du build ##{build.dig("attributes", "version")}", :patch,
       "/v1/appStoreVersions/#{version_id}/relationships/build",
       { data: { type: "builds", id: build["id"] } })
+    exit 1 unless ok
   else
-    puts "Aucun build VALID trouvé (HTTP #{code})"
+    abort_with("build", code, "Aucun build VALID trouvé")
   end
 
   code, rd = req(:get, "/v1/appStoreVersions/#{version_id}/appStoreReviewDetail")
-  puts "\n===== ÉTAT FINAL REVIEW DETAIL ====="
-  puts JSON.pretty_generate(code == 200 ? rd["data"] : rd)
+  abort_with("review", code, "informations manquantes") unless code == 200 && rd["data"]
+  puts "Informations de vérification présentes."
   exit 0
 end
 

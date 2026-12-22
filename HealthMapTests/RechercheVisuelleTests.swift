@@ -204,6 +204,31 @@ final class RechercheVisuelleTests: XCTestCase {
         ]), ["Marques", "Aliments"])
     }
 
+    func testPatesNatureAvantLesPlatsFarcisSaufDemandePrecise() throws {
+        let json = """
+        [{"id":"farci","source":"ciqual","nom":"Pâtes fraîches farcies","sous_groupe":"plats composés"},
+         {"id":"marque","source":"off","nom":"Pâtes fraîches"},
+         {"id":"cru","source":"ciqual","nom":"Pâtes fraîches aux œufs, crues","sous_groupe":"pâtes, riz et céréales"},
+         {"id":"cuit","source":"ciqual","nom":"Pâtes sèches standard, cuites, non salées","kcal_100g":126,"sous_groupe":"pâtes, riz et céréales"},
+         {"id":"marque2","source":"off","nom":"Pâtes sèches"}]
+        """
+        let lignes = try JSONDecoder().decode([MealJournalService.FoodHit].self, from: Data(json.utf8))
+        let triees = RechercheVisuelle.alimentsSimplesEnTete(lignes, requete: " PÂTES ")
+        XCTAssertEqual(triees.map(\.id), ["cuit", "cru", "farci", "marque", "marque2"])
+        XCTAssertEqual(triees.first?.kcal100g, 126)
+        XCTAssertEqual(RechercheVisuelle.alimentsSimplesEnTete(lignes, requete: "pates farcies").map(\.id),
+                       lignes.map(\.id))
+    }
+
+    func testRizNatureAvantLePlatCompose() throws {
+        let json = """
+        [{"id":"plat","source":"ciqual","nom":"Riz cantonais","sous_groupe":"plats composés"},
+         {"id":"simple","source":"ciqual","nom":"Riz blanc, cuit","sous_groupe":"pâtes, riz et céréales"}]
+        """
+        let lignes = try JSONDecoder().decode([MealJournalService.FoodHit].self, from: Data(json.utf8))
+        XCTAssertEqual(RechercheVisuelle.alimentsSimplesEnTete(lignes, requete: "riz").first?.id, "simple")
+    }
+
     // MARK: Le contrat de décodage
 
     func testLaNouvelleRechercheSeDecode() throws {

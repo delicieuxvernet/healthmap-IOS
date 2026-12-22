@@ -788,10 +788,10 @@ final class FoodSearchViewModel: ObservableObject {
             var locaux: [MealJournalService.FoodHit] = []
             if let trouves = await CatalogueRecherche.shared.chercher(q) {
                 guard !Task.isCancelled else { return }
-                locaux = trouves
-                hits = trouves
+                locaux = RechercheVisuelle.alimentsSimplesEnTete(trouves, requete: q)
+                hits = locaux
                 requeteServie = q
-                prechauffer(trouves.prefix(2).map(\.id))
+                prechauffer(locaux.prefix(2).map(\.id))
                 // Assez de résultats : le serveur n'apporterait rien de plus.
                 if trouves.count >= Self.assezDeResultats {
                     isSearching = false
@@ -806,10 +806,11 @@ final class FoodSearchViewModel: ObservableObject {
                 let distants = try await MealJournalService.shared.searchFoodsRapide(query: q)
                 guard !Task.isCancelled else { return }
                 let dejaLa = Set(locaux.map(\.id))
-                hits = locaux + distants.filter { !dejaLa.contains($0.id) }
+                let ensemble = locaux + distants.filter { !dejaLa.contains($0.id) }
+                hits = RechercheVisuelle.alimentsSimplesEnTete(ensemble, requete: q)
                 requeteServie = q
                 isSearching = false
-                if locaux.isEmpty { prechauffer(distants.prefix(2).map(\.id)) }
+                if locaux.isEmpty { prechauffer(hits.prefix(2).map(\.id)) }
             } catch {
                 guard !Task.isCancelled else { return }
                 hits = locaux
@@ -856,6 +857,8 @@ struct FoodSearchSheet: View {
     /// Les derniers aliments notés (`AlimentsHabituels.recents`), du plus
     /// récent au plus ancien : la feuille s'ouvre sur eux.
     var recents: [AlimentHabituel] = []
+    var rechercheInitiale = ""
+    @State private var rechercheAmorcee = false
     /// Persiste l'ajout ; renvoie false si l'écriture a échoué.
     let onAdd: (MealJournalService.FoodDetail, Double) async -> Bool
 
@@ -899,6 +902,7 @@ struct FoodSearchSheet: View {
                 }
                 .padding(.vertical, Theme.spacingMD)
                 .padding(.horizontal, DS.marge)
+                .containerRelativeFrame(.horizontal)
             }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Ajouter : \(slot.label)")
@@ -920,6 +924,12 @@ struct FoodSearchSheet: View {
             // Lancé au démarrage de l'app ; ici seulement s'il manquait encore.
             Task.detached(priority: .userInitiated) { await CatalogueRecherche.shared.preparer() }
             habituels.charger()
+            if !rechercheAmorcee {
+                rechercheAmorcee = true
+                if vm.query.isEmpty, !rechercheInitiale.isEmpty {
+                    vm.query = rechercheInitiale
+                }
+            }
             vm.prechauffer((habituels.favoris.prefix(6) + recents.prefix(6)).map(\.id))
         }
         .sheet(item: $ficheOuverte) { fiche in

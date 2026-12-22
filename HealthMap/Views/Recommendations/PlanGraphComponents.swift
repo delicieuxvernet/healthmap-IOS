@@ -258,9 +258,8 @@ struct PlanGraphView: View {
         }
         .coordinateSpace(.named(Self.espace))
         .opacity(exemple ? 0.55 : 1)
-        .onAppear { jouerLEntree() }
-        .onChange(of: actif) { _, visible in
-            if visible { jouerLEntree() }
+        .onChange(of: actif, initial: true) { _, visible in
+            if visible && !entre { jouerLEntree() }
         }
         .onChange(of: selection) { ancienne, _ in
             selectionAvant = ancienne

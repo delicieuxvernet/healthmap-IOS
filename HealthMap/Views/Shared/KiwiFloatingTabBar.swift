@@ -57,6 +57,7 @@ struct KiwiFloatingTabBar: View {
     @State private var rebond: MainTabView.Tab? = nil
     /// La pastille s'étire pendant le trajet.
     @State private var etiree = false
+    @State private var retour: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -94,15 +95,27 @@ struct KiwiFloatingTabBar: View {
             // Le changement peut venir d'ailleurs que d'un toucher (lien
             // interne, notification) : la barre le joue de la même façon.
             HapticService.shared.selection()
-            guard !reduceMotion else { return }
+            retour?.cancel()
+            guard !reduceMotion else {
+                rebond = nil
+                etiree = false
+                return
+            }
             rebond = nouvel
             etiree = true
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(190))
+            retour = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(160))
+                guard !Task.isCancelled else { return }
                 etiree = false
                 try? await Task.sleep(for: .milliseconds(30))
-                if rebond == nouvel { rebond = nil }
+                guard !Task.isCancelled else { return }
+                rebond = nil
             }
+        }
+        .onDisappear {
+            retour?.cancel()
+            etiree = false
+            rebond = nil
         }
     }
 

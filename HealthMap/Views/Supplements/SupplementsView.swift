@@ -30,9 +30,6 @@ import SwiftUI
 struct SupplementsView: View {
     @EnvironmentObject var dashboardVM: DashboardViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Les onglets restent montés : c'est ce signal, pas `onAppear`, qui dit
-    /// qu'on vient d'arriver sur la page.
-    @Environment(\.estOngletActif) private var estOngletActif
 
     /// Voie affichée — pilote TOUTE la page (mosaïque + fiche + note de pied).
     @State private var voie: ComplementsVoie = .complements
@@ -53,9 +50,6 @@ struct SupplementsView: View {
     /// Amorçage fait une seule fois quand les chaînes arrivent : panier
     /// pré-rempli avec le plan proposé (la recommandation EST le plan par défaut).
     @State private var defaultsSeeded = false
-    /// Compte les arrivées sur l'onglet : la mosaïque est reconstruite à
-    /// chacune, donc ses anneaux et ses cascades se rejouent.
-    @State private var passage = 0
     /// Rythme du retracé des anneaux : la maquette ne le joue pas à la même
     /// vitesse à l'arrivée sur l'onglet (1,1 s) et au retour par la bascule
     /// (0,9 s). Posé AVANT le changement qui reconstruit la mosaïque.
@@ -209,18 +203,13 @@ struct SupplementsView: View {
                     // Jamais un écran vide : la mosaïque respire à sa place.
                     squeletteMosaique
                 } else {
-                    sousLeTitre { emptyState }
+                    sousLeTitre { emptyState(actualisable: true) }
                 }
             }
             .kiwiTabBarBottomInset()
             .onAppear {
                 refreshRituel()
                 seedDefaults()
-            }
-            .onChange(of: estOngletActif) { _, actif in
-                guard actif else { return }
-                cadenceAnneaux = .ongletArrivee
-                passage += 1
             }
             .onChange(of: complementsSignature) { _, _ in refreshRituel() }
             // Le rituel a été coché depuis un widget : les coches se relisent.
@@ -287,20 +276,27 @@ struct SupplementsView: View {
                         .padding(.top, 12)
                 }
 
-                ComplementsVoieSwitch(voie: voieParLaBascule)
-                    .padding(.top, 16)
-
                 if items.isEmpty {
-                    aiFallbackSection
-                        .padding(.top, 18)
+                    if dashboardVM.statuts.isEmpty && hasAISchedule {
+                        aiFallbackSection.padding(.top, 18)
+                    } else if dashboardVM.isLoadingAnalysis {
+                        ProgressView("Mise à jour de ton bilan")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, DS.paddingCarte)
+                    } else {
+                        emptyState(actualisable: false)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, DS.paddingCarte)
+                    }
                 } else {
+                    ComplementsVoieSwitch(voie: voieParLaBascule)
+                        .padding(.top, 16)
                     enTeteMosaique(nombre: items.count)
 
-                    // Reconstruit à chaque bascule et à chaque arrivée sur
-                    // l'onglet : les anneaux se retracent part par part, les
-                    // causes et les lignes reviennent en cascade.
+                    // Conserver les anneaux au retour. Seule la bascule
+                    // entre l’assiette et les compléments change de contenu.
                     corps(items)
-                        .id("\(voie.rawValue)#\(passage)")
+                        .id(voie.rawValue)
                         .modifier(EchangeDuCorps(cle: voie))
                         .padding(.top, 12)
 
@@ -926,7 +922,7 @@ struct SupplementsView: View {
 
     // MARK: - État vide
 
-    private var emptyState: some View {
+    private func emptyState(actualisable: Bool) -> some View {
         VStack(spacing: 16) {
             ZStack {
                 Circle()
@@ -941,17 +937,24 @@ struct SupplementsView: View {
                 .font(Theme.conclusionFont)
                 .tracking(Theme.conclusionTracking)
                 .foregroundStyle(Color.dsTexte)
-            Text("Ton bilan ne fait ressortir aucun complément utile. Si tu viens de le remplir, actualise-le.")
+            Text(actualisable
+                 ? "Si tu viens de compléter le questionnaire, tu peux actualiser ton bilan."
+                 : "Kiwio n’a pas de complément à te proposer pour le moment. Retrouve dans le Journal ce que tes repas t’apportent.")
                 .dsPolice(15, .medium)
                 .lineSpacing(3)
                 .foregroundStyle(Color.dsSecondaire)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
-            // Pas de cul-de-sac : un seul bouton, qui relance l'analyse.
             Button {
-                Task { await dashboardVM.triggerAnalysis() }
+                HapticService.shared.tap()
+                if actualisable {
+                    Task { await dashboardVM.triggerAnalysis() }
+                } else {
+                    NotificationCenter.default.post(name: .healthmapNavigateToTab,
+                                                    object: NavCardDestination.bilan.rawValue)
+                }
             } label: {
-                Text("Actualiser mon bilan")
+                Text(actualisable ? "Actualiser mon bilan" : "Voir mon journal")
                     .dsPolice(17, .semibold)
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, 28)

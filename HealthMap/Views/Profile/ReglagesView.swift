@@ -49,7 +49,7 @@ struct ReglagesView: View {
     @State private var isExportingData = false
     @State private var showExportOfflineAlert = false
 
-    /// Les lignes arrivent en cascade à chaque visite de l'onglet. Les cinq
+    /// Les lignes arrivent en cascade à la première visite. Les cinq
     /// onglets restent montés : c'est `estOngletActif` qui dit qu'on arrive.
     @State private var lignesVisibles = false
     @Environment(\.estOngletActif) private var estOngletActif
@@ -149,7 +149,7 @@ struct ReglagesView: View {
                 .scrollIndicators(.hidden)
             }
             .onChange(of: estOngletActif, initial: true) { _, actif in
-                if actif { rejouerCascade() }
+                if actif { lignesVisibles = true }
             }
             .kiwiTabBarBottomInset()
             // La barre native est masquée (plus de grand titre système, plus de
@@ -179,16 +179,6 @@ struct ReglagesView: View {
     /// pas se faire attendre si on défile tout de suite.
     private func delai(_ index: Int) -> Double {
         0.08 + Double(min(max(index, 0), 8)) * 0.05
-    }
-
-    /// Les lignes s'effacent d'un coup, puis reviennent en cascade : la sortie
-    /// est sèche, c'est l'entrée qui se joue (`VerreCascade`).
-    private func rejouerCascade() {
-        lignesVisibles = false
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(60))
-            lignesVisibles = true
-        }
     }
 
     // MARK: - Identité

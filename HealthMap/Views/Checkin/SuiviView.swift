@@ -266,8 +266,8 @@ struct SuiviView: View {
         feuille = .offre(zone: zone, origine: origine)
     }
 
-    /// L'onglet vient d'être choisi : la toile et les courbes rejouent leur
-    /// entrée, et le check-in du jour se propose — une fois par jour, jamais
+    /// L'onglet vient d'être choisi : la toile se trace à la première visite.
+    /// Le check-in du jour se propose — une fois par jour, jamais
     /// s'il est déjà fait ou reporté, jamais sans symptôme à suivre.
     private func arriveeSurLOnglet() {
         rejouerEntree()
@@ -280,6 +280,7 @@ struct SuiviView: View {
     /// instant plus tard (la toile en 1,3 s, les courbes en 1,4 s). Sous
     /// « Réduire les animations », tout est simplement là.
     private func rejouerEntree() {
+        guard jetonEntree == 0 else { return }
         jetonEntree += 1
         jetonSymptome += 1
         guard !reduceMotion else {

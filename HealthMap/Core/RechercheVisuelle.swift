@@ -191,6 +191,34 @@ enum RechercheVisuelle {
         return "\(tete) · \(Int(kcal100g.rounded())) kcal / 100 g"
     }
 
+    /// Pour « pâtes » ou « riz » seul, commencer par l'aliment nature.
+    /// Les variantes farcies et les plats cuisinés gardent leur place entre eux.
+    /// Le classement des marques et les fiches (cuisson, poids, valeurs) restent intacts.
+    static func alimentsSimplesEnTete(_ lignes: [MealJournalService.FoodHit],
+                                      requete: String) -> [MealJournalService.FoodHit] {
+        let mot = CatalogueRecherche.normaliser(requete)
+        guard mot == "pates" || mot == "riz" else { return lignes }
+        var standard: [MealJournalService.FoodHit] = []
+        var simples: [MealJournalService.FoodHit] = []
+        var autres: [MealJournalService.FoodHit] = []
+        for ligne in lignes {
+            guard ligne.source == "ciqual",
+                  cle(ligne.sousGroupe) == "pates, riz et cereales" else {
+                autres.append(ligne)
+                continue
+            }
+            let nom = CatalogueRecherche.normaliser(ligne.name)
+            if nom.hasPrefix(mot == "pates" ? "pates seches standard " : "riz blanc ") {
+                standard.append(ligne)
+            } else if nom.hasPrefix(mot + " ") {
+                simples.append(ligne)
+            } else {
+                autres.append(ligne)
+            }
+        }
+        return standard + simples + autres
+    }
+
     // MARK: Les sections
 
     struct Section<Ligne>: Identifiable {

@@ -6,11 +6,7 @@ import SwiftUI
 // ViewModels restent dans `JournalView`. Tokens : `KiwiDS.swift` pour les
 // neutres et la typographie, `KiwiVerre.swift` pour les matières et les teintes.
 //
-// Par rapport à la maquette du 20 septembre : les cartes calories et macros ne
-// font plus qu'une (la carte Énergie : chiffre, anneau, puis quatre colonnes
-// sous un filet) ; la saisie tient sur une rangée (Dicter en verre vert, Photo
-// et Autres en verre clair) ; les repas sont des cartes de verre teintées dans
-// la couleur du moment.
+// La dictée et les quatre raccourcis restent disponibles dans tous les parcours.
 
 // MARK: - Créneaux : libellés et symboles du Journal
 
@@ -912,8 +908,7 @@ struct JournalFinQuestionnaireCard: View {
     }
 }
 
-// MARK: - Saisie (Dicter · Photo · Autres)
-
+// MARK: - Saisie vocale et accès directs
 
 // MARK: - L'appui maintenu sur « Dicter »
 
@@ -929,14 +924,9 @@ enum AppuiDicter: Equatable {
     static let toleranceDeBouge: CGFloat = 14
 }
 
-/// Toute la saisie, posée sur la page, sur UNE rangée de 60 pt : « Dicter » en
-/// verre vert bombé (la seule surface verte : la fonction phare), puis
-/// « Photo » et « Autres » en verre clair. « Autres » pivote son « + » en
-/// croix, passe au verre vert pâle, et déplie dessous trois tuiles : écrire,
-/// rechercher, code-barres. « Écrire » ouvre un champ compact dont le texte
-/// suit le même chemin d'analyse que la dictée.
+/// Les quatre modes secondaires restent visibles, y compris avant le bilan.
 struct JournalSaisieBloc: View {
-    @Binding var deplie: Bool
+    let creneau: MealJournalService.MealSlot
     /// Compteur de scans photo (info neutre dès le bilan fait).
     let compteur: String?
     /// Un toucher bref : dictée mains libres (c'est aussi le chemin VoiceOver).
@@ -950,8 +940,6 @@ struct JournalSaisieBloc: View {
     let onEcrire: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Aux tailles d'accessibilité, « Dicter » prend la rangée et « Photo »,
-    /// « Autres » passent dessous : à 72 pt de large, ils se coupaient (AX3).
     @Environment(\.dynamicTypeSize) private var tailleTexte
     /// La scène d'écoute : c'est elle qui dit quand le bouton est « parti »
     /// en bulle. Ne publie qu'aux changements de phase, jamais au rythme du micro.
@@ -966,57 +954,18 @@ struct JournalSaisieBloc: View {
     @State private var minuterie: Task<Void, Never>?
     @State private var deplacement: CGSize = .zero
 
-    /// Rayon du bouton « Dicter » : une capsule à sa hauteur de 60 pt.
     static let rayonDicter: CGFloat = Verre.hauteurSaisie / 2
-    /// Largeur de « Photo » et de « Autres ».
-    private static let largeurSecondaire: CGFloat = 72
-
-    private var grandTexte: Bool { tailleTexte.isAccessibilitySize }
-    /// 72 pt, sauf aux tailles d'accessibilité : la moitié de la rangée.
-    private var largeurFixe: CGFloat? { grandTexte ? nil : Self.largeurSecondaire }
-
-    /// Le verre vert pâle du bouton « Autres » déplié, sans son ombre : il se
-    /// fond par-dessus le verre clair, qui porte déjà la sienne.
-    private static let clairActifSansOmbre: VerreMatiere = {
-        var matiere = VerreMatiere.clairActif
-        matiere.ombre = nil
-        return matiere
-    }()
 
     var body: some View {
-        VStack(spacing: 0) {
-            Group {
-                if grandTexte {
-                    VStack(spacing: 8) {
-                        boutonDicter
-                        HStack(alignment: .center, spacing: 8) {
-                            boutonPhotographier
-                            boutonAutres
-                        }
-                    }
-                } else {
-                    HStack(alignment: .center, spacing: 8) {
-                        boutonDicter
-                        boutonPhotographier
-                        boutonAutres
-                    }
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-
-            if deplie {
-                DSLigneOuColonne(alignementLigne: .top, alignementColonne: .center, espacement: 8) {
-                    option("pencil", "Écrire", action: onEcrire)
-                    option("magnifyingglass", "Rechercher", action: onRechercher)
-                    option("barcode.viewfinder", "Code-barres", action: onCodeBarres)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 8)
-                .transition(
-                    reduceMotion
-                        ? AnyTransition.opacity
-                        : AnyTransition.opacity.combined(with: AnyTransition.offset(y: -6))
-                )
+        VStack(spacing: DS.interCarte) {
+            boutonDicter
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8),
+                                     count: tailleTexte.isAccessibilitySize ? 2 : 4), spacing: 8) {
+                option("magnifyingglass", "Chercher", "Rechercher", action: onRechercher)
+                option("camera", "Photo", "Photographier mon plat", action: onPhotographier)
+                    .accessibilityIdentifier("journal.photographier")
+                option("barcode.viewfinder", "Scanner", "Code-barres", action: onCodeBarres)
+                option("square.and.pencil", "Écrire", "Écrire", action: onEcrire)
             }
 
             if let compteur {
@@ -1025,7 +974,6 @@ struct JournalSaisieBloc: View {
                     .tracking(DSTracking.legende)
                     .foregroundStyle(Color.dsSecondaire)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 10)
             }
         }
     }
@@ -1100,159 +1048,99 @@ struct JournalSaisieBloc: View {
     }
 
     private var boutonDicterVisuel: some View {
-        FaceBoutonDicter()
+        FaceBoutonDicter(creneau: creneau)
             .background(FondBoutonDicter(rayon: Self.rayonDicter))
             .contentShape(formeDicter)
             .cibleTutoriel(.boutonDicter)
     }
 
-    // MARK: Photo
-
-    private var boutonPhotographier: some View {
-        Button(action: onPhotographier) {
-            VStack(spacing: 3) {
-                Image(systemName: "camera")
-                    .font(.system(size: 21, weight: .medium))
-                    .accessibilityHidden(true)
-                Text("Photo")
-                    .font(.system(.caption, design: .default).weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(Color.dsTexte)
-            .padding(.horizontal, 4)
-            .frame(width: largeurFixe)
-            .frame(maxWidth: grandTexte ? .infinity : nil, minHeight: Verre.hauteurSaisie, maxHeight: .infinity)
-            .verreClair()
-            .contentShape(Capsule(style: .continuous))
-        }
-        .buttonStyle(.dsPress)
-        .accessibilityLabel("Photographier mon plat")
-        .accessibilityIdentifier("journal.photographier")
-    }
-
-    // MARK: Autres façons
-
-    private var boutonAutres: some View {
-        Button {
-            HapticService.shared.selection()
-            withAnimation(reduceMotion ? nil : Animation.kiwiFluide) {
-                deplie.toggle()
-            }
-        } label: {
-            VStack(spacing: 3) {
-                Image(systemName: "plus")
-                    .font(.system(size: 21, weight: .medium))
-                    // Le « + » pivote en croix quand la rangée est dépliée.
-                    .rotationEffect(.degrees(deplie ? 45 : 0))
-                    .animation(reduceMotion ? nil : Animation.kiwiRebond, value: deplie)
-                    .accessibilityHidden(true)
-                Text("Autres")
-                    .font(.system(.caption, design: .default).weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(deplie ? Color.teinteKiwiTexte : Color.dsTexte)
-            .padding(.horizontal, 4)
-            .frame(width: largeurFixe)
-            .frame(maxWidth: grandTexte ? .infinity : nil, minHeight: Verre.hauteurSaisie, maxHeight: .infinity)
-            .background {
-                // Deux plaques superposées : le verre vert pâle se fond sur le
-                // verre clair au lieu de le remplacer d'un coup.
-                ZStack {
-                    VerrePlaque(forme: Capsule(style: .continuous), matiere: VerreMatiere.clair)
-                    VerrePlaque(forme: Capsule(style: .continuous), matiere: Self.clairActifSansOmbre)
-                        .opacity(deplie ? 1 : 0)
-                }
-            }
-            .contentShape(Capsule(style: .continuous))
-        }
-        .buttonStyle(.dsPress)
-        .accessibilityLabel("Autres façons d'ajouter")
-        .accessibilityIdentifier("journal.autres")
-        .accessibilityValue(deplie ? "déplié" : "replié")
-    }
-
-    private func option(_ symbole: String, _ titre: String, action: @escaping () -> Void) -> some View {
-        let forme = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        return Button {
-            HapticService.shared.tap()
-            action()
-        } label: {
+    private func option(_ symbole: String, _ titre: String, _ label: String,
+                        action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             VStack(spacing: 6) {
                 Image(systemName: symbole)
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(Color.dsTexte)
+                    .font(.dsHeadline)
+                    .frame(width: 56, height: DS.cibleTactile)
+                    .verreClair(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .accessibilityHidden(true)
                 Text(titre)
                     .font(.dsLegendeMoyenne)
-                    .foregroundStyle(Color.dsTexte)
-                    .multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.85)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.vertical, 12)
-            .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity, minHeight: DS.cibleTactile, maxHeight: .infinity)
-            .verreClair(forme)
-            .contentShape(forme)
+            .foregroundStyle(Color.dsTexte)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.dsPress)
+        .accessibilityLabel(label)
     }
 }
 
-// MARK: - Le bouton Dicter, en deux morceaux
-//
-// Le fond et la face restent séparés : pendant la dictée, la bulle
-// (`EcouteDictee.swift`) part du cadre de ce bouton (`cibleTutoriel`) et de
-// son rayon (`JournalSaisieBloc.rayonDicter`), avec sa propre face.
-
-/// Le fond du bouton : le verre vert bombé (`VerreMatiere.principalBombe` :
-/// dégradé en biais, éclat sur la moitié haute, reflets, ombre verte).
+/// Conserve le même rayon que la bulle d'écoute à son départ.
 struct FondBoutonDicter: View {
     let rayon: CGFloat
 
     var body: some View {
-        VerrePlaque(
-            forme: RoundedRectangle(cornerRadius: rayon, style: .continuous),
-            matiere: VerreMatiere.principalBombe
-        )
+        let forme = RoundedRectangle(cornerRadius: rayon, style: .continuous)
+        forme.fill(Color.dsTexte)
+            .overlay {
+                forme.fill(LinearGradient(colors: [.dicteeFondClair.opacity(0.16), .clear],
+                                          startPoint: .topTrailing, endPoint: .center))
+            }
+            .overlay(forme.strokeBorder(.white.opacity(0.14), lineWidth: 1))
+            .shadow(color: Color.dsTexte.opacity(0.16), radius: 8, y: 5)
     }
 }
 
-/// La face du bouton : la pastille du micro (36 pt) et son halo qui respire,
-/// puis « Dicter » et « le plus rapide ».
 struct FaceBoutonDicter: View {
-    var body: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                // Rien sous « Réduire les animations » : le socle s'en charge.
-                VerreHaloQuiRespire()
-                Circle()
-                    .fill(Color.white.opacity(0.22))
-                Image(systemName: "mic.fill")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.white)
-            }
-            .frame(width: 36, height: 36)
-            .accessibilityHidden(true)
+    let creneau: MealJournalService.MealSlot
+    @Environment(\.dynamicTypeSize) private var taille
+    @Environment(\.accessibilityReduceMotion) private var reduire
+    @State private var accorde = false
 
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Dicter")
-                    .font(.dsHeadline)
-                    .tracking(DSTracking.corps)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                Text("le plus rapide")
-                    .font(.system(.caption, design: .default))
-                    .foregroundStyle(Color.white.opacity(0.88))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-
-            Spacer(minLength: 0)
+    private var titre: String {
+        switch creneau {
+        case .breakfast: return "Dicter le petit-déj"
+        case .lunch: return "Dicter le déjeuner"
+        case .snack: return "Dicter la collation"
+        case .dinner: return "Dicter le dîner"
         }
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, minHeight: Verre.hauteurSaisie, maxHeight: .infinity, alignment: .leading)
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "mic.fill")
+                .font(.dsHeadline)
+                .foregroundStyle(Color.dsTexte)
+                .frame(width: 48, height: 48)
+                .background(LinearGradient(colors: [.dsVoile, .dicteeFondClair],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.55), lineWidth: 1))
+            Text(titre)
+                .font(.dsHeadline)
+                .tracking(DSTracking.corps)
+                .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+            Spacer(minLength: 0)
+            if taille <= .large {
+                HStack(spacing: 3) {
+                    ForEach(Array([8, 15, 23, 12, 30, 18, 10, 20, 7].enumerated()), id: \.offset) { index, hauteur in
+                        Capsule().fill(Color.dicteeFondClair)
+                            .frame(width: 3, height: CGFloat(hauteur))
+                            .scaleEffect(y: reduire || accorde ? 1 : 0.3)
+                            .animation(reduire ? nil : Animation.kiwiVif.delay(0.025 * Double(index)), value: accorde)
+                    }
+                }
+                .accessibilityHidden(true)
+                .onAppear { accorde = true }
+            }
+        }
+        .padding(.leading, DS.interCarte)
+        .padding(.trailing, DS.marge)
+        .padding(.vertical, DS.interCarte)
+        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
     }
 }
 
