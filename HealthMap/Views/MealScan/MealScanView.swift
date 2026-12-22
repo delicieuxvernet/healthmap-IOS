@@ -1,34 +1,16 @@
 import SwiftUI
 import PhotosUI
 
-// MARK: - Journal (maquette « Motion v3 - Verre liquide », 2 octobre 2026)
-//
-// Le tableau de bord du jour EST le journal. Ordre vertical :
-//   1. « Journal » à gauche et, sur la même ligne, la capsule de verre du jour
-//      (chevrons + libellé qui roule ; le libellé ouvre le calendrier sans
-//      borne). La barre de navigation native est masquée : elle ne sait pas
-//      poser un accessoire sur la ligne de son grand titre ;
-//   2. les puces de verre : Eau, Poids, Série, Analyses. Toucher Eau, Poids ou
-//      Analyses fait défiler jusqu'à la carte ;
-//   3. la carte Énergie : kcal restantes, anneau de 72 pt, puis les quatre
-//      macros en colonnes (objectif et surplus lu selon l'objectif) ;
-//   4. la SAISIE, sur une rangée : Dicter (verre vert) · Photo · Autres, qui
-//      déplie Écrire · Rechercher · Code-barres ;
-//   5. la carte Micronutriments (elle ouvre la page d'un micronutriment,
-//      POUSSÉE dans la pile : elle entre par la droite) ;
-//   6. « Poids et eau » : poids actuel et poids souhaité côte à côte (l'écart
-//      règle les calories et les macros du jour), puis l'eau en gobelets ;
-//   7. la prise de sang ;
-//   8. « Apports à renforcer » + « Tout afficher » : l'interaction détectée,
-//      trois anneaux qui se tracent, une seule sortie verte ;
-//   9. le jour en mosaïque : quatre repas, deux par deux, en cascade.
-//
+// MARK: - Journal « À table »
+// En-tête et raccourcis, idée du moment, saisie, bilan et repas, puis suivi.
 // La machinerie (quota, résultat immersif du scan, recherche, fiche portion,
 // dictée mains libres) est inchangée. « Écrire » emprunte le chemin d'analyse
 // de la dictée, texte en main au lieu d'un enregistrement.
 
 /// Les cartes que les puces d'en-tête savent atteindre.
 private enum AncreJournal: Hashable {
+    case saisie
+    case repas
     case poids
     case eau
     case sang
@@ -166,8 +148,10 @@ struct JournalView: View {
     @State private var ajoutRecent: String?
     @State private var effacementAjout: Task<Void, Never>?
 
-    /// « Autres » déplié (Écrire · Rechercher · Code-barres).
-    @State private var autresFacons = false
+    @State private var bilanDeplie = false
+    @State private var rechercheInitiale = ""
+    @State private var ideeEcartee: MealJournalService.MealSlot?
+    @State private var creneau = MealJournalService.MealSlot.from(date: Date())
     /// Le premier chargement est passé : avant lui, TOUS les repas sembleraient
     /// nouveaux, et l'app fêterait l'ouverture.
     @State private var journalCharge = false
@@ -465,7 +449,7 @@ struct JournalView: View {
                 }) {
                     resultSheet
                 }
-                .sheet(isPresented: $showSearch) {
+                .sheet(isPresented: $showSearch, onDismiss: { rechercheInitiale = "" }) {
                     searchSheet
                 }
                 .sheet(isPresented: $showBarcode) {
@@ -509,9 +493,9 @@ struct JournalView: View {
                          ? "Le micro ou la reconnaissance vocale sont bloqués pour Kiwio. Réactive-les dans les Réglages pour dicter tes repas."
                          : "Pour transformer ta voix en repas, Kiwio a besoin du micro et de la reconnaissance vocale. L'audio est transcrit puis effacé ; seul le texte est envoyé à Kiwio pour reconnaître tes aliments.")
                 }
-                // Ouvert par le routage (« scanner » = le Journal, saisie dépliée).
+                // Le lien « ajouter » vise les commandes désormais visibles.
                 .onReceive(NotificationCenter.default.publisher(for: .healthmapOuvrirAjout)) { _ in
-                    withAnimation(reduceMotion ? nil : Animation.kiwiFluide) { autresFacons = true }
+                    allerA(.saisie)
                 }
         }
     }
@@ -541,7 +525,8 @@ struct JournalView: View {
     // de l'heure, comme avant.
     private var searchSheet: some View {
         let slot = MealJournalService.MealSlot.from(date: Date())
-        return FoodSearchSheet(slot: slot, recents: AlimentsHabituels.recents(journal.fortnight)) { detail, grammes in
+        return FoodSearchSheet(slot: slot, recents: AlimentsHabituels.recents(journal.fortnight),
+                               rechercheInitiale: rechercheInitiale) { detail, grammes in
             await journal.addFood(detail: detail, grams: grammes, slot: slot)
         }
         .presentationDetents([.large])
@@ -806,6 +791,15 @@ struct JournalView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     if cartesDuJourPresentes {
+                        Button { allerA(.repas) } label: {
+                            Label("Repas", systemImage: "fork.knife")
+                                .font(.dsLegendeMoyenne)
+                                .foregroundStyle(Color.dsTexte)
+                                .padding(.horizontal, DS.interCarte)
+                                .frame(minHeight: DS.cibleTactile)
+                                .verreClair()
+                        }
+                        .buttonStyle(.dsPress)
                         puceEau
                         pucePoids
                     }
@@ -910,12 +904,49 @@ struct JournalView: View {
 
     // MARK: - Contenu
 
+    private var ideeDuMoment: IdeeJournal? {
+        guard journalCharge, isTodaySelected, dashboardVM.hasCompletedQuestionnaire,
+              !journal.chargeLArchive, creneau != ideeEcartee,
+              !journal.dayMeals.contains(where: { $0.slot == creneau }) else { return nil }
+        let profil = dashboardVM.profile
+        return IdeeJournal.choisir(
+            creneau: creneau,
+            profil: ProfilAlimentaire(regime: profil.dietType, allergies: profil.allergies,
+                                      enceinte: profil.pregnancyStatus == "pregnant"),
+            courses: profil.groceries, repas: journal.fortnight, maintenant: journal.selectedDay
+        )
+    }
+
+    @ViewBuilder
+    private var bilanDuJour: some View {
+        let actives = isTodaySelected ? activeEnergyToday : nil
+        let objectif = mesures.macros?.calories
+        JournalBilanCourt(energie: journal.dayCalories,
+                          budget: objectif.map { $0 + (actives ?? 0) },
+                          lignes: lignesMacros, repas: journal.dayMeals, ajout: ajoutRecent,
+                          ouvert: $bilanDeplie)
+            .padding(.top, DS.interCarte)
+        if bilanDeplie {
+            JournalEnergieCard(
+                consommees: journal.dayCalories, objectif: objectif, depensees: actives,
+                isToday: isTodaySelected, macros: lignesMacros, santeLiee: healthLinked,
+                onActivite: {
+                    HapticService.shared.tap()
+                    showActivite = true
+                },
+                impulsion: impulsionKcal, ajoutRecent: ajoutRecent
+            )
+            .padding(.top, DS.interCarte)
+            .transition(.opacity)
+        }
+    }
+
     private var journalContent: some View {
         VStack(spacing: 0) {
             // Le titre et le jour affiché, tout en haut : le jour commande la
             // page entière (jauges, apports, repas) ET la date des ajouts.
             enTete
-                .padding(.top, DS.hautTitreOnglet)
+                .padding(.top, DS.marge)
 
             puces
 
@@ -935,12 +966,30 @@ struct JournalView: View {
 
             captureBlock
 
+            if let idee = ideeDuMoment, viewModel.selectedImage == nil, !viewModel.isAnalyzing {
+                JournalATable(idee: idee, creneau: creneau, chercher: {
+                    rechercheInitiale = idee.plat.recherche
+                    showSearch = true
+                }, passer: {
+                    withAnimation(reduceMotion ? nil : .kiwiVif) { ideeEcartee = creneau }
+                })
+                .id(idee.plat.rawValue + creneau.rawValue)
+            }
+
+            saisieBloc
+                .padding(.top, DS.paddingCarte)
+                .repereDeDefilement(.saisie, retrait: DS.paddingCarte - AncreJournal.ecartSousLeBord)
+
             if dashboardVM.bilanAffichage == .decouverte {
                 // Avant le questionnaire : la saisie d'abord (l'entrée est
                 // libre), puis la population à la place des chiffres perso.
-                saisieBloc.padding(.top, 14)
                 avantQuestionnaire
             } else {
+                bilanDuJour
+                enTeteRepas
+                    .repereDeDefilement(.repas, retrait: DS.interCarte)
+                repasMosaique
+
                 // Réservé au Premium, comme toute la partie micronutriments :
                 // le bandeau nomme les apports bas.
                 if !dashboardVM.premiumVisible, let premiere = tableauMicros.alertes.first {
@@ -951,29 +1000,6 @@ struct JournalView: View {
                     .padding(.top, 14)
                 }
 
-                // Une seule carte pour l'énergie : le chiffre et l'anneau,
-                // puis les quatre macros sous un filet.
-                JournalEnergieCard(
-                    consommees: journal.dayCalories,
-                    objectif: mesures.macros?.calories,
-                    depensees: isTodaySelected ? activeEnergyToday : nil,
-                    isToday: isTodaySelected,
-                    macros: lignesMacros,
-                    santeLiee: healthLinked,
-                    onActivite: {
-                        HapticService.shared.tap()
-                        showActivite = true
-                    },
-                    impulsion: impulsionKcal,
-                    ajoutRecent: ajoutRecent
-                )
-                .padding(.top, 14)
-
-                saisieBloc.padding(.top, DS.interCarte)
-
-                // Sous la saisie (retour d'Arthur du 1er octobre 2026) : placée
-                // juste sous les macros, la carte repoussait Dicter hors de
-                // l'écran.
                 microsSection
 
                 poidsEtEau
@@ -994,23 +1020,25 @@ struct JournalView: View {
                 .repereDeDefilement(.sang, retrait: DS.interCarte - AncreJournal.ecartSousLeBord)
 
                 apportsSection
-
-                enTeteRepas
-                repasMosaique
             }
 
             Color.clear.frame(height: 24)
         }
         .padding(.horizontal, DS.marge)
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.8), value: dicteeEnCours)
-        // L'entrée de la page : 0,3 s après le lancement, puis rejouée à
-        // chaque arrivée sur l'onglet et à chaque changement de jour.
         .onAppear {
-            if !entree { rejouerEntree(apres: .milliseconds(300)) }
+            if !entree { rejouerEntree(apres: .milliseconds(50)) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            creneau = .from(date: Date())
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            ideeEcartee = nil
+            creneau = .from(date: Date())
         }
         .onChange(of: estOngletActif) { _, actif in
             if actif {
-                rejouerEntree(apres: .milliseconds(60))
+                creneau = .from(date: Date())
             } else if microPoussee {
                 // On quitte l'onglet : la page d'un micronutriment se referme
                 // (maquette), le Journal se retrouve sur sa racine au retour.
@@ -1020,6 +1048,7 @@ struct JournalView: View {
         .onChange(of: journal.selectedDay) { _, _ in
             effacementAjout?.cancel()
             ajoutRecent = nil
+            bilanDeplie = false
             rejouerEntree(apres: .milliseconds(40))
         }
         .task {
@@ -1355,7 +1384,7 @@ struct JournalView: View {
 
     private var saisieBloc: some View {
         JournalSaisieBloc(
-            deplie: $autresFacons,
+            creneau: creneau,
             compteur: compteurScans,
             onDicter: { demarrerDictee(verrouillee: true) },
             onAppuiLong: { appui in
@@ -1380,8 +1409,8 @@ struct JournalView: View {
                     showPhotoLibrary = true
                 }
             },
-            onRechercher: { showSearch = true },
-            onCodeBarres: { showBarcode = true },
+            onRechercher: { HapticService.shared.tap(); showSearch = true },
+            onCodeBarres: { HapticService.shared.tap(); showBarcode = true },
             onEcrire: { ecrireUnRepas() }
         )
     }

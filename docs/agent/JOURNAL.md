@@ -1,5 +1,11 @@
 # JOURNAL — agent d'amélioration continue
 
+## 2026-12-21 — Journal « À table », validation sur TestFlight
+- Premier frein, il faut ouvrir « Autres » pour chercher, scanner un code ou écrire. Les quatre entrées passent sous la dictée.
+- Deuxième frein, le total ne dit pas quoi retenir. Relier le bilan aux repas saisis et conserver le détail des cinq apports.
+- Troisième frein, une page vide le lendemain. À l'heure du repas, proposer une idée compatible avec les choix connus, sans ajouter de repas à la place de la personne.
+- Arthur a demandé le build TestFlight du Journal présenté dans le chat, avec plus de relief, une dictée retravaillée et une ouverture plus fluide. La mise en boutique reste en attente de son retour.
+
 ## 2026-12-16 — Passage 1 : amorçage
 - Tâche : création de `docs/agent/` (BACKLOG, JOURNAL, DA-AUBE) après audit en lecture seule du démarrage, des pop-ups et des couleurs en dur. Aucun code modifié.
 - PR : voir le compte rendu.

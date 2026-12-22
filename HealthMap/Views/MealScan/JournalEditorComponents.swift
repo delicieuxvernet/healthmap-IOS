@@ -856,6 +856,8 @@ struct FoodSearchSheet: View {
     /// Les derniers aliments notés (`AlimentsHabituels.recents`), du plus
     /// récent au plus ancien : la feuille s'ouvre sur eux.
     var recents: [AlimentHabituel] = []
+    var rechercheInitiale = ""
+    @State private var rechercheAmorcee = false
     /// Persiste l'ajout ; renvoie false si l'écriture a échoué.
     let onAdd: (MealJournalService.FoodDetail, Double) async -> Bool
 
@@ -899,6 +901,7 @@ struct FoodSearchSheet: View {
                 }
                 .padding(.vertical, Theme.spacingMD)
                 .padding(.horizontal, DS.marge)
+                .containerRelativeFrame(.horizontal)
             }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Ajouter : \(slot.label)")
@@ -920,6 +923,12 @@ struct FoodSearchSheet: View {
             // Lancé au démarrage de l'app ; ici seulement s'il manquait encore.
             Task.detached(priority: .userInitiated) { await CatalogueRecherche.shared.preparer() }
             habituels.charger()
+            if !rechercheAmorcee {
+                rechercheAmorcee = true
+                if vm.query.isEmpty, !rechercheInitiale.isEmpty {
+                    vm.query = rechercheInitiale
+                }
+            }
             vm.prechauffer((habituels.favoris.prefix(6) + recents.prefix(6)).map(\.id))
         }
         .sheet(item: $ficheOuverte) { fiche in

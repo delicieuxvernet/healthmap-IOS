@@ -121,19 +121,18 @@ final class KiwiSigneTests: XCTestCase {
             && abs(a.2 - (v & 0xFF)) <= tolerance
     }
 
-    /// L'icône Apple est le signe « sur-vert » : 1024 px, opaque, fond chair,
-    /// cœur au centre, halo autour. Zoomé à 1,75 (3 oct. 2026, demande
-    /// d'Arthur : « le kiwi est trop loin ») : 12,6 px par unité au lieu de
-    /// 7,2, le kiwi couvre 78 % de la largeur.
-    func testLIconeEstLeSigneSurVert() throws {
+    /// Le disque conserve ses teintes de marque sur le fond abricot Aube.
+    func testLIconeEstLeSigneSurAbricot() throws {
         let icone = try XCTUnwrap(image(catalogue.appendingPathComponent("AppIcon.appiconset/AppIcon.png")))
         XCTAssertEqual(icone.width, 1024)
         XCTAssertEqual(icone.height, 1024)
         XCTAssertTrue([.none, .noneSkipLast, .noneSkipFirst].contains(icone.alphaInfo),
                       "l'App Store refuse une icône avec transparence")
-        XCTAssertTrue(proche(pixel(icone, x: 8, y: 8), KiwiMarque.hexChair), "fond")
+        XCTAssertTrue(proche(pixel(icone, x: 8, y: 8), "FFA45C"), "fond abricot")
+        XCTAssertTrue(proche(pixel(icone, x: 880, y: 512), KiwiMarque.hexChair), "chair")
+        XCTAssertTrue(proche(pixel(icone, x: 915, y: 512), KiwiMarque.hexPeau), "peau")
         XCTAssertTrue(proche(pixel(icone, x: 512, y: 512), KiwiMarque.hexCoeur), "cœur")
-        // Entre le cœur (r 12,8 → 161 px) et le halo (r 22,5 → 284 px).
+        // Entre le cœur de rayon 145 et le halo de rayon 256.
         XCTAssertTrue(proche(pixel(icone, x: 512 + 220, y: 512), KiwiMarque.hexHalo), "halo")
     }
 

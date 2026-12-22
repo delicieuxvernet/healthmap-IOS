@@ -87,17 +87,15 @@ final class ScreenshotsUITests: XCTestCase {
         snap("11-journal-bas")
         app.swipeDown()
 
-        // Saisie dépliée : Écrire · Rechercher · Code-barres.
-        if app.buttons["journal.autres"].waitForExistence(timeout: 5) {
-            if !app.buttons["Rechercher"].exists { taper(app.buttons["journal.autres"]) }
+        // Accès directs : Écrire · Rechercher · Code-barres.
+        if app.buttons["Rechercher"].firstMatch.waitForExistence(timeout: 5) {
             sleep(1)
             snap("12-ajout")
         }
 
         // Recherche → fiche portion d'un aliment qui se compte (œuf) : la
         // quantité se saisit en unités (Petit / Moyen / Gros, « 1 œuf »).
-        if app.buttons["journal.autres"].waitForExistence(timeout: 5) {
-            if !app.buttons["Rechercher"].exists { app.buttons["journal.autres"].tap() }
+        if app.buttons["Rechercher"].firstMatch.waitForExistence(timeout: 5) {
             if app.buttons["Rechercher"].waitForExistence(timeout: 5) {
                 app.buttons["Rechercher"].tap()
                 let champ = app.textFields["recherche.champ"]
@@ -952,8 +950,7 @@ final class ScreenshotsUITests: XCTestCase {
         // « Écrire » : remonter en haut du Journal, ouvrir la saisie.
         for _ in 0..<8 { app.swipeDown(velocity: .fast) }
         sleep(1)
-        if app.buttons["journal.autres"].waitForExistence(timeout: 5) {
-            if !app.buttons["Écrire"].exists { taper(app.buttons["journal.autres"]) }
+        if app.buttons["Écrire"].firstMatch.waitForExistence(timeout: 5) {
             let ecrire = app.buttons["Écrire"].firstMatch
             if ecrire.waitForExistence(timeout: 5) {
                 taper(ecrire)
@@ -998,8 +995,6 @@ final class ScreenshotsUITests: XCTestCase {
         attendreChargement()
         sleep(2)
 
-        guard app.buttons["journal.autres"].waitForExistence(timeout: 5) else { return }
-        if !app.buttons["Écrire"].exists { taper(app.buttons["journal.autres"]) }
         let ecrire = app.buttons["Écrire"].firstMatch
         guard ecrire.waitForExistence(timeout: 5) else { return }
         taper(ecrire)

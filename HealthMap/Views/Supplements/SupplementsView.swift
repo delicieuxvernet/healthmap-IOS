@@ -30,9 +30,6 @@ import SwiftUI
 struct SupplementsView: View {
     @EnvironmentObject var dashboardVM: DashboardViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Les onglets restent montés : c'est ce signal, pas `onAppear`, qui dit
-    /// qu'on vient d'arriver sur la page.
-    @Environment(\.estOngletActif) private var estOngletActif
 
     /// Voie affichée — pilote TOUTE la page (mosaïque + fiche + note de pied).
     @State private var voie: ComplementsVoie = .complements
@@ -53,9 +50,6 @@ struct SupplementsView: View {
     /// Amorçage fait une seule fois quand les chaînes arrivent : panier
     /// pré-rempli avec le plan proposé (la recommandation EST le plan par défaut).
     @State private var defaultsSeeded = false
-    /// Compte les arrivées sur l'onglet : la mosaïque est reconstruite à
-    /// chacune, donc ses anneaux et ses cascades se rejouent.
-    @State private var passage = 0
     /// Rythme du retracé des anneaux : la maquette ne le joue pas à la même
     /// vitesse à l'arrivée sur l'onglet (1,1 s) et au retour par la bascule
     /// (0,9 s). Posé AVANT le changement qui reconstruit la mosaïque.
@@ -217,11 +211,6 @@ struct SupplementsView: View {
                 refreshRituel()
                 seedDefaults()
             }
-            .onChange(of: estOngletActif) { _, actif in
-                guard actif else { return }
-                cadenceAnneaux = .ongletArrivee
-                passage += 1
-            }
             .onChange(of: complementsSignature) { _, _ in refreshRituel() }
             // Le rituel a été coché depuis un widget : les coches se relisent.
             .onReceive(NotificationCenter.default.publisher(for: .healthmapRituelModifie)) { _ in
@@ -296,11 +285,10 @@ struct SupplementsView: View {
                 } else {
                     enTeteMosaique(nombre: items.count)
 
-                    // Reconstruit à chaque bascule et à chaque arrivée sur
-                    // l'onglet : les anneaux se retracent part par part, les
-                    // causes et les lignes reviennent en cascade.
+                    // Conserver les anneaux au retour. Seule la bascule
+                    // entre l’assiette et les compléments change de contenu.
                     corps(items)
-                        .id("\(voie.rawValue)#\(passage)")
+                        .id(voie.rawValue)
                         .modifier(EchangeDuCorps(cle: voie))
                         .padding(.top, 12)
 

@@ -30,8 +30,8 @@ Classe les 3 pires frictions. **Traite au moins la première dans la PR du jour*
 ## 4. Accessibilité (à chaque PR)
 VoiceOver (libellés, actions, ordre de lecture) · Dynamic Type jusqu'aux tailles d'accessibilité sans texte coupé · contraste 4,5:1 · Reduce Motion · jamais la couleur seule pour porter le sens.
 
-## 5. Journal et Dicter : DIRECTION EN COURS DE VALIDATION PAR ARTHUR
-Statut : **EN ATTENTE DE VALIDATION** (maquette montrée dans le chat le 18/12). Claude (poste d'Arthur) code cette refonte avec lui : **ne touche PAS à `JournalView.swift`, `JournalComponents.swift`, `MealScanView.swift` ni au bouton Dicter tant que ce statut n'est pas levé ici.** Traite les autres zones avec la mission ci-dessus.
+## 5. Journal et Dicter · validation sur TestFlight
+Le 21/12, Arthur a choisi « À table » et demandé son intégration pour TestFlight. Conserver la carte Bilan du jour, les accès aux autres catégories et la dictée au toucher ou en appui maintenu. La validation pour l’App Store viendra après essai du build.
 Direction proposée : en-tête · pastilles Eau (+1 toucher) et Série · créneaux du jour (Petit-déj / Déjeuner / Dîner, celui du moment en avant) · question contextuelle · **bouton Dicter pleine largeur de 72 pt** · phrase d'exemple · **« Comme hier » : 2 suggestions à ajouter en un toucher** · rangée de 4 actions toujours visibles (Photo, Code-barres, Chercher, Écrire) · résumé d'énergie compact (anneau, kcal restantes, 4 mini-barres) · un seul rappel Premium pour les micronutriments.
 
 ## 6. Corrections à ton prompt (état au 18/12/2026, ces lignes PRIMENT)
