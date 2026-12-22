@@ -26,10 +26,10 @@ jobs:
   # main, assumé pour ce garde-fou (audit d'architecture du 2026-07-05).
   tests:
     if: ${{ !inputs.sans_tests }}
-    # Repli explicite en cas de saturation ARM. Sans le marqueur, le runner
-    # habituel reste sélectionné. Même Xcode, même simulateur, mêmes tests.
-    runs-on: ${{ contains(github.event.pull_request.title || github.event.head_commit.message, '[macos-intel]') && 'macos-15-intel' || 'macos-15' }}
-    timeout-minutes: 40
+    # La PR et son commit de fusion portent le même marqueur pour utiliser
+    # la même version de Xcode du simulateur à l’archive signée.
+    runs-on: ${{ contains(github.event.pull_request.title || github.event.head_commit.message, '[xcode-27]') && 'xcode-27' || 'macos-15' }}
+    timeout-minutes: 55
 
     env:
       LC_ALL: en_US.UTF-8
@@ -39,8 +39,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode 26.2
-        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Validate App Store release script
+        run: ruby -c scripts/asc_subscriptions.rb
+
+      - name: Select and verify Xcode
+        env:
+          XCODE_27: ${{ contains(github.event.pull_request.title || github.event.head_commit.message, '[xcode-27]') }}
+        run: |
+          if [ "$XCODE_27" = true ]; then
+            xcodebuild -version | grep -E '^Xcode 27([.]|$)'
+            echo "SIMULATOR_NAME=iPhone 17" >> "$GITHUB_ENV"
+          else
+            sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+            echo "SIMULATOR_NAME=iPhone 16" >> "$GITHUB_ENV"
+          fi
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -62,9 +74,9 @@ jobs:
             ~/Library/Caches/org.swift.swiftpm
             ~/Library/org.swift.swiftpm
             ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
-          key: ${{ runner.os }}-${{ runner.arch }}-spm-${{ hashFiles('**/Package.resolved', 'project.yml') }}
+          key: ${{ runner.os }}-${{ env.SIMULATOR_NAME }}-spm-${{ hashFiles('**/Package.resolved', 'project.yml') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-spm-
+            ${{ runner.os }}-${{ env.SIMULATOR_NAME }}-spm-
 
       - name: Resolve SPM dependencies
         run: |
@@ -75,13 +87,13 @@ jobs:
       # timeout strict par test : un test qui hang (ex. appel réseau réel
       # sans timeout) fait échouer la suite au lieu de bloquer le runner.
       - name: Run tests
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: |
           set -o pipefail
           xcodebuild test \
             -project HealthMap.xcodeproj \
             -scheme HealthMap \
-            -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+            -destination "platform=iOS Simulator,name=$SIMULATOR_NAME,OS=latest" \
             -resultBundlePath "$RUNNER_TEMP/TestResults.xcresult" \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 120 \
@@ -114,7 +126,7 @@ jobs:
   build-and-upload:
     if: ${{ always() && github.event_name != 'pull_request' && (needs.tests.result == 'success' || (needs.tests.result == 'skipped' && inputs.sans_tests)) }}
     needs: tests
-    runs-on: ${{ contains(github.event.head_commit.message, '[macos-intel]') && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ contains(github.event.head_commit.message, '[xcode-27]') && 'xcode-27' || 'macos-15' }}
     timeout-minutes: 60
 
     env:
@@ -149,10 +161,17 @@ jobs:
           mkdir -p ~/.ssh
           ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
 
-      # iOS 26 SDK / Xcode 26 is mandatory for App Store Connect uploads since
-      # 2026-04-28. Xcode 26.2 is preinstalled on the current macos-15 image.
-      - name: Select Xcode 26.2
-        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Select and verify Xcode
+        env:
+          XCODE_27: ${{ contains(github.event.pull_request.title || github.event.head_commit.message, '[xcode-27]') }}
+        run: |
+          if [ "$XCODE_27" = true ]; then
+            xcodebuild -version | grep -E '^Xcode 27([.]|$)'
+            echo "SIMULATOR_NAME=iPhone 17" >> "$GITHUB_ENV"
+          else
+            sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+            echo "SIMULATOR_NAME=iPhone 16" >> "$GITHUB_ENV"
+          fi
 
       - name: Show Xcode version
         run: xcodebuild -version
@@ -191,9 +210,9 @@ jobs:
             ~/Library/Caches/org.swift.swiftpm
             ~/Library/org.swift.swiftpm
             ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
-          key: ${{ runner.os }}-${{ runner.arch }}-spm-${{ hashFiles('**/Package.resolved', 'project.yml') }}
+          key: ${{ runner.os }}-${{ env.SIMULATOR_NAME }}-spm-${{ hashFiles('**/Package.resolved', 'project.yml') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-spm-
+            ${{ runner.os }}-${{ env.SIMULATOR_NAME }}-spm-
 
       - name: Resolve SPM dependencies
         run: |

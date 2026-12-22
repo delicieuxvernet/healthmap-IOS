@@ -4,7 +4,7 @@
 - Premier frein, il faut ouvrir « Autres » pour chercher, scanner un code ou écrire. Les quatre entrées passent sous la dictée.
 - Deuxième frein, le total ne dit pas quoi retenir. Relier le bilan aux repas saisis et conserver le détail des cinq apports.
 - Troisième frein, une page vide le lendemain. À l'heure du repas, proposer une idée compatible avec les choix connus, sans ajouter de repas à la place de la personne.
-- Arthur a demandé le build TestFlight du Journal présenté dans le chat, avec plus de relief, une dictée retravaillée et une ouverture plus fluide. La mise en boutique reste en attente de son retour.
+- Arthur a demandé le build TestFlight du Journal présenté dans le chat, avec plus de relief, une dictée retravaillée et une ouverture plus fluide. Après les captures sur iPhone 16, il a validé « À table » et demandé la parution sur l’App Store, idéalement avec Xcode 27.
 
 ## 2026-12-16 — Passage 1 : amorçage
 - Tâche : création de `docs/agent/` (BACKLOG, JOURNAL, DA-AUBE) après audit en lecture seule du démarrage, des pop-ups et des couleurs en dur. Aucun code modifié.
