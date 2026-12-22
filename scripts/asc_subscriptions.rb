@@ -574,6 +574,23 @@ if MODE == "age-rating"
          "santé/bien-être #{attrs["healthOrWellnessTopics"].inspect}"
     puts JSON.pretty_generate(attrs)
     next unless ENV["APPLY"] == "1"
+    # Kiwio 2.1.0 utilise uniquement le partage système iOS. Aucun fil social.
+    # Cette correction n'écrit que la réponse manquante de la fiche ciblée.
+    if ENV["SOCIAL_MEDIA_ONLY"] == "1"
+      next unless info["id"] == ENV.fetch("APP_INFO_ID")
+      abort_with("classification", 0, "fiche non modifiable") unless etat == "PREPARE_FOR_SUBMISSION"
+      unless attrs["userGeneratedContent"] == false && attrs["messagingAndChat"] == false
+        abort_with("classification", 0, "capacités à revalider")
+      end
+      next if attrs["socialMedia"] == false
+      abort_with("classification", 0, "réponse déjà renseignée") unless attrs["socialMedia"].nil?
+      id = decl.fetch("data").fetch("id")
+      ok, retour = write("fonctionnalités de réseau social absentes", :patch,
+        "/v1/ageRatingDeclarations/#{id}",
+        { data: { type: "ageRatingDeclarations", id: id, attributes: { socialMedia: false } } })
+      exit 1 unless ok && retour.dig("data", "attributes", "socialMedia") == false
+      next
+    end
     if %w[READY_FOR_DISTRIBUTION READY_FOR_SALE ACCEPTED].include?(etat)
       puts "  fiche publiée : non modifiable, on passe"
       next
