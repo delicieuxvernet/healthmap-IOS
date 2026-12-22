@@ -788,10 +788,10 @@ final class FoodSearchViewModel: ObservableObject {
             var locaux: [MealJournalService.FoodHit] = []
             if let trouves = await CatalogueRecherche.shared.chercher(q) {
                 guard !Task.isCancelled else { return }
-                locaux = trouves
-                hits = trouves
+                locaux = RechercheVisuelle.alimentsSimplesEnTete(trouves, requete: q)
+                hits = locaux
                 requeteServie = q
-                prechauffer(trouves.prefix(2).map(\.id))
+                prechauffer(locaux.prefix(2).map(\.id))
                 // Assez de résultats : le serveur n'apporterait rien de plus.
                 if trouves.count >= Self.assezDeResultats {
                     isSearching = false
@@ -806,10 +806,11 @@ final class FoodSearchViewModel: ObservableObject {
                 let distants = try await MealJournalService.shared.searchFoodsRapide(query: q)
                 guard !Task.isCancelled else { return }
                 let dejaLa = Set(locaux.map(\.id))
-                hits = locaux + distants.filter { !dejaLa.contains($0.id) }
+                let ensemble = locaux + distants.filter { !dejaLa.contains($0.id) }
+                hits = RechercheVisuelle.alimentsSimplesEnTete(ensemble, requete: q)
                 requeteServie = q
                 isSearching = false
-                if locaux.isEmpty { prechauffer(distants.prefix(2).map(\.id)) }
+                if locaux.isEmpty { prechauffer(hits.prefix(2).map(\.id)) }
             } catch {
                 guard !Task.isCancelled else { return }
                 hits = locaux

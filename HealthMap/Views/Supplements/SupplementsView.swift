@@ -203,7 +203,7 @@ struct SupplementsView: View {
                     // Jamais un écran vide : la mosaïque respire à sa place.
                     squeletteMosaique
                 } else {
-                    sousLeTitre { emptyState }
+                    sousLeTitre { emptyState(actualisable: true) }
                 }
             }
             .kiwiTabBarBottomInset()
@@ -276,13 +276,21 @@ struct SupplementsView: View {
                         .padding(.top, 12)
                 }
 
-                ComplementsVoieSwitch(voie: voieParLaBascule)
-                    .padding(.top, 16)
-
                 if items.isEmpty {
-                    aiFallbackSection
-                        .padding(.top, 18)
+                    if dashboardVM.statuts.isEmpty && hasAISchedule {
+                        aiFallbackSection.padding(.top, 18)
+                    } else if dashboardVM.isLoadingAnalysis {
+                        ProgressView("Mise à jour de ton bilan")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, DS.paddingCarte)
+                    } else {
+                        emptyState(actualisable: false)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, DS.paddingCarte)
+                    }
                 } else {
+                    ComplementsVoieSwitch(voie: voieParLaBascule)
+                        .padding(.top, 16)
                     enTeteMosaique(nombre: items.count)
 
                     // Conserver les anneaux au retour. Seule la bascule
@@ -914,7 +922,7 @@ struct SupplementsView: View {
 
     // MARK: - État vide
 
-    private var emptyState: some View {
+    private func emptyState(actualisable: Bool) -> some View {
         VStack(spacing: 16) {
             ZStack {
                 Circle()
@@ -929,17 +937,24 @@ struct SupplementsView: View {
                 .font(Theme.conclusionFont)
                 .tracking(Theme.conclusionTracking)
                 .foregroundStyle(Color.dsTexte)
-            Text("Ton bilan ne fait ressortir aucun complément utile. Si tu viens de le remplir, actualise-le.")
+            Text(actualisable
+                 ? "Si tu viens de compléter le questionnaire, tu peux actualiser ton bilan."
+                 : "Kiwio n’a pas de complément à te proposer pour le moment. Retrouve dans le Journal ce que tes repas t’apportent.")
                 .dsPolice(15, .medium)
                 .lineSpacing(3)
                 .foregroundStyle(Color.dsSecondaire)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
-            // Pas de cul-de-sac : un seul bouton, qui relance l'analyse.
             Button {
-                Task { await dashboardVM.triggerAnalysis() }
+                HapticService.shared.tap()
+                if actualisable {
+                    Task { await dashboardVM.triggerAnalysis() }
+                } else {
+                    NotificationCenter.default.post(name: .healthmapNavigateToTab,
+                                                    object: NavCardDestination.bilan.rawValue)
+                }
             } label: {
-                Text("Actualiser mon bilan")
+                Text(actualisable ? "Actualiser mon bilan" : "Voir mon journal")
                     .dsPolice(17, .semibold)
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, 28)
