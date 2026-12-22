@@ -118,3 +118,9 @@
 - Fait : balayage complet des couleurs en dur (résultat dans BACKLOG, Z11 tranche 3) ; audit produit du dimanche, 5 idées classées dans IDEES.md (Siri, écriture Apple Santé, favoris, rappel intelligent, partage du récap).
 - Limites : docs seulement ; aucune capture. Écrans à regarder (lancés depuis le poste d'Arthur) : tous, en priorité Journal, Progrès, Compléments, Profil, en taille de texte AX3 et en mode sombre.
 - Notes vault à reporter : aucune.
+
+## 2026-12-22 (1 h) — Repas favoris, maquette (voie B)
+- Aucun travail inachevé, aucune PR ouverte ; refonte visuelle faite (reste Z11 : captures, mode sombre, Dynamic Type, qui demandent de voir l'app).
+- Fait : maquette `docs/agent/maquettes/favoris.html` (idée 3 de IDEES.md), PR brouillon `a-valider`. Aucun code Swift.
+- Reste : attendre l'accord d'Arthur (étiquette `valide`).
+- Notes vault à reporter : aucune.
