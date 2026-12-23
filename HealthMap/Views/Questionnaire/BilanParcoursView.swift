@@ -37,6 +37,9 @@ struct BilanParcoursView: View {
     @State private var confirmeFermeture = false
     @State private var afficheErreurDEnvoi = false
     @State private var debutTrace = false
+    /// Les réponses sont enregistrées, le film arrive.
+    @State private var prepareLeFilm = false
+    @State private var film: FilmBilan?
 
     private var ecran: EcranBilan { viewModel.ecran }
     private var teinte: TeinteBilan { ecran.teinte }
@@ -45,7 +48,7 @@ struct BilanParcoursView: View {
         ZStack {
             fond
 
-            if viewModel.isSubmitting {
+            if viewModel.isSubmitting || prepareLeFilm {
                 envoi
             } else {
                 VStack(spacing: 0) {
@@ -70,6 +73,14 @@ struct BilanParcoursView: View {
                 debutTrace = true
                 AnalyticsService.shared.track(.questionnaireStarted, properties: nil)
             }
+        }
+        // Le film se fond par-dessus la feuille : pas de glissement, il ouvre
+        // sur le noir.
+        .fullScreenCover(item: $film) { film in
+            FilmBilanView(film: film, bouton: boutonDuFilm(film)) { auBout in
+                sortirDuFilm(film, auBout: auBout)
+            }
+            .presentationBackground(.clear)
         }
         .confirmationDialog(
             "Quitter le bilan ?",
@@ -379,9 +390,10 @@ struct BilanParcoursView: View {
 
     // MARK: - Envoi du bilan
 
-    /// Même séquence qu'avant la refonte : sauvegarde confirmée par le
-    /// serveur, scores locaux calculés AVANT de basculer, puis l'analyse part
-    /// en parallèle et la feuille se referme.
+    /// Sauvegarde confirmée par le serveur, scores locaux calculés AVANT de
+    /// basculer, puis l'analyse part en parallèle. Pendant qu'elle travaille,
+    /// le film raconte ce qu'on vient d'apprendre ; la feuille se referme à sa
+    /// fin (ou tout de suite s'il n'est pas là).
     private func envoyer() {
         Task {
             await viewModel.submitQuestionnaire()
@@ -392,12 +404,42 @@ struct BilanParcoursView: View {
                 dashboardVM.hasCompletedQuestionnaire = true
                 // Le récap animé se jouera dès que le bilan arrivera.
                 dashboardVM.recapArme = true
-                dashboardVM.questionnaireOuvert = false
+                prepareLeFilm = true
+                dashboardVM.filmCommence()
                 Task { await dashboardVM.triggerAnalysis() }
+                if let pret = await dashboardVM.filmDeFin() {
+                    var sansGlisser = Transaction()
+                    sansGlisser.disablesAnimations = true
+                    withTransaction(sansGlisser) { film = pret }
+                } else {
+                    dashboardVM.filmTermine()
+                }
             } else if viewModel.errorMessage != nil {
                 HapticService.shared.error()
                 afficheErreurDEnvoi = true
             }
+        }
+    }
+
+    // MARK: - Le film
+
+    /// Noter un repas n'est possible que si rien n'attend : au tout premier
+    /// bilan, l'écran qui suit est le bilan.
+    private func meneAuRepas(_ film: FilmBilan) -> Bool {
+        dashboardVM.bilanDejaRecu && film.scenes.last?.bouton == "Noter un repas"
+    }
+
+    private func boutonDuFilm(_ film: FilmBilan) -> String {
+        meneAuRepas(film) ? "Noter un repas" : "Voir mon bilan"
+    }
+
+    private func sortirDuFilm(_ film: FilmBilan, auBout: Bool) {
+        let destination: NavCardDestination = meneAuRepas(film) ? .scanner : .bilan
+        dashboardVM.filmTermine()
+        guard auBout else { return }
+        // Une fois le film et la feuille sortis.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+            NotificationCenter.default.post(name: .healthmapNavigateToTab, object: destination.rawValue)
         }
     }
 }
