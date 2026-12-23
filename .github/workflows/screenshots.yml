@@ -102,7 +102,10 @@ jobs:
           # « Réduire les animations » : l'app gate ses animations infinies sur ce
           # réglage. Sans lui, XCUITest attend jusqu'à 60 s « que l'app soit au
           # repos » avant CHAQUE geste (mesuré : 3 min pour deux captures).
-          xcrun simctl spawn "$UDID" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+          # Garder les animations normales pendant la mesure du défilement.
+          if [ "${{ inputs.seulement == 'test12_DefilementJournal' }}" != "true" ]; then
+            xcrun simctl spawn "$UDID" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+          fi
           # Tutoriel clavier « Speed up your typing » : il recouvre le clavier à
           # la première saisie et a fait perdre le mot de passe tapé (23 août).
           xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
@@ -133,6 +136,7 @@ jobs:
         env:
           TEST_RUNNER_SCREENSHOT_EMAIL: audit-b@test.com
           TEST_RUNNER_SCREENSHOT_PASSWORD: ${{ secrets.DEMO_ACCOUNT_PASSWORD }}
+          TEST_RUNNER_MESURE_JOURNAL: ${{ inputs.seulement == 'test12_DefilementJournal' && '1' || '0' }}
           SEULEMENT: ${{ inputs.seulement }}
         run: |
           set -o pipefail

@@ -468,26 +468,17 @@ final class EcouteCentre: ObservableObject {
 // MARK: - La surcouche (posée par la racine)
 
 struct EcouteSurcouche: View {
-    /// Cadre du bouton « Dicter » dans le repère de la surcouche.
-    let cadreBouton: CGRect?
     let taille: CGSize
-
+    /// Résoudre l’ancre seulement à l’ouverture. Au repos, le défilement de la
+    /// page ne doit ni déplacer la surcouche ni écrire dans un état SwiftUI.
+    let cadreBouton: () -> CGRect?
     @ObservedObject private var centre = EcouteCentre.partage
-    /// Le cadre du bouton AVANT que la scène ne s'ouvre : il ne doit pas
-    /// bouger sous elle si la page se remet en page pendant l'écoute.
-    @State private var cadreAuRepos: CGRect?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Color.clear
-                .allowsHitTesting(false)
-                .onChange(of: cadreBouton, initial: true) { _, nouveau in
-                    if centre.phase == .repos { cadreAuRepos = nouveau }
-                }
-
             if centre.phase != .repos, let speech = centre.speech, let geste = centre.geste {
                 EcouteScene(centre: centre, speech: speech, geste: geste,
-                            bouton: cadreAuRepos, taille: taille)
+                            bouton: cadreBouton(), taille: taille)
                     // Elle est là d'un coup (c'est le bouton qui change de
                     // forme), et s'en va en fondu.
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
@@ -504,8 +495,19 @@ private struct EcouteScene: View {
     @ObservedObject var centre: EcouteCentre
     let speech: SpeechCaptureService
     let geste: GesteDictee
-    let bouton: CGRect?
+    /// La position de départ reste fixe jusqu’au retour de la bulle, même si
+    /// la mise en page change pendant la transcription.
+    @State private var bouton: CGRect?
     let taille: CGSize
+
+    init(centre: EcouteCentre, speech: SpeechCaptureService, geste: GesteDictee,
+         bouton: CGRect?, taille: CGSize) {
+        self.centre = centre
+        self.speech = speech
+        self.geste = geste
+        _bouton = State(initialValue: bouton)
+        self.taille = taille
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// « Réduire la transparence » : le voile devient opaque à 55 % et l'encre

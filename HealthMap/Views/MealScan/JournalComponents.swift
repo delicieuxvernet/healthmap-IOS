@@ -1,4 +1,43 @@
 import SwiftUI
+import Observation
+
+/// Un état par fenêtre. On signale le début et la fin, jamais le décalage
+/// en pixels. Seuls les fonds observent cet état pendant le rendu.
+@Observable
+final class ActiviteJournal {
+    var defilementEnCours = false
+}
+
+extension View {
+    /// Un rendu Liquid Glass commun par rangée de commandes ou de cartes.
+    /// À zéro, les formes voisines gardent leur découpe individuelle.
+    @ViewBuilder
+    func groupeVerreJournal() -> some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 0) { self }
+        } else {
+            self
+        }
+    }
+}
+
+struct DefilementJournal: ViewModifier {
+    @Environment(ActiviteJournal.self) private var activite: ActiviteJournal?
+    @Environment(\.estOngletActif) private var actif
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .onScrollPhaseChange { ancienne, nouvelle in
+                    guard actif, (ancienne == .idle) != (nouvelle == .idle) else { return }
+                    activite?.defilementEnCours = nouvelle != .idle
+                }
+                .onDisappear { activite?.defilementEnCours = false }
+        } else {
+            content
+        }
+    }
+}
 
 // MARK: - Journal : sous-vues (maquette « Motion v3 - Verre liquide », 2 octobre 2026)
 //
@@ -922,6 +961,10 @@ enum AppuiDicter: Equatable {
     static let delaiDeMaintien: Duration = .milliseconds(220)
     /// Au-delà, le doigt fait défiler la page : ce n'est pas un appui.
     static let toleranceDeBouge: CGFloat = 14
+
+    static func estUnDefilement(_ translation: CGSize) -> Bool {
+        abs(translation.width) >= toleranceDeBouge || abs(translation.height) >= toleranceDeBouge
+    }
 }
 
 /// Les quatre modes secondaires restent visibles, y compris avant le bilan.
@@ -952,7 +995,7 @@ struct JournalSaisieBloc: View {
     /// L'appui a duré : la dictée maintenue a démarré.
     @State private var maintenu = false
     @State private var minuterie: Task<Void, Never>?
-    @State private var deplacement: CGSize = .zero
+    @State private var aDefile = false
 
     static let rayonDicter: CGFloat = Verre.hauteurSaisie / 2
 
@@ -967,6 +1010,7 @@ struct JournalSaisieBloc: View {
                 option("barcode.viewfinder", "Scanner", "Code-barres", action: onCodeBarres)
                 option("square.and.pencil", "Écrire", "Écrire", action: onEcrire)
             }
+            .groupeVerreJournal()
 
             if let compteur {
                 Text(compteur)
@@ -983,14 +1027,11 @@ struct JournalSaisieBloc: View {
     /// Le doigt a posé, ou levé.
     private func doigtChange(_ pose: Bool) {
         if pose {
-            deplacement = .zero
             minuterie?.cancel()
             minuterie = Task { @MainActor in
                 try? await Task.sleep(for: AppuiDicter.delaiDeMaintien)
                 // Toujours posé, et pas en train de faire défiler la page.
-                guard !Task.isCancelled, !maintenu,
-                      abs(deplacement.width) < AppuiDicter.toleranceDeBouge,
-                      abs(deplacement.height) < AppuiDicter.toleranceDeBouge else { return }
+                guard !Task.isCancelled, !maintenu, !aDefile else { return }
                 maintenu = true
                 onAppuiLong(.debut)
             }
@@ -1000,11 +1041,11 @@ struct JournalSaisieBloc: View {
             if maintenu {
                 maintenu = false
                 onAppuiLong(.fin)
-            } else if abs(deplacement.width) < AppuiDicter.toleranceDeBouge,
-                      abs(deplacement.height) < AppuiDicter.toleranceDeBouge {
+            } else if !aDefile {
                 // Un toucher bref, sans glisser : la dictée mains libres.
                 onDicter()
             }
+            aDefile = false
         }
     }
 
@@ -1034,8 +1075,14 @@ struct JournalSaisieBloc: View {
             DragGesture(minimumDistance: 0)
                 .updating($doigtPose) { _, pose, _ in pose = true }
                 .onChanged { valeur in
-                    deplacement = valeur.translation
-                    if maintenu { onAppuiLong(.glisse(valeur.translation)) }
+                    if maintenu {
+                        onAppuiLong(.glisse(valeur.translation))
+                    } else if !aDefile && AppuiDicter.estUnDefilement(valeur.translation) {
+                        // Une fois le geste confié au défilement, le retour du
+                        // doigt sur le bouton ne doit pas ouvrir le micro.
+                        aDefile = true
+                        minuterie?.cancel()
+                    }
                 }
         )
         .onChange(of: doigtPose) { _, pose in doigtChange(pose) }
@@ -1176,6 +1223,7 @@ struct JournalRepasMosaique: View {
                     .verreCascade(entree, delai: 0.08 + Double(index) * 0.05, decalage: 10)
             }
         }
+        .groupeVerreJournal()
     }
 
     private func tuile(_ item: Repas) -> some View {
