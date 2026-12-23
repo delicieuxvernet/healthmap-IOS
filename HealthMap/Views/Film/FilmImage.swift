@@ -30,23 +30,36 @@ struct FilmToile: Equatable {
     var descendLeHaut: Double { 0.3 * manque }
     var remonteLeBas: Double { 0.5 * manque }
 
-    /// Le cadre de cette image sur cet écran. Sur un iPhone plus trapu,
-    /// l'image monte juste assez pour que le pourcentage sous la jauge reste à
-    /// l'écran. Elle monte et redescend pendant les raccords, avec la caméra ;
-    /// les clips dépassent de cette hauteur, rien ne se découvre.
+    /// De combien l'image descend sur un écran trapu pour ne pas toucher le
+    /// texte, en unités de maquette pour un iPhone SE (`decale`, moteur.js).
+    private static let descend = ["saisons": 110.0, "complement": 110, "coureuse": 30, "egg": 20]
+
+    /// Le cadre de cette image sur cet écran. Sur un iPhone plus trapu, elle
+    /// glisse plan par plan : vers le bas pour laisser la place au texte, vers
+    /// le haut pour que le pourcentage sous la jauge se lise. Elle glisse
+    /// pendant les raccords, avec la caméra ; les clips dépassent de l'écran
+    /// de plus que cela, rien ne se découvre.
     func cadre(_ etat: FilmEtat, _ moteur: FilmMoteur, _ t: Double) -> FilmCadre {
         guard manque > 0 else { return FilmCadre(etat) }
-        var leve = 0.0
-        for p in moteur.plans where p.film?.j != nil && t > p.t0 - 0.3 && t < p.t1 + 0.7 {
-            // La caméra avance pendant le plan : on retient son point le plus bas.
-            let besoin = [0.5, 0.75, 1].compactMap { part -> Double? in
-                let e = moteur.etat(a: p.t0 + (p.t1 - 0.4 - p.t0) * part)
-                return e.jauge.map { Self.basDuChiffre($0, FilmCadre(e)) }
-            }.max() ?? 0
-            let monte = fBorne(besoin - (Self.haut - manque / 2 - 40), 0, manque / 2) / Self.large
-            leve = max(leve, monte * fDs(t, p.t0 - 0.3, p.t0 + 0.7) * (1 - fDs(t, p.t1 - 0.3, p.t1 + 0.7)))
+        var decale = 0.0
+        for p in moteur.plans {
+            let arrive = p.n == 0 ? 1 : fDs(t, p.t0 - 0.3, p.t0 + 0.7)
+            let part = p.n == moteur.plans.count - 1 ? 1 : 1 - fDs(t, p.t1 - 0.3, p.t1 + 0.7)
+            guard arrive * part > 0 else { continue }
+            let descente = (Self.descend[p.v] ?? 0) * manque / 420
+            decale += arrive * part * (monte(p, moteur) ?? -descente) / Self.large
         }
-        return FilmCadre(etat, leve: leve)
+        return FilmCadre(etat, decale: decale)
+    }
+
+    /// Ce qu'il faut monter pour lire le pourcentage de ce plan, s'il en a un.
+    private func monte(_ p: FilmPlan, _ moteur: FilmMoteur) -> Double? {
+        // La caméra avance pendant le plan : on retient son point le plus bas.
+        let bas = [0.5, 0.75, 1].compactMap { part -> Double? in
+            let e = moteur.etat(a: p.t0 + (p.t1 - 0.4 - p.t0) * part)
+            return e.jauge.map { Self.basDuChiffre($0, FilmCadre(e)) }
+        }.max()
+        return bas.map { fBorne($0 - (Self.haut - manque / 2 - 40), 0, manque / 2) }
     }
 
     /// Le bas du pourcentage à l'écran, en unités de maquette : son centre est

@@ -140,10 +140,10 @@ final class FilmMoteurTests: XCTestCase {
             let moteur = FilmMoteur(essai.film, reperes: FilmRessources.reperes, clips: FilmRessources.clips)
             for t in stride(from: 0, to: moteur.duree, by: 0.25) {
                 let etat = moteur.etat(a: t)
+                let cadre = toile.cadre(etat, moteur, t)
+                XCTAssertLessThanOrEqual(abs(cadre.vue.y - etat.vue.y) * FilmToile.large, toile.manque / 2 + 0.01)
                 guard let j = etat.jauge, j.op > 0.99 else { continue }
-                let cadre = toile.cadre(etat, moteur, t), monte = cadre.vue.y - etat.vue.y
                 XCTAssertLessThanOrEqual(FilmToile.basDuChiffre(j, cadre), FilmToile.haut - toile.manque / 2, "à \(t) s")
-                XCTAssertLessThanOrEqual(monte * FilmToile.large, toile.manque / 2 + 0.01)
             }
         }
     }
