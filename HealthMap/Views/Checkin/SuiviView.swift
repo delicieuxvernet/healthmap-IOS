@@ -1,16 +1,11 @@
 import SwiftUI
 import Foundation
 
-// MARK: - Progrès (onglet 2, maquette « Verre liquide » du 2 octobre 2026)
+// MARK: - Progrès · le journal alimentaire, puis les suivis du bilan
 //
-// La toile d'abord : les dix apports sur un radar, le besoin en cercle
-// pointillé, un chiffre au centre. Puis le verdict, puis « Ce qui a changé »,
-// exactement comme la maquette (retour d'Arthur sur le build 714 : « je veux
-// vraiment qu'on reproduise ce que je t'ai envoyé ») : UNE carte par symptôme
-// suivi, empilées, puis « En coulisses », puis le check-in du jour. Les cartes
-// « Apports » et « Calories » de la semaine ne sont pas dans la maquette : elles
-// ont quitté la page (leurs types restent dans `ProgresComponents` et
-// `ProgresV3Components`).
+// Les deux dernières semaines glissantes donnent accès aux repas notés.
+// La toile garde les dix apports du bilan, puis le verdict, les cartes par
+// symptôme suivi, « En coulisses » et le check-in du jour.
 //
 // Une carte de symptôme prend la forme que dicte la nature du symptôme
 // (`SymptomTrend.dir`) :
@@ -78,6 +73,8 @@ struct SuiviView: View {
         case checkin
         case offre(zone: String, origine: String)
         case bilanSemaine(BilanSemaine)
+        case calcul(ProgresDuJournal)
+        case recette(IdeeJournal)
 
         var id: String {
             switch self {
@@ -85,6 +82,8 @@ struct SuiviView: View {
             case .checkin: return "checkin"
             case .offre(let zone, let origine): return "offre-" + zone + "-" + origine
             case .bilanSemaine(let bilan): return "bilan-semaine-" + bilan.periode.fin
+            case .calcul(let comparaison): return "calcul-" + comparaison.mesure.rawValue
+            case .recette(let idee): return "recette-" + idee.id
             }
         }
     }
@@ -212,8 +211,19 @@ struct SuiviView: View {
 
     private func page(_ d: Donnees, defilement: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            DSLargeTitle(titre: "Progrès")
-                .padding(.top, DS.hautTitreOnglet)
+            ProgresJournal(repas: journal.fortnight, chargement: journal.isLoading) {
+                feuille = .calcul($0)
+            }
+            if let idee = ideeDeRepas {
+                PlanCarteRecette(idee: idee,
+                                 rubrique: idee.jours > 0 ? "Une idée à reprendre" : "Une idée de repas",
+                                 texte: idee.jours > 0 ? "Inspirée de tes repas notés." : idee.gestePlan,
+                                 aube: true) {
+                    feuille = .recette(idee)
+                }
+                .padding(.top, 24)
+                .padding(.bottom, DS.interCarte)
+            }
 
             puces(d)
 
@@ -227,6 +237,13 @@ struct SuiviView: View {
 
             pied
         }
+    }
+
+    private var ideeDeRepas: IdeeJournal? {
+        guard dashboardVM.bilanComplete, AuthService.shared.cachedCurrentUserIdString != nil,
+              journal.fortnight.contains(where: { $0.consumedAt <= Date() }) else { return nil }
+        let idees = PlanRepas.idees(profil: dashboardVM.profile, repas: journal.fortnight, maintenant: Date())
+        return idees.first { $0.jours > 0 } ?? idees.first
     }
 
     @ViewBuilder
@@ -256,6 +273,11 @@ struct SuiviView: View {
                 .premiumDepuis(origine, dans: espaceOffre)
         case .bilanSemaine(let bilan):
             BilanSemaineSheet(bilan: bilan)
+        case .calcul(let comparaison):
+            ProgresCalculJournal(bilan: comparaison)
+        case .recette(let idee):
+            // La fiche revalide le profil et le compte à l'ouverture.
+            PlanFicheRecette(idee: idee)
         }
     }
 

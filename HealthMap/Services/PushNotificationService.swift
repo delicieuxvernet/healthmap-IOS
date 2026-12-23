@@ -35,6 +35,7 @@ final class PushNotificationService: NSObject, ObservableObject {
         case recommendations
         case checkin
         case mealScan = "meal_scan"
+        case complements
         case profile
         case paywall
 
