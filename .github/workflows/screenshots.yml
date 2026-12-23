@@ -162,6 +162,7 @@ jobs:
           for fichier in HealthMap/App/ContentView.swift HealthMap/Views/MealScan/{EcouteDictee,JournalComponents,MealScanView}.swift HealthMap/Views/Shared/KiwiVerre.swift; do
             git show "$REV:$fichier" > "$fichier"
           done
+          executer() {
           xcodebuild test -parallel-testing-enabled NO \
             -project HealthMap.xcodeproj \
             -scheme HealthMapScreenshots \
@@ -170,7 +171,31 @@ jobs:
             -resultBundlePath "$RESULTAT" \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 600 \
-            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO || echo "::warning::Des tests UI ont échoué, les captures disponibles sont tout de même publiées"
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+          }
+          if ! executer; then
+            echo "::warning::Premier essai sans résultat, nouvel essai après le démarrage du simulateur"
+            if [ "$serie" = "reference" ]; then
+              RESULTAT="$RUNNER_TEMP/Reference2.xcresult"
+              executer || echo "::warning::Référence indisponible"
+            else
+              exit 1
+            fi
+          fi
+          if xcrun xcresulttool get test-results metrics --path "$RESULTAT" > "$RUNNER_TEMP/$serie.json"; then
+            python3 - "$RUNNER_TEMP/$serie.json" <<'PY'
+          import json, sys
+          def afficher(v):
+              if isinstance(v, list):
+                  for enfant in v: afficher(enfant)
+              elif isinstance(v, dict):
+                  if "measurements" in v:
+                      print("Mesures XCTest", {k:v.get(k) for k in ("displayName", "identifier", "unitOfMeasurement", "measurements")})
+                  else:
+                      for enfant in v.values(): afficher(enfant)
+          afficher(json.load(open(sys.argv[1])))
+          PY
+          fi
           done
 
       - name: Extract screenshots from xcresult
@@ -206,6 +231,16 @@ jobs:
                   publier(f, f)
           print("captures:", n, "ignorees:", ignores, sorted(os.listdir(out)))
           EOF
+
+      - name: Upload measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesures-journal
+          path: |
+            ${{ runner.temp }}/reference.json
+            ${{ runner.temp }}/correctif.json
+          if-no-files-found: warn
 
       - name: Upload screenshots
         if: always()
