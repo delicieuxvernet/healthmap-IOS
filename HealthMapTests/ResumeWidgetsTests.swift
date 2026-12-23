@@ -119,8 +119,8 @@ final class ResumeWidgetsTests: XCTestCase {
         let soleil = conseils[0]
         XCTAssertEqual(soleil.apport, "vitD")
         XCTAssertEqual(soleil.apportCourt, "Vit. D")
-        XCTAssertEqual(soleil.texte, "Un quart d'heure dehors, bras découverts, en milieu de journée quand c'est possible.")
-        XCTAssertEqual(soleil.court, "15 min dehors, bras découverts")
+        XCTAssertEqual(soleil.texte, "15 à 20 minutes dehors d'avril à septembre ; le reste de l'année, œufs et poisson gras.")
+        XCTAssertEqual(soleil.court, "Soleil l'été, poisson gras l'hiver")
         XCTAssertEqual(soleil.points, 5, "Ce que le calcul rendrait sans ce facteur")
     }
 
