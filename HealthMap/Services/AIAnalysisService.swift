@@ -44,7 +44,8 @@ final class AIAnalysisService: AIAnalysisServiceProtocol {
         // l'analyse explique — jamais l'ancien calcul en points.
         let localScores = scores.flatMap { $0.isEmpty ? nil : $0 }
             ?? HealthCalculator.analyzeNutrientScores(profile: profile)
-        let healthScore = HealthCalculator.calculateHealthScore(profile: profile)
+        let healthScore = scores.flatMap { ScoreGlobal.valeur(couvertures: $0) }
+            ?? HealthCalculator.calculateHealthScore(profile: profile)
         let redFlags = RedFlagDetector.detect(profile: profile)
 
         // 2. Check cache — AVANT le circuit breaker : une analyse déjà en base

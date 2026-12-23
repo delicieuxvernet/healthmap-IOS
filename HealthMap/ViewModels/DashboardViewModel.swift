@@ -625,9 +625,9 @@ final class DashboardViewModel: ObservableObject {
         // Seulement le profil d'un vrai compte (lu au serveur, ou sa copie).
         if profilLu || affichageDepuisLaCopie { EchelleApports.memoriser(profile) }
 
-        healthScore = HealthCalculator.calculateHealthScore(profile: profile)
         estimation = EstimateurApports.partage?.estimer(ProfilEstimation(profile: profile), journees: journeesNotees)
         nutrientScores = registre.mapValues(\.score)
+        healthScore = scoreGlobal
         alignerBilan()
 
         captureBaselineIfNeeded()
@@ -645,6 +645,16 @@ final class DashboardViewModel: ObservableObject {
         // porté par `statuts` et par le détail (audit des écrans, 8 oct. 2026).
         if estimation != nil, profile.completed { return registreSansPriseDeSang }
         return PriseDeSangApports.appliquer(registreSansPriseDeSang, priseDeSang: priseDeSang)
+    }
+
+    /// Le score global : la moyenne des dix apports estimés (`ScoreGlobal`).
+    /// L'ancien calcul en points ne sert plus que de repli, comme pour le
+    /// registre, si le référentiel est illisible.
+    private var scoreGlobal: Int {
+        guard estimation != nil,
+              let valeur = ScoreGlobal.valeur(couvertures: nutrientScores, statuts: statuts)
+        else { return HealthCalculator.calculateHealthScore(profile: profile) }
+        return valeur
     }
 
     /// Questionnaire + journal, sans la prise de sang. Depuis l'audit de
@@ -724,6 +734,14 @@ final class DashboardViewModel: ObservableObject {
             if let score = nutrientScores[id] { apports[index].pctBesoin = score }
         }
         bilan.bilan?.apports = apports
+        // Le score aussi : un bilan écrit avant le 23 déc. 2026 porte l'ancien
+        // score en points. Sa phrase est retirée si elle cite l'ancien chiffre.
+        if let ancien = bilan.score, ancien != healthScore,
+           bilan.bilan?.scoreInsight?.contains("\(ancien)") == true {
+            bilan.bilan?.scoreInsight = nil
+        }
+        bilan.score = healthScore
+        bilan.besoinsNourris = ScoreGlobal.couverts(statuts)
         alignementEnCours = true
         analysisV2 = bilan
         alignementEnCours = false
@@ -1023,10 +1041,10 @@ final class DashboardViewModel: ObservableObject {
 
             // Update scores from merged result (canonical source)
             if let merged {
-                self.healthScore = merged.healthScore
                 // Le v7 renvoie les scores du seul questionnaire : on garde
-                // ceux du registre, corrigés par le journal.
+                // ceux du registre, corrigés par le journal, et leur moyenne.
                 self.nutrientScores = registre.mapValues(\.score)
+                self.healthScore = estimation == nil ? merged.healthScore : scoreGlobal
             } else {
                 // Réponse IA inexploitable (nil après sanitization/validation) :
                 // ce n'est PAS un succès. Les scores locaux restent affichés,
@@ -1060,8 +1078,8 @@ final class DashboardViewModel: ObservableObject {
                         let retried = try await aiAnalysisService.fetchFullAnalysis(userId: userId, profile: profile, scores: scoresPourLAnalyse)
                         if let retried {
                             self.aiAnalysis = retried
-                            self.healthScore = retried.healthScore
                             self.nutrientScores = registre.mapValues(\.score)
+                            self.healthScore = estimation == nil ? retried.healthScore : scoreGlobal
                             AppLogger.analysis.info("Loaded cached analysis as fallback after AI failure")
                         } else {
                             errorMessage = "Impossible de charger ton analyse pour le moment. Vérifie ta connexion puis réessaie."
@@ -1116,7 +1134,7 @@ final class DashboardViewModel: ObservableObject {
         // Entrées déterministes — mêmes sources locales que le flux v7
         // (HealthCalculator / RedFlagDetector, mirrors de health.js).
         let localScores = registre.mapValues(\.score)
-        let localHealthScore = HealthCalculator.calculateHealthScore(profile: profile)
+        let localHealthScore = scoreGlobal
         let localFlags = RedFlagDetector.detect(profile: profile)
         let profileHash = hashDuBilan
 
