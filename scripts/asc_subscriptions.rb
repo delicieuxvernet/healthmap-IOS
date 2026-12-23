@@ -358,6 +358,31 @@ abort_with("apps", code, body) unless code == 200 && body["data"]&.any?
 app_id = body["data"][0]["id"]
 puts "App #{BUNDLE_ID} -> #{app_id} | MODE=#{MODE}"
 
+# Vérification en lecture seule. Pas de noms de groupes ni de coordonnées.
+if MODE == "app-audit" && ENV["TESTFLIGHT_BUILD"]
+  numero = Integer(ENV.fetch("TESTFLIGHT_BUILD"), 10)
+  code, b = req(:get, "/v1/builds?filter[app]=#{app_id}&filter[version]=#{numero}&include=buildBetaDetail,preReleaseVersion&limit=1")
+  abort_with("TestFlight", code, "build absent") unless code == 200 && b["data"]&.any?
+  build = b.fetch("data").first
+  infos = build.fetch("attributes").slice("version", "processingState", "expired", "minOsVersion", "expirationDate")
+  puts "TestFlight build #{infos}"
+  b.fetch("included", []).each do |info|
+    puts "TestFlight #{info["type"]} #{info["attributes"].slice("internalBuildState", "externalBuildState", "version")}"
+  end
+  groupes = get_all("/v1/apps/#{app_id}/betaGroups?limit=200")
+  puts "TestFlight groupes #{groupes.size}"
+  groupes.each do |g|
+    id = g.fetch("id")
+    attrs = g.fetch("attributes")
+    code, liens = req(:get, "/v1/betaGroups/#{id}/builds?limit=200&fields[builds]=version")
+    contient = code == 200 ? liens.fetch("data").any? { |x| x["id"] == build["id"] } : "HTTP #{code}"
+    code, membres = req(:get, "/v1/betaGroups/#{id}/relationships/betaTesters?limit=1")
+    inscrits = code == 200 ? membres.dig("meta", "paging", "total") : "HTTP #{code}"
+    puts "TestFlight groupe interne=#{attrs["isInternalGroup"].inspect} tous=#{attrs["hasAccessToAllBuilds"].inspect} contient=#{contient} membres=#{inscrits}"
+  end
+  exit 0
+end
+
 # ── MODE auto-submit : attendre un build, le rattacher, soumettre ───────────
 #    Tourne seul dans GitHub (aucun ordinateur allumé) : attend que le build
 #    BUILD soit traité par Apple (VALID), puis enchaîne apply-app
