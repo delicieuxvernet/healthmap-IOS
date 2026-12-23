@@ -17,7 +17,10 @@ enum DonneesParCompte {
         "healthmap_suivi_prompted_",
         "healthmap_suivi_started_",
         "healthmap_rituel_checked_",
+        "healthmap_rituel_perso_",
+        "healthmap_favoris_marques_",
         "healthmap_eau_",
+        "healthmap_plan_repas_",
         "healthmap_plan_checked_",
         "healthmap_plan_total_",
     ]

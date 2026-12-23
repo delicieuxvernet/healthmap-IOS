@@ -1,7 +1,7 @@
 import SwiftUI
 import Combine
 
-// MARK: - Recommendations View (« Ton plan » — le graphe de liens, maquette du 20 sept. 2026)
+// MARK: - Plan · une idée de repas, puis « Comprendre » pour explorer le graphe.
 //
 // Un graphe à trois anneaux, sans scroll : l'objectif au centre, les symptômes
 // suivis autour, les leviers (apports et habitudes) en périphérie, reliés à ce
@@ -17,6 +17,7 @@ import Combine
 // partagée avec le repli sur contrat v2 ; le modèle dans `Core/PlanGraph.swift`.
 struct RecommendationsView: View {
     @EnvironmentObject var dashboardVM: DashboardViewModel
+    @State private var montreGraphe = false
 
     /// Topics dérivés du contrat v2 (repli quand `aiAnalysis` v7 manque).
     private var v2Topics: [PlanTopic] {
@@ -27,22 +28,22 @@ struct RecommendationsView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                // Verre liquide : le fond qui respire, à la teinte de l'onglet
-                // (ciel pour le Plan). Le graphe, sa légende et la carte du
-                // bas sont posés dessus, sans aplat.
                 DSPageBackground()
-
-                // Le titre vit dans la page (34 / 700, 18 pt sous la zone
-                // sûre), comme sur Progrès : il reste en tête de TOUS les
-                // états (découverte, plan, chargement, vide).
-                VStack(spacing: 0) {
-                    DSLargeTitle(titre: "Plan")
-                        .padding(.top, DS.hautTitreOnglet)
-                        .padding(.horizontal, DS.marge)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    contenu
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if dashboardVM.bilanComplete,
+                   let compte = AuthService.shared.cachedCurrentUserIdString,
+                   IdeeJournal.suggestionsAutorisees(PlanRepas.profil(dashboardVM.profile)) {
+                    PlanAssietteView(compte: compte) { montreGraphe = true }
+                        .id(compte)
+                } else {
+                    // Avant le bilan ou si une idée générique n'est pas sûre,
+                    // conserver la découverte et les chemins du plan initial.
+                    VStack(spacing: 0) {
+                        DSLargeTitle(titre: "Plan")
+                            .padding(.top, DS.hautTitreOnglet)
+                            .padding(.horizontal, DS.marge)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        contenu.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
             }
             .kiwiTabBarBottomInset()
@@ -59,11 +60,23 @@ struct RecommendationsView: View {
                     await dashboardVM.triggerAnalysis()
                 }
             }
-            // Le titre est dans la page : la barre native est masquée. Il
-            // reste déclaré, c'est le nom de l'écran dans la pile. Aucune vue
-            // n'est poussée ici (le Plan n'ouvre que des feuilles).
             .navigationTitle("Plan")
             .toolbar(.hidden, for: .navigationBar)
+            .onReceive(NotificationCenter.default.publisher(for: .healthmapNavigateToTab)) { notification in
+                if notification.object as? String == NavCardDestination.plan.rawValue {
+                    montreGraphe = false
+                }
+            }
+            .navigationDestination(isPresented: $montreGraphe) {
+                ZStack {
+                    DSPageBackground()
+                    contenu.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .kiwiTabBarBottomInset()
+                .navigationTitle("Comprendre mon plan")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.visible, for: .navigationBar)
+            }
         }
     }
 
