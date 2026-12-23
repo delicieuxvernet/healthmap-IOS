@@ -29,6 +29,31 @@ struct FilmToile: Equatable {
     /// Le texte du haut reste près du haut, celui du bas près du bas.
     var descendLeHaut: Double { 0.3 * manque }
     var remonteLeBas: Double { 0.5 * manque }
+
+    /// Le cadre de cette image sur cet écran. Sur un iPhone plus trapu,
+    /// l'image monte juste assez pour que le pourcentage sous la jauge reste à
+    /// l'écran. Elle monte et redescend pendant les raccords, avec la caméra ;
+    /// les clips dépassent de cette hauteur, rien ne se découvre.
+    func cadre(_ etat: FilmEtat, _ moteur: FilmMoteur, _ t: Double) -> FilmCadre {
+        guard manque > 0 else { return FilmCadre(etat) }
+        var leve = 0.0
+        for p in moteur.plans where p.film?.j != nil && t > p.t0 - 0.3 && t < p.t1 + 0.7 {
+            // La caméra avance pendant le plan : on retient son point le plus bas.
+            let besoin = [0.5, 0.75, 1].compactMap { part -> Double? in
+                let e = moteur.etat(a: p.t0 + (p.t1 - 0.4 - p.t0) * part)
+                return e.jauge.map { Self.basDuChiffre($0, FilmCadre(e)) }
+            }.max() ?? 0
+            let monte = fBorne(besoin - (Self.haut - manque / 2 - 40), 0, manque / 2) / Self.large
+            leve = max(leve, monte * fDs(t, p.t0 - 0.3, p.t0 + 0.7) * (1 - fDs(t, p.t1 - 0.3, p.t1 + 0.7)))
+        }
+        return FilmCadre(etat, leve: leve)
+    }
+
+    /// Le bas du pourcentage à l'écran, en unités de maquette : son centre est
+    /// à 82 sous la jauge, sa ligne fait 120 de haut.
+    static func basDuChiffre(_ j: FilmJauge, _ cadre: FilmCadre) -> Double {
+        haut / 2 - (cadre.echelle * j.y + cadre.vue.y) * large + 142 * cadre.echelle
+    }
 }
 
 struct FilmImage<Clip: View, Ciel: View>: View {
@@ -46,7 +71,7 @@ struct FilmImage<Clip: View, Ciel: View>: View {
     private var e: Double { toile.e }
 
     var body: some View {
-        let cadre = FilmCadre(etat)
+        let cadre = toile.cadre(etat, moteur, t)
         ZStack {
             FilmTeintes.nuit
             ZStack {

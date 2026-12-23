@@ -133,6 +133,21 @@ final class FilmMoteurTests: XCTestCase {
         XCTAssertFalse(vm.gateContournee)
     }
 
+    /// Le pourcentage sous la jauge se voit en entier, même sur le plus petit écran.
+    func testLeChiffreDeLaJaugeResteALEcran() throws {
+        let toile = FilmToile(ecran: CGSize(width: 375, height: 667))
+        for essai in try reference().films {
+            let moteur = FilmMoteur(essai.film, reperes: FilmRessources.reperes, clips: FilmRessources.clips)
+            for t in stride(from: 0, to: moteur.duree, by: 0.25) {
+                let etat = moteur.etat(a: t)
+                guard let j = etat.jauge, j.op > 0.99 else { continue }
+                let cadre = toile.cadre(etat, moteur, t), monte = cadre.vue.y - etat.vue.y
+                XCTAssertLessThanOrEqual(FilmToile.basDuChiffre(j, cadre), FilmToile.haut - toile.manque / 2, "à \(t) s")
+                XCTAssertLessThanOrEqual(monte * FilmToile.large, toile.manque / 2 + 0.01)
+            }
+        }
+    }
+
     // MARK: - Aperçus : la seule preuve visuelle sans appareil
 
     /// Des images entières du film, telles que l'app les compose (clips,
@@ -155,7 +170,7 @@ final class FilmMoteurTests: XCTestCase {
             let instants = moteur.scenes.flatMap { [$0.t + $0.scene.d * 0.30, $0.t + $0.scene.d * 0.85] }
             var images: [UIImage] = []
             for t in instants {
-                let etat = moteur.etat(a: t), cadre = FilmCadre(etat)
+                let etat = moteur.etat(a: t), cadre = toile.cadre(etat, moteur, t)
                 let taille = CGSize(width: toile.largeur.rounded(), height: toile.hauteur.rounded())
                 let lumiere = try XCTUnwrap(ciel.image(FilmCielMoteur.reglages(etat, cadre, taille: taille, largeur: taille.width, instant: t), taille: taille))
                 let vue = ZStack {

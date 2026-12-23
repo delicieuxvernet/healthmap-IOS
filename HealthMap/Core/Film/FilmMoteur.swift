@@ -767,7 +767,9 @@ struct FilmCadre {
     let m: [Double]
     let vue: FilmVue
 
-    init(_ etat: FilmEtat) {
+    /// `leve` : de combien l'image monte en plus (en largeurs d'écran), sans
+    /// que la caméra s'élargisse. Réservé aux écrans qui coupent le film.
+    init(_ etat: FilmEtat, leve: Double = 0) {
         let deg = Double.pi / 180, v = etat.vue
         let plein = fBorne(4 * (etat.clips.map(\.op).max() ?? 0))
         let marge = 2 * abs(v.x) + 2 * abs(v.y) / FilmMoteur.hautSurLarge + FilmMoteur.hautSurLarge * abs(sin(v.rz * deg)) + 0.004
@@ -776,8 +778,10 @@ struct FilmCadre {
         let r21 = cx * sz + sx * sy * cz, r22 = cx * cz - sx * sy * sz
         let r31 = sx * sz - cx * sy * cz, r32 = sx * cz + cx * sy * sz
         echelle = k
-        vue = v
-        m = [k * cy * cz, k * cy * sz, v.x, -k * r21, k * r22, v.y, -k * r31 / D, k * r32 / D, 1]
+        var vue = v
+        vue.y += leve
+        self.vue = vue
+        m = [k * cy * cz, k * cy * sz, v.x, -k * r21, k * r22, vue.y, -k * r31 / D, k * r32 / D, 1]
     }
 
     /// L'inverse : de l'écran vers le plan des anneaux (ce que lit le shader).

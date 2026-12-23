@@ -23,7 +23,10 @@ final class FilmBilanService {
     }
 
     func film(scores: [String: Int], statuts: [String: String]) async -> FilmBilan? {
-        guard FilmCielMoteur.partage != nil, FilmRessources.policeChargee else { return nil }
+        // Le ciel se compile pendant que la réponse arrive, hors du fil principal :
+        // l'écran d'attente ne se fige pas.
+        let ciel = Task.detached(priority: .userInitiated) { FilmCielMoteur.partage != nil }
+        guard FilmRessources.policeChargee else { return nil }
         let entree = Entree(scores: scores, statuts: statuts)
         let recu = await withTaskGroup(of: FilmBilan?.self) { groupe in
             groupe.addTask { await Self.demander(entree) }
@@ -35,7 +38,7 @@ final class FilmBilanService {
             groupe.cancelAll()
             return premier
         }
-        guard let recu, recu.estJouable else {
+        guard await ciel.value, let recu, recu.estJouable else {
             AnalyticsService.shared.track(.filmUnavailable, properties: nil)
             return nil
         }
