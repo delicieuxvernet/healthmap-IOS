@@ -882,13 +882,11 @@ if MODE == "apply-app"
       "Profil" tab: the profile and every account setting live in the Reglages
       tab (last tab).
 
-      HOW TO FIND THE IN-APP PURCHASES (2.1(b)) - two paths:
-      1. Reglages tab (last tab) > "Kiwio Premium" card at the top > tap its
-         button ("Essayer 7 jours gratuits" / "Decouvrir Kiwio Premium") >
-         the Premium sheet opens on a short "Standard ou Premium ?" comparison
-         card > tap "Passer a Premium" on it > the subscriptions appear.
-      2. Reglages tab > "Abonnement" row (section "Compte") > "Decouvrir
-         Kiwio Premium".
+      HOW TO FIND THE IN-APP PURCHASES (2.1(b))
+      Open Reglages (last tab) and scroll past Journal alimentaire. Tap the
+      Kiwio Premium card, then Passer a Premium to view the subscriptions.
+      If no assessment has been completed, open Abonnement in Reglages
+      and tap Decouvrir Kiwio Premium.
       The paywall displays the auto-renewable subscriptions of group Kiwio
       Premium with their names, durations and prices: Annual (30 EUR) and
       Weekly (0.99 EUR). Both subscriptions are already approved and on sale;
@@ -901,6 +899,11 @@ if MODE == "apply-app"
       For eligible profiles, a meal idea appears before the current meal
       has been logged. The suggestion is selected on device and does not
       log any food automatically. It provides general wellness information.
+      Progres compares two seven-day periods. Plan can save a recipe locally.
+      Complements > Mon rituel lets users track their existing choices and
+      optionally set a local reminder. Les marques opens a common catalogue
+      with direct, non-affiliate links to physical products. No user profile
+      or meal data is added to these links. Product images are illustrative.
 
       HEALTHKIT (2.5.1): Apple Health is read-only. Path: Reglages tab >
       "Apple Sante" row (section "Compte") > "Apple Sante" card (imports
@@ -1280,7 +1283,7 @@ if MODE == "new-version"
   # Version 2.0.3 (13 oct. 2026) : correctifs Premium, fiche de la 2.0.2 gardée.
   # Version 2.0.4 (18 oct. 2026) : récap du jour, bilan de la semaine (Premium),
   # chiffres et textes relus ; la fiche dit « récap » et liste le bilan.
-  vs = ENV["VERSION_STRING"].to_s.empty? ? "2.0.4" : ENV["VERSION_STRING"]
+  vs = ENV["VERSION_STRING"].to_s.empty? ? "2.1.0" : ENV["VERSION_STRING"]
 
   existing = get_all("/v1/apps/#{app_id}/appStoreVersions?limit=50")
     .find { |v| v.dig("attributes", "versionString") == vs }
@@ -1297,12 +1300,7 @@ if MODE == "new-version"
   end
 
   notes_fiche = <<~FICHE.strip
-    Kiwio 2.0.4
-
-    - Nouveau : ton récap du jour. Chaque matin, ce qui t'a manqué hier, et un aliment simple pour le combler aujourd'hui.
-    - Nouveau dans Premium : ton bilan de la semaine. Au bout de 10 repas notés, Kiwio relit ta semaine : ce qui a manqué, les habitudes qui pèsent, et trois changements concrets.
-    - Des chiffres plus cohérents : un apport à 100 % est compté comme atteint, partout.
-    - Des phrases plus claires dans toute l'app.
+    Le Journal réunit ton bilan du jour et une idée de repas inspirée de tes habitudes. Dans Progrès, compare deux semaines et repère les repas qui expliquent les écarts. Ouvre Plan pour garder une recette pour plus tard. Dans Compléments, crée ton rituel, choisis ton rappel et retrouve tes produits favoris. Les réglages de ton quotidien sont désormais regroupés.
   FICHE
 
   description_fiche = <<~FICHE.strip
@@ -1322,7 +1320,7 @@ if MODE == "new-version"
     QUOI FAIRE, DÈS AUJOURD'HUI
     - Ton récap du jour : ce qui t'a manqué hier, et un aliment simple pour le combler.
     - Ton Plan relie ce que tu ressens, tes objectifs et ton assiette.
-    - Des rappels qui partent de ta vraie journée, jamais de messages génériques.
+    - Des idées de repas à garder dans ton Plan et des rappels que tu peux régler.
 
     TOUT NOTER, SANS EFFORT
     - Photographie ton assiette, scanne un code-barres ou cherche un aliment : tes récents et tes favoris en tête.
@@ -1331,10 +1329,10 @@ if MODE == "new-version"
     - Des widgets pour l'écran d'accueil et l'écran verrouillé, et ta journée en direct dans la Dynamic Island.
 
     VOIS TES PROGRÈS
-    Tes dix apports sur une toile, semaine après semaine, et un check-in rapide pour suivre ce que tu ressens.
+    Compare tes fibres, tes protéines et ton énergie sur deux périodes de sept jours. Retrouve les aliments notés chaque jour, tes dix apports et un check-in pour suivre ce que tu ressens.
 
     DES CONSEILS SANS PARTI PRIS
-    Quand l'assiette suffit, Kiwio te le dit. Quand un complément peut aider, il t'explique quoi chercher et pourquoi. Aucune commission, aucun partenariat : tu achètes où tu veux.
+    Note les compléments que tu prends déjà dans Mon rituel. Garde des références en favoris et compare les formats disponibles dans le guide des marques. Les liens vont directement chez les fabricants. Kiwio ne touche aucune commission.
 
     KIWIO STANDARD OU KIWIO PREMIUM
     Kiwio Standard est gratuit : ton bilan, tes apports à renforcer et leurs causes, ton Journal avec calories et macros, la recherche et le code-barres, les widgets, 2 repas dictés et 3 repas en photo par jour.
@@ -1353,10 +1351,8 @@ if MODE == "new-version"
     Confidentialité : https://healthmap.fr/privacy
   FICHE
 
-  # Le texte promo se modifie sans nouvelle version : l'offre de lancement y
-  # vit jusqu'au 31 oct., puis repasser le mode `promo` (ou ce texte) sans elle.
   promo_fiche = ENV["PROMO"].to_s.empty? ? <<~FICHE.strip : ENV["PROMO"]
-    Offre de lancement : Kiwio Premium à 17,99 € la première année au lieu de 30 €, jusqu'au 31 octobre. Pour les nouveaux abonnés.
+    Tu manges souvent les mêmes plats ? Kiwio part de tes habitudes pour te proposer une idée de repas et t’aider à comprendre ce qui change dans tes apports.
   FICHE
 
   mots_cles_fiche = "nutrition,vitamines,minéraux,micronutriments,calories,repas,alimentation,compléments,fibres,fer"
@@ -2121,13 +2117,11 @@ if MODE == "fix-meta"
     "Profil" tab: the profile and every account setting live in the Reglages
     tab (last tab).
 
-    HOW TO FIND THE IN-APP PURCHASES (2.1(b)) - two paths:
-    1. Reglages tab (last tab) > "Kiwio Premium" card at the top > tap its
-       button ("Essayer 7 jours gratuits" / "Decouvrir Kiwio Premium") >
-       the Premium sheet opens on a short "Standard ou Premium ?" comparison
-       card > tap "Passer a Premium" on it > the subscriptions appear.
-    2. Reglages tab > "Abonnement" row (section "Compte") > "Decouvrir
-       Kiwio Premium".
+    HOW TO FIND THE IN-APP PURCHASES (2.1(b))
+    Open Reglages (last tab) and scroll past Journal alimentaire. Tap the
+    Kiwio Premium card, then Passer a Premium to view the subscriptions.
+    If no assessment has been completed, open Abonnement in Reglages
+    and tap Decouvrir Kiwio Premium.
     The paywall displays the auto-renewable subscriptions of group Kiwio
     Premium with their names, durations and prices: Annual (30 EUR) and
     Weekly (0.99 EUR). Both subscriptions are already approved and on sale;

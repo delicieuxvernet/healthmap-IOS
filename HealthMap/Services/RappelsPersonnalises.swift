@@ -580,7 +580,9 @@ enum RappelsPersonnalises {
 
     /// Retire tous les rappels Kiwio (actuels et anciens). Sans attente : sûr
     /// depuis la déconnexion ou le mode Zen.
+    @MainActor
     static func toutAnnuler() {
+        RappelRituel.shared.desactiver()
         let prefixe = Self.prefixe
         let anciens = Self.anciensIdentifiants
         UNUserNotificationCenter.current().getPendingNotificationRequests { requetes in

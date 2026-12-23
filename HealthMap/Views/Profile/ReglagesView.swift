@@ -67,10 +67,7 @@ struct ReglagesView: View {
         !subscriptionService.isPremium && dashboardVM.bilanComplete
     }
 
-    /// Une carte Premium (offre ou abonnement actif) coiffe-t-elle la page ?
-    private var aCartePremium: Bool {
-        subscriptionService.isPremium || montreOffre
-    }
+    @State private var methodeMarques = false
 
     var body: some View {
         NavigationStack {
@@ -78,11 +75,23 @@ struct ReglagesView: View {
                 DSPageBackground()
                 ScrollView {
                     VStack(spacing: 0) {
-                        // Le titre vit dans la page (34 / 700, −0,95) et défile
-                        // sous le bord haut flouté, comme sur Progrès.
-                        DSLargeTitle(titre: "Réglages")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, DS.hautTitreOnglet)
+                        HStack {
+                            DSLargeTitle(titre: "Réglages")
+                            Spacer()
+                            Button { methodeMarques = true } label: {
+                                Image(systemName: "lock")
+                                    .foregroundStyle(Color.dsTexte)
+                                    .frame(width: DS.cibleTactile, height: DS.cibleTactile)
+                                    .verreClair(Circle())
+                            }
+                            .buttonStyle(.dsPress)
+                            .accessibilityLabel("Confidentialité du guide des marques")
+                        }
+                        .padding(.top, DS.hautTitreOnglet)
+
+                        identiteCarte.padding(.top, 14)
+                        QuotidienReglages(methode: $methodeMarques)
+                            .padding(.top, DS.interCarte)
 
                         if subscriptionService.isPremium {
                             premiumActif.padding(.top, 14)
@@ -110,11 +119,6 @@ struct ReglagesView: View {
                             }
                             liensLegaux.padding(.top, 2)
                         }
-
-                        // Plus d'en-tête : 24 pt sous la carte Premium, comme
-                        // la maquette ; 14 pt sous le titre quand elle n'y est pas.
-                        identiteCarte
-                            .padding(.top, aCartePremium ? 24 : 14)
 
                         compteList
                             .padding(.top, DS.interCarte)
@@ -158,6 +162,7 @@ struct ReglagesView: View {
             // qui gardent leur propre barre.
             .navigationTitle("Réglages")
             .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $methodeMarques) { MethodeMarques() }
             .sheet(isPresented: $showPaywall) {
                 PaywallView(source: "reglages")
                     .premiumDepuis("premium", dans: espacePremium)

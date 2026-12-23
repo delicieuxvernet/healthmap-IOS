@@ -188,28 +188,29 @@ struct SupplementsView: View {
 
     // MARK: - Body
 
+    @State private var navigation = NavigationPath()
+    @State private var marques = false
+    @ObservedObject private var choix = ChoixRituel.partage
+    @Environment(\.scenePhase) private var phase
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigation) {
             ZStack {
                 DSPageBackground()
 
-                if !dashboardVM.bilanComplete {
-                    // Mode découverte (V12c) : pas de bilan → la mosaïque serait
-                    // vide. À sa place : la carte d'exemple + la porte bilan.
-                    discoveryContent
-                } else if hasContent {
-                    mainContent
-                } else if dashboardVM.isLoadingAnalysis {
-                    // Jamais un écran vide : la mosaïque respire à sa place.
-                    squeletteMosaique
-                } else {
-                    sousLeTitre { emptyState(actualisable: true) }
-                }
+                contenuOnglet
             }
             .kiwiTabBarBottomInset()
             .onAppear {
+                choix.actualiser()
                 refreshRituel()
                 seedDefaults()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .kiwioAfficherRituel)) { _ in
+                navigation = NavigationPath()
+                marques = false
+                fiche = nil
+                showSelection = false
             }
             .onChange(of: complementsSignature) { _, _ in refreshRituel() }
             // Le rituel a été coché depuis un widget : les coches se relisent.
@@ -217,8 +218,12 @@ struct SupplementsView: View {
                 refreshRituel()
             }
             .onChange(of: chainsSignature) { _, _ in seedDefaults() }
-            // Le titre est une ligne de la page (17 / 600, voir `titreOnglet`) :
-            // la barre native poserait son propre fond flou par-dessus le verre.
+            .onChange(of: phase) { _, etat in
+                if etat == .active { refreshRituel() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+                refreshRituel()
+            }
             .navigationTitle("Compléments")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
@@ -232,107 +237,129 @@ struct SupplementsView: View {
         }
     }
 
-    // MARK: - Mode découverte (V12c — pas encore de bilan)
-
-    /// L'onglet garde son en-tête et l'emplacement de la mosaïque ; à sa
-    /// place : la carte d'exemple (`ComplementsTeaserCard`) et la porte bilan.
-    /// Ni bascule, ni rituel : tout ça n'existe qu'adossé à de vraies données.
-    /// La mention « ne remplace pas l'avis d'un médecin » reste, elle, posée.
-    private var discoveryContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                header.kiwiEntrance(0)
-                chainHeader.padding(.top, 22).kiwiEntrance(1)
-                ComplementsTeaserCard { dashboardVM.demarrerBilan() }
-                    .padding(.top, 12)
-                    .kiwiEntrance(2)
-                infoCard.padding(.top, 18)
+    private var contenuOnglet: some View {
+        ScrollViewReader { lecteur in
+            ScrollView {
+                VStack(alignment: .leading, spacing: DS.interCarte) {
+                    enteteGuide.id("debut").kiwiEntrance(0)
+                    Picker("Compléments", selection: $marques) {
+                        Text("Mon rituel").tag(false)
+                        Text("Les marques").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(minHeight: DS.cibleTactile)
+                    if marques {
+                        GuideMarquesView().kiwiEntrance(1)
+                    } else {
+                        MonRituelView(marques: $marques).kiwiEntrance(1)
+                        bilanPersonnel
+                    }
+                }
+                .padding(.horizontal, DS.marge)
+                .padding(.top, DS.hautTitreOnglet)
+                .padding(.bottom, DS.paddingCarte)
+                .containerRelativeFrame(.horizontal, alignment: .leading)
             }
-            .padding(.horizontal, DS.marge)
-            // Ligne de titre à 54 pt du haut, comme la maquette (la zone sûre
-            // en fait 59).
-            .padding(.top, -5)
-            .padding(.bottom, 16)
-            // Même verrou anti-dérive horizontale que mainContent.
-            .containerRelativeFrame(.horizontal, alignment: .leading)
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: marques) { _, _ in
+                HapticService.shared.selection()
+                lecteur.scrollTo("debut", anchor: .top)
+            }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .background(alignment: .topTrailing) {
+            RadialGradient(colors: [Color.teinteIode.opacity(0.23), .clear], center: .topTrailing,
+                           startRadius: 0, endRadius: 395)
+                .frame(height: 410).ignoresSafeArea().allowsHitTesting(false)
+        }
     }
 
-    // MARK: - Contenu principal
+    private var enteteGuide: some View {
+        HStack {
+            DSLargeTitle(titre: "Compléments")
+            Spacer(minLength: 4)
+            NavigationLink {
+                FavorisMarquesView()
+            } label: {
+                Image(systemName: choix.gardes.isEmpty ? "heart" : "heart.fill")
+                    .foregroundStyle(Color.dsTexte)
+                    .frame(width: DS.cibleTactile, height: DS.cibleTactile)
+                    .verreClair(Circle())
+            }
+            .buttonStyle(.dsPress)
+            .accessibilityLabel("Mes produits gardés")
+        }
+    }
+
+    @ViewBuilder private var bilanPersonnel: some View {
+        if !dashboardVM.bilanComplete {
+            chainHeader.padding(.top, DS.interCarte)
+            ComplementsTeaserCard { dashboardVM.demarrerBilan() }
+            infoCard
+        } else if hasContent {
+            mainContent
+        } else if dashboardVM.isLoadingAnalysis {
+            squeletteMosaique
+        } else {
+            emptyState(actualisable: true).padding(.vertical, DS.paddingCarte)
+        }
+    }
 
     private var mainContent: some View {
         let items = tuiles
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                // L'en-tête, le rituel et la bascule sont posés d'emblée :
-                // dans la maquette, seuls les anneaux et les causes se rejouent.
-                header
-
-                // Le rituel reste en tête dans les deux voies : c'est l'action
-                // du jour, et la bascule ne doit pas sauter sous le doigt.
-                if let rituel {
-                    ComplementsRituelStrip(rituel: rituel) { toggleRituel($0) }
-                        .padding(.top, 12)
-                }
-
-                if items.isEmpty {
-                    if dashboardVM.statuts.isEmpty && hasAISchedule {
-                        aiFallbackSection.padding(.top, 18)
-                    } else if dashboardVM.isLoadingAnalysis {
-                        ProgressView("Mise à jour de ton bilan")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, DS.paddingCarte)
-                    } else {
-                        emptyState(actualisable: false)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, DS.paddingCarte)
-                    }
-                } else {
-                    ComplementsVoieSwitch(voie: voieParLaBascule)
-                        .padding(.top, 16)
-                    enTeteMosaique(nombre: items.count)
-
-                    // Conserver les anneaux au retour. Seule la bascule
-                    // entre l’assiette et les compléments change de contenu.
-                    corps(items)
-                        .id(voie.rawValue)
-                        .modifier(EchangeDuCorps(cle: voie))
-                        .padding(.top, 12)
-
-                    Text(noteMosaique(items))
-                        .font(.dsLegende)
-                        .tracking(DSTracking.legende)
-                        .foregroundStyle(Color.dsSecondaire)
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 10)
-                        .padding(.horizontal, 2)
-
-                    // Le panier, derrière : une ligne discrète vers la sélection.
-                    if voie == .complements, !chiffrableChains.isEmpty {
-                        ComplementsSelectionLine(
-                            nombre: takenChains.count,
-                            totalLabel: "\(cartTotalLabel)\(DS.fine)€"
-                        ) {
-                            HapticService.shared.tap()
-                            showSelection = true
-                        }
-                        .padding(.top, 6)
-                    }
-                }
-
-                infoCard.padding(.top, 18)
+        return VStack(alignment: .leading, spacing: 0) {
+            if let rituel, !rituel.isEmpty {
+                ComplementsRituelStrip(rituel: rituel) { toggleRituel($0) }
+                    .padding(.top, DS.interCarte)
             }
-            .padding(.horizontal, DS.marge)
-            // Ligne de titre à 54 pt du haut, comme la maquette (la zone sûre
-            // en fait 59).
-            .padding(.top, -5)
-            .padding(.bottom, 16)
-            // Le contenu fait EXACTEMENT la largeur du conteneur, jamais plus.
-            .containerRelativeFrame(.horizontal, alignment: .leading)
+            if items.isEmpty {
+                if dashboardVM.statuts.isEmpty && hasAISchedule {
+                    aiFallbackSection.padding(.top, 18)
+                } else if dashboardVM.isLoadingAnalysis {
+                    ProgressView("Mise à jour de ton bilan")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, DS.paddingCarte)
+                } else {
+                    emptyState(actualisable: false)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, DS.paddingCarte)
+                }
+            } else {
+                ComplementsVoieSwitch(voie: voieParLaBascule)
+                    .padding(.top, 16)
+                enTeteMosaique(nombre: items.count)
+
+                // Conserver les anneaux au retour. Seule la bascule
+                // entre l’assiette et les compléments change de contenu.
+                corps(items)
+                    .id(voie.rawValue)
+                    .modifier(EchangeDuCorps(cle: voie))
+                    .padding(.top, 12)
+
+                Text(noteMosaique(items))
+                    .font(.dsLegende)
+                    .tracking(DSTracking.legende)
+                    .foregroundStyle(Color.dsSecondaire)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
+                    .padding(.horizontal, 2)
+
+                // Le panier, derrière : une ligne discrète vers la sélection.
+                if voie == .complements, !chiffrableChains.isEmpty {
+                    ComplementsSelectionLine(
+                        nombre: takenChains.count,
+                        totalLabel: "\(cartTotalLabel)\(DS.fine)€"
+                    ) {
+                        HapticService.shared.tap()
+                        showSelection = true
+                    }
+                    .padding(.top, 6)
+                }
+            }
+
+            infoCard.padding(.top, 18)
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .sheet(isPresented: $showSelection) {
             ComplementsSelectionSheet(
                 premium: $premium,
@@ -366,44 +393,6 @@ struct SupplementsView: View {
 
     // MARK: - En-têtes
 
-    /// Le titre de l'onglet : une ligne de 17 / 600 centrée, haute de 44,
-    /// qui défile avec la page.
-    private var titreOnglet: some View {
-        Text("Compléments")
-            .font(.dsTitreInline)
-            .tracking(DSTracking.corps)
-            .foregroundStyle(Color.dsTexte)
-            .frame(maxWidth: .infinity, minHeight: DS.cibleTactile, alignment: .center)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    /// Le titre, puis l'engagement de transparence, en secondaire.
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            titreOnglet
-            Text("Kiwio ne gagne rien sur ce qu'il te recommande")
-                .font(.dsSousTitre)
-                .tracking(DSTracking.sousTitre)
-                .foregroundStyle(Color.dsSecondaire)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    /// Un état sans liste (chargement, rien à proposer) : le titre reste en
-    /// haut, le contenu se centre dans ce qui reste.
-    private func sousLeTitre<Contenu: View>(@ViewBuilder _ contenu: () -> Contenu) -> some View {
-        VStack(spacing: 0) {
-            titreOnglet
-                .padding(.horizontal, DS.marge)
-                .padding(.top, -5)
-            Spacer(minLength: 0)
-            contenu()
-            Spacer(minLength: 0)
-        }
-    }
-
-    /// Kicker de la carte d'exemple (mode découverte).
     private var chainHeader: some View {
         HStack(spacing: 6) {
             Image(systemName: "arrow.triangle.branch")
@@ -972,9 +961,6 @@ struct SupplementsView: View {
     /// mosaïque : la page garde sa forme, rien ne saute à l'arrivée.
     private var squeletteMosaique: some View {
         VStack(spacing: 0) {
-            titreOnglet
-                .padding(.horizontal, DS.marge)
-                .padding(.top, -5)
             VStack(spacing: 12) {
                 ForEach(0..<2, id: \.self) { _ in
                     HStack(spacing: 12) {
