@@ -815,7 +815,6 @@ struct JournalView: View {
                         puceAnalyses
                     }
                 }
-                .groupeVerreJournal()
                 .padding(.horizontal, DS.marge)
             }
             // L'ombre du verre déborde de la rangée : elle ne doit pas être rognée.
