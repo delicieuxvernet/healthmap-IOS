@@ -2,7 +2,9 @@ import Foundation
 
 /// Une suggestion ne devient jamais un repas par elle-même. La recherche
 /// propose la fiche de l'ingrédient, avec sa portion modifiable.
-struct IdeeJournal: Equatable {
+struct IdeeJournal: Equatable, Identifiable {
+    var id: String { plat.rawValue }
+
     enum Plat: String, Equatable {
         case pates = "JournalPates"
         case lentilles = "JournalLentilles"
@@ -111,10 +113,6 @@ struct IdeeJournal: Equatable {
     static func choisir(creneau: MealJournalService.MealSlot, profil: ProfilAlimentaire,
                         courses: [String: Int], repas: [MealJournalService.MealRecord],
                         maintenant: Date, calendrier: Calendar = .current) -> IdeeJournal? {
-        guard profil.allergies.allSatisfy({ $0 == "none" }),
-              ["omnivore", "flexitarian", "vegetarien", "vegetarian", "vegan", "sans_gluten", "halal"].contains(profil.regime)
-        else { return nil }
-
         let candidats: [Plat]
         switch creneau {
         case .breakfast: candidats = [.bol, .kiwi]
@@ -122,8 +120,23 @@ struct IdeeJournal: Equatable {
         case .lunch: candidats = [.lentilles, .pates]
         case .dinner: candidats = [.pates, .lentilles]
         }
+        return classement(candidats: candidats, profil: profil, courses: courses, repas: repas,
+                          maintenant: maintenant, calendrier: calendrier).first
+    }
+
+    static func suggestionsAutorisees(_ profil: ProfilAlimentaire) -> Bool {
+        profil.allergies.allSatisfy { $0 == "none" } &&
+        ["omnivore", "flexitarian", "vegetarien", "vegetarian", "vegan", "sans_gluten", "halal"].contains(profil.regime)
+    }
+
+    /// Les trois onglets partagent le filtre et les mêmes jours distincts.
+    /// En cas d'égalité, l'ordre de départ conserve la priorité du créneau.
+    static func classement(candidats: [Plat], profil: ProfilAlimentaire,
+                           courses: [String: Int], repas: [MealJournalService.MealRecord],
+                           maintenant: Date, calendrier: Calendar = .current) -> [IdeeJournal] {
+        guard suggestionsAutorisees(profil) else { return [] }
         let debut = calendrier.startOfDay(for: maintenant)
-        guard let limite = calendrier.date(byAdding: .day, value: -14, to: debut) else { return nil }
+        guard let limite = calendrier.date(byAdding: .day, value: -14, to: debut) else { return [] }
         var historique: [Date: Set<String>] = [:]
         for ligne in repas where ligne.consumedAt >= limite && ligne.consumedAt < debut {
             let jour = calendrier.startOfDay(for: ligne.consumedAt)
@@ -134,17 +147,14 @@ struct IdeeJournal: Equatable {
                 historique[jour, default: []].formUnion(mots)
             }
         }
-        var meilleur: IdeeJournal?
-        var maximum = -1
+        var idees: [IdeeJournal] = []
         for plat in candidats where GardeFousAliments.compatible(plat.composition, profil: profil) {
             let jours = historique.values.filter { !$0.isDisjoint(with: plat.mots) }.count
             let declare = plat.courses.contains { (courses[$0] ?? 0) > 0 }
-            let score = jours + (declare ? 2 : 0)
-            if score > maximum {
-                maximum = score
-                meilleur = IdeeJournal(plat: plat, jours: jours, dansLesCourses: declare)
-            }
+            idees.append(IdeeJournal(plat: plat, jours: jours, dansLesCourses: declare))
         }
-        return meilleur
+        return idees.sorted { $0.score > $1.score }
     }
+
+    private var score: Int { jours + (dansLesCourses ? 2 : 0) }
 }

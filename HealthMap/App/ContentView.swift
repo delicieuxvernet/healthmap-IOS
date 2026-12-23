@@ -1204,6 +1204,9 @@ struct MainTabView: View {
             NotificationCenter.default.post(name: .healthmapOuvrirAjout, object: nil)
         case .recommendations:
             selectedTab = .plan
+        case .complements:
+            selectedTab = .complements
+            NotificationCenter.default.post(name: .kiwioAfficherRituel, object: nil)
         case .profile:
             selectedTab = .reglages
         case .paywall:

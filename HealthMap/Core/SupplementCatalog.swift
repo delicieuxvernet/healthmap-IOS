@@ -143,7 +143,7 @@ extension SupplementEngine {
             // L'ancienne adresse rend un 404 depuis la refonte du site : seules
             // les pages /en/ repondent. Page anglaise faute de mieux, a
             // remplacer des qu'on retrouve l'adresse francaise.
-            productURL: "https://www.aroma-zone.com/en/product/food-supplement-iron",
+            productURL: "https://www.aroma-zone.com/info/fiche-technique/bisglycinate-de-fer-90-gelules-complement-alimentaire",
             isVegan: true,
             contraindications: [.hemochromatose],
             antiInteractions: ["calcium", "zinc"],
@@ -368,7 +368,7 @@ extension SupplementEngine {
             unitsPerPackage: 60,
             // Meme refonte que le fer : ancienne adresse en 404, page anglaise
             // faute d'equivalent francais retrouvable.
-            productURL: "https://www.aroma-zone.com/en/product/food-supplement-organic-blond-psyllium",
+            productURL: "https://www.aroma-zone.com/info/fiche-technique/psyllium-blond-bio-complement-alimentaire",
             isVegan: true,
             contraindications: [],
             antiInteractions: [antiInteractionMedicaments],
