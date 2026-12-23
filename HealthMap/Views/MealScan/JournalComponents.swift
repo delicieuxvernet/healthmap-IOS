@@ -8,19 +8,6 @@ final class ActiviteJournal {
     var defilementEnCours = false
 }
 
-extension View {
-    /// Un rendu Liquid Glass commun par rangée de commandes ou de cartes.
-    /// À zéro, les formes voisines gardent leur découpe individuelle.
-    @ViewBuilder
-    func groupeVerreJournal() -> some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: 0) { self }
-        } else {
-            self
-        }
-    }
-}
-
 struct DefilementJournal: ViewModifier {
     @Environment(ActiviteJournal.self) private var activite: ActiviteJournal?
     @Environment(\.estOngletActif) private var actif
@@ -1010,7 +997,6 @@ struct JournalSaisieBloc: View {
                 option("barcode.viewfinder", "Scanner", "Code-barres", action: onCodeBarres)
                 option("square.and.pencil", "Écrire", "Écrire", action: onEcrire)
             }
-            .groupeVerreJournal()
 
             if let compteur {
                 Text(compteur)
@@ -1223,7 +1209,6 @@ struct JournalRepasMosaique: View {
                     .verreCascade(entree, delai: 0.08 + Double(index) * 0.05, decalage: 10)
             }
         }
-        .groupeVerreJournal()
     }
 
     private func tuile(_ item: Repas) -> some View {
