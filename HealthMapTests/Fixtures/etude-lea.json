@@ -1,0 +1,818 @@
+{
+ "contract": "v2",
+ "score": 48,
+ "besoinsNourris": 0,
+ "bilan": {
+  "scoreInsight": "s",
+  "apportsInsight": "a",
+  "apports": [
+   {
+    "id": "iron",
+    "nom": "Fer",
+    "statut": "a_combler",
+    "pctBesoin": 24,
+    "why": "w",
+    "tipBold": "Ajoute des flocons d'avoine chaque jour",
+    "tipRest": "soit environ +6 % de ton repère en fer, +19 % en magnésium.",
+    "aliments": [
+     {
+      "nom": "Flocons d'avoine",
+      "icone": "spaghetti"
+     },
+     {
+      "nom": "Noix de cajou",
+      "icone": "peanuts"
+     }
+    ],
+    "preuves": [
+     {
+      "id": "regles_fer",
+      "reponse": "Tes règles sont abondantes",
+      "constat": "Quand les pertes menstruelles sont élevées, la référence française en fer est plus haute de près de moitié.",
+      "portee": "Repère établi pour toute la population.",
+      "geste": "Mets une source de fer à chaque déjeuner ou dîner.",
+      "source": {
+       "auteurs": "ANSES",
+       "annee": 2021,
+       "revue": "Références nutritionnelles en vitamines et minéraux",
+       "type": "Agence publique",
+       "url": "https://www.anses.fr/fr/content/les-references-nutritionnelles-en-vitamines-et-mineraux"
+      }
+     },
+     {
+      "id": "cafe_fer",
+      "reponse": "Tu bois ton café pendant les repas",
+      "constat": "Une tasse de café au repas a réduit de 39 % le fer absorbé. Bue une heure avant, aucun effet ; une heure après, autant que pendant.",
+      "portee": "Mesuré sur un repas test.",
+      "geste": "Bois ton café entre deux repas, au moins une heure avant le suivant.",
+      "source": {
+       "auteurs": "Morck et coll.",
+       "annee": 1983,
+       "revue": "American Journal of Clinical Nutrition",
+       "type": "Essai contrôlé",
+       "url": "https://pubmed.ncbi.nlm.nih.gov/6402915/"
+      }
+     },
+     {
+      "id": "vegetarien_fer",
+      "reponse": "Tu manges sans viande",
+      "constat": "Les réserves de fer des personnes végétariennes sont en moyenne plus basses que celles des autres adultes.",
+      "portee": "Une moyenne : beaucoup ont des réserves correctes.",
+      "geste": "Mets des légumes secs au menu plusieurs fois par semaine.",
+      "source": {
+       "auteurs": "Haider et coll.",
+       "annee": 2018,
+       "revue": "Critical Reviews in Food Science and Nutrition",
+       "type": "Synthèse de 24 études",
+       "url": "https://pubmed.ncbi.nlm.nih.gov/27880062/"
+      }
+     }
+    ],
+    "etude": {
+     "quantite": {
+      "valeur": 6.912000000000001,
+      "repere": 28.8,
+      "unite": "mg",
+      "texte": "6,91 sur 28,8 mg par jour"
+     },
+     "besoin": "Ton repère est multiplié par 2,6 à cause de tes règles abondantes et de ton assiette sans viande.",
+     "sources": [
+      {
+       "nom": "Baguette",
+       "part": 9
+      },
+      {
+       "nom": "Œufs",
+       "part": 6
+      },
+      {
+       "nom": "Chocolat noir",
+       "part": 6
+      }
+     ],
+     "facteurs": [
+      {
+       "axe": "besoin",
+       "dit": "tes règles abondantes augmentent ton besoin",
+       "icone": "blood",
+       "constat": "Quand les pertes menstruelles sont élevées, la référence française en fer est plus haute de près de moitié.",
+       "source": {
+        "auteurs": "ANSES",
+        "annee": 2021,
+        "type": "Agence publique",
+        "url": "https://www.anses.fr/fr/content/les-references-nutritionnelles-en-vitamines-et-mineraux"
+       }
+      },
+      {
+       "axe": "assiette",
+       "dit": "le fer des végétaux passe moins bien",
+       "icone": "leafygreen",
+       "constat": "Les réserves de fer des personnes végétariennes sont en moyenne plus basses que celles des autres adultes.",
+       "source": {
+        "auteurs": "Haider et coll.",
+        "annee": 2018,
+        "type": "Synthèse de 24 études",
+        "url": "https://pubmed.ncbi.nlm.nih.gov/27880062/"
+       }
+      },
+      {
+       "axe": "absorption",
+       "dit": "ton café au repas en laisse passer moins",
+       "icone": "plate",
+       "constat": "Une tasse de café au repas a réduit de 39 % le fer absorbé. Bue une heure avant, aucun effet ; une heure après, autant que pendant.",
+       "source": {
+        "auteurs": "Morck et coll.",
+        "annee": 1983,
+        "type": "Essai contrôlé",
+        "url": "https://pubmed.ncbi.nlm.nih.gov/6402915/"
+       }
+      }
+     ],
+     "croisement": "Pour ton fer, trois choses s'additionnent : tes règles abondantes augmentent ton besoin, le fer des végétaux passe moins bien et ton café au repas en laisse passer moins.",
+     "gestes": [
+      {
+       "titre": "Des flocons d'avoine, chaque jour",
+       "texte": "Ajoute des flocons d'avoine chaque jour",
+       "contexte": "Tu ne manges pas de féculents complets",
+       "idee": "Au petit-déjeuner, avec du lait, une boisson végétale ou un yaourt.",
+       "aliment": "Flocons d'avoine",
+       "icone": "spaghetti",
+       "portion": "40 g",
+       "effets": [
+        {
+         "id": "iron",
+         "nom": "fer",
+         "points": 6
+        },
+        {
+         "id": "magnesium",
+         "nom": "magnésium",
+         "points": 19
+        },
+        {
+         "id": "fiber",
+         "nom": "fibres",
+         "points": 13
+        },
+        {
+         "id": "zinc",
+         "nom": "zinc",
+         "points": 12
+        }
+       ],
+       "repere": {
+        "texte": "Les féculents complets : au moins une fois par jour",
+        "url": "https://www.mangerbouger.fr/l-essentiel/les-recommandations-sur-l-alimentation-l-activite-physique-et-la-sedentarite/aller-vers/aller-vers-les-feculents-complets"
+       }
+      },
+      {
+       "titre": "Des noix de cajou, chaque jour",
+       "texte": "Ajoute des noix de cajou chaque jour",
+       "contexte": "Tu ne manges pas de fruits à coque",
+       "idee": "Une poignée, non salée, au goûter ou dans un plat de légumes.",
+       "aliment": "Noix de cajou",
+       "icone": "peanuts",
+       "portion": "30 g",
+       "effets": [
+        {
+         "id": "iron",
+         "nom": "fer",
+         "points": 4
+        },
+        {
+         "id": "magnesium",
+         "nom": "magnésium",
+         "points": 22
+        },
+        {
+         "id": "zinc",
+         "nom": "zinc",
+         "points": 15
+        },
+        {
+         "id": "fiber",
+         "nom": "fibres",
+         "points": 4
+        }
+       ],
+       "repere": {
+        "texte": "Les fruits à coque : une petite poignée par jour",
+        "url": "https://www.mangerbouger.fr/l-essentiel/les-recommandations-sur-l-alimentation-l-activite-physique-et-la-sedentarite/augmenter/augmenter-les-fruits-a-coque-non-sales-noix-noisettes-amandes-etc"
+       }
+      }
+     ],
+     "limite": "Avec des règles abondantes, l'assiette rattrape rarement tout l'écart. Demande un dosage de fer à ton médecin avant tout complément."
+    }
+   },
+   {
+    "id": "vitD",
+    "nom": "Vitamine D",
+    "statut": "a_combler",
+    "pctBesoin": 13,
+    "why": "w",
+    "tipBold": "Ajoute du fromage blanc chaque jour",
+    "tipRest": "soit environ +10 % de ton repère en vitamine D, +14 % en calcium.",
+    "aliments": [
+     {
+      "nom": "Fromage blanc",
+      "icone": "milk"
+     },
+     {
+      "nom": "Yaourt nature",
+      "icone": "milk"
+     }
+    ],
+    "preuves": [
+     {
+      "id": "interieur_vitd",
+      "reponse": "Tu travailles en intérieur",
+      "constat": "La vitamine D des personnes qui travaillent en intérieur est environ 40 % plus basse que celle des personnes qui travaillent dehors.",
+      "portee": "Une moyenne sur plusieurs pays.",
+      "geste": null,
+      "source": {
+       "auteurs": "Sowah et coll.",
+       "annee": 2017,
+       "revue": "BMC Public Health",
+       "type": "Synthèse de 71 études",
+       "url": "https://pubmed.ncbi.nlm.nih.gov/28637448/"
+      }
+     },
+     {
+      "id": "poisson_vitd",
+      "reponse": "Tu manges sans poisson",
+      "constat": "Manger du poisson gras fait monter la vitamine D dans le sang ; le poisson maigre, presque pas. À lui seul, il ne suffit pas.",
+      "portee": "Essais de un à six mois.",
+      "geste": null,
+      "source": {
+       "auteurs": "Lehmann et coll.",
+       "annee": 2015,
+       "revue": "American Journal of Clinical Nutrition",
+       "type": "Synthèse de 9 essais",
+       "url": "https://pubmed.ncbi.nlm.nih.gov/26354531/"
+      }
+     }
+    ],
+    "etude": {
+     "quantite": {
+      "valeur": 78,
+      "repere": 600,
+      "unite": "UI",
+      "texte": "78 sur 600 UI par jour"
+     },
+     "besoin": null,
+     "sources": [
+      {
+       "nom": "Yaourt nature",
+       "part": 21
+      },
+      {
+       "nom": "Œufs",
+       "part": 14
+      },
+      {
+       "nom": "Beurre",
+       "part": 6
+      }
+     ],
+     "facteurs": [
+      {
+       "axe": "assiette",
+       "dit": "tu n'as pas de poisson gras au menu",
+       "icone": "fish",
+       "constat": "Manger du poisson gras fait monter la vitamine D dans le sang ; le poisson maigre, presque pas. À lui seul, il ne suffit pas.",
+       "source": {
+        "auteurs": "Lehmann et coll.",
+        "annee": 2015,
+        "type": "Synthèse de 9 essais",
+        "url": "https://pubmed.ncbi.nlm.nih.gov/26354531/"
+       }
+      },
+      {
+       "axe": "soleil",
+       "dit": "tu travailles en intérieur",
+       "icone": "sun",
+       "constat": "La vitamine D des personnes qui travaillent en intérieur est environ 40 % plus basse que celle des personnes qui travaillent dehors.",
+       "source": {
+        "auteurs": "Sowah et coll.",
+        "annee": 2017,
+        "type": "Synthèse de 71 études",
+        "url": "https://pubmed.ncbi.nlm.nih.gov/28637448/"
+       }
+      },
+      {
+       "axe": "assiette",
+       "dit": "tu manges peu de produits laitiers",
+       "icone": "milk",
+       "constat": "Les produits laitiers : 2 par jour.",
+       "source": {
+        "auteurs": "Santé publique France",
+        "annee": null,
+        "type": "Repère officiel",
+        "url": "https://www.mangerbouger.fr/l-essentiel/les-recommandations-sur-l-alimentation-l-activite-physique-et-la-sedentarite/aller-vers/aller-vers-une-consommation-de-produits-laitiers-suffisante-mais-limitee"
+       }
+      }
+     ],
+     "croisement": "Pour ta vitamine D, trois choses s'additionnent : tu n'as pas de poisson gras au menu, tu travailles en intérieur et tu manges peu de produits laitiers.",
+     "gestes": [
+      {
+       "titre": "Du fromage blanc, chaque jour",
+       "texte": "Ajoute du fromage blanc chaque jour",
+       "contexte": "Tu manges peu de produits laitiers",
+       "idee": "En dessert ou au goûter, avec un fruit.",
+       "aliment": "Fromage blanc",
+       "icone": "milk",
+       "portion": "100 g",
+       "effets": [
+        {
+         "id": "vitD",
+         "nom": "vitamine D",
+         "points": 10
+        },
+        {
+         "id": "calcium",
+         "nom": "calcium",
+         "points": 14
+        },
+        {
+         "id": "vitB12",
+         "nom": "vitamine B12",
+         "points": 10
+        },
+        {
+         "id": "iodine",
+         "nom": "iode",
+         "points": 10
+        }
+       ],
+       "repere": {
+        "texte": "Les produits laitiers : 2 par jour",
+        "url": "https://www.mangerbouger.fr/l-essentiel/les-recommandations-sur-l-alimentation-l-activite-physique-et-la-sedentarite/aller-vers/aller-vers-une-consommation-de-produits-laitiers-suffisante-mais-limitee"
+       }
+      },
+      {
+       "titre": "Un yaourt nature, chaque jour",
+       "texte": "Mange un yaourt nature chaque jour",
+       "contexte": "Tu en manges déjà un peu",
+       "idee": "En dessert ou au petit-déjeuner, avec un fruit.",
+       "aliment": "Yaourt nature",
+       "icone": "milk",
+       "portion": "125 g",
+       "effets": [
+        {
+         "id": "vitD",
+         "nom": "vitamine D",
+         "points": 4
+        },
+        {
+         "id": "iodine",
+         "nom": "iode",
+         "points": 13
+        },
+        {
+         "id": "calcium",
+         "nom": "calcium",
+         "points": 10
+        },
+        {
+         "id": "vitB12",
+         "nom": "vitamine B12",
+         "points": 6
+        }
+       ],
+       "repere": {
+        "texte": "Les produits laitiers : 2 par jour",
+        "url": "https://www.mangerbouger.fr/l-essentiel/les-recommandations-sur-l-alimentation-l-activite-physique-et-la-sedentarite/aller-vers/aller-vers-une-consommation-de-produits-laitiers-suffisante-mais-limitee"
+       }
+      }
+     ],
+     "limite": "L'assiette seule n'atteint pas ce repère. Demande à ton médecin ou à ton pharmacien si un complément est utile."
+    }
+   },
+   {
+    "id": "omega3",
+    "nom": "Oméga-3",
+    "statut": "a_combler",
+    "pctBesoin": 31,
+    "why": "w",
+    "tipBold": "Ajoute des noix chaque jour",
+    "tipRest": "soit environ +60 % de ton repère en oméga-3, +8 % en magnésium.",
+    "aliments": [
+     {
+      "nom": "Noix",
+      "icone": "peanuts"
+     },
+     {
+      "nom": "Huile de colza",
+      "icone": "droplet"
+     },
+     {
+      "nom": "Haricots blancs",
+      "icone": "leafygreen"
+     }
+    ],
+    "preuves": [
+     {
+      "id": "vegetal_omega3",
+      "reponse": "Tu manges sans poisson",
+      "constat": "Le corps transforme mal les oméga-3 des végétaux en ceux du poisson : un peu pour l'un des deux, très peu pour l'autre.",
+      "portee": "La transformation est un peu meilleure chez les femmes.",
+      "geste": "Mets chaque jour une source végétale : huile de colza, noix, lin moulu.",
+      "source": {
+       "auteurs": "Burdge et Calder",
+       "annee": 2005,
+       "revue": "Reproduction Nutrition Development",
+       "type": "Revue",
+       "url": "https://pubmed.ncbi.nlm.nih.gov/16188209/"
+      }
+     },
+     {
+      "id": "colza_omega3",
+      "reponse": "Ni colza, ni noix, ni lin dans tes courses",
+      "constat": "Une cuillère à soupe d'huile de colza apporte environ un tiers de la référence du jour en oméga-3 végétal.",
+      "portee": "Calculé pour 2 000 kcal par jour.",
+      "geste": "Remplace l'huile de tes salades par du colza.",
+      "source": {
+       "auteurs": "ANSES",
+       "annee": 2020,
+       "revue": "Table Ciqual",
+       "type": "Composition des aliments",
+       "url": "https://ciqual.anses.fr/"
+      }
+     }
+    ],
+    "etude": {
+     "quantite": {
+      "valeur": 0.6902666666666667,
+      "repere": 2.2266666666666666,
+      "unite": "g",
+      "texte": "0,69 sur 2,23 g par jour"
+     },
+     "besoin": null,
+     "sources": [
+      {
+       "nom": "Courgettes",
+       "part": 6
+      },
+      {
+       "nom": "Huile d'olive",
+       "part": 6
+      },
+      {
+       "nom": "Beurre",
+       "part": 6
+      }
+     ],
+     "facteurs": [
+      {
+       "axe": "assiette",
+       "dit": "tu manges sans poisson",
+       "icone": "fish",
+       "constat": "Le corps transforme mal les oméga-3 des végétaux en ceux du poisson : un peu pour l'un des deux, très peu pour l'autre.",
+       "source": {
+        "auteurs": "Burdge et Calder",
+        "annee": 2005,
+        "type": "Revue",
+        "url": "https://pubmed.ncbi.nlm.nih.gov/16188209/"
+       }
+      },
+      {
+       "axe": "assiette",
+       "dit": "tu n'as ni colza, ni noix, ni lin dans tes courses",
+       "icone": "droplet",
+       "constat": "Une cuillère à soupe d'huile de colza apporte environ un tiers de la référence du jour en oméga-3 végétal.",
+       "source": {
+        "auteurs": "ANSES",
+        "annee": 2020,
+        "type": "Composition des aliments",
+        "url": "https://ciqual.anses.fr/"
+       }
+      }
+     ],
+     "croisement": "Pour tes oméga-3, deux choses s'additionnent : tu manges sans poisson et tu n'as ni colza, ni noix, ni lin dans tes courses.",
+     "gestes": [
+      {
+       "titre": "Des noix, chaque jour",
+       "texte": "Ajoute des noix chaque jour",
+       "contexte": "Tu ne manges pas de fruits à coque",
+       "idee": "Quatre ou cinq cerneaux, au goûter ou sur une salade.",
+       "aliment": "Noix",
+       "icone": "peanuts",
+       "portion": "20 g",
+       "effets": [
+        {
+         "id": "omega3",
+         "nom": "oméga-3",
+         "points": 60
+        },
+        {
+         "id": "magnesium",
+         "nom": "magnésium",
+         "points": 8
+        },
+        {
+         "id": "zinc",
+         "nom": "zinc",
+         "points": 4
+        },
+        {
+         "id": "fiber",
+         "nom": "fibres",
+         "points": 4
+        }
+       ],
+       "repere": {
+        "texte": "Les fruits à coque : une petite poignée par jour",
+        "url": "https://www.mangerbouger.fr/l-essentiel/les-recommandations-sur-l-alimentation-l-activite-physique-et-la-sedentarite/augmenter/augmenter-les-fruits-a-coque-non-sales-noix-noisettes-amandes-etc"
+       }
+      },
+      {
+       "titre": "De l'huile de colza, chaque jour",
+       "texte": "Prends de l'huile de colza chaque jour",
+       "contexte": "À la place de ton huile d'olive",
+       "idee": "Une cuillère à soupe à froid, dans tes salades. Garde la bouteille au frais.",
+       "aliment": "Huile de colza",
+       "icone": "droplet",
+       "portion": "10 g",
+       "effets": [
+        {
+         "id": "omega3",
+         "nom": "oméga-3",
+         "points": 26
+        }
+       ],
+       "repere": {
+        "texte": "L'huile de colza ou de noix : chaque jour, en petite quantité",
+        "url": "https://www.mangerbouger.fr/l-essentiel/les-recommandations-sur-l-alimentation-l-activite-physique-et-la-sedentarite/aller-vers/aller-vers-l-huile-de-colza-de-noix-et-d-olive"
+       }
+      },
+      {
+       "titre": "Des haricots blancs, une fois par semaine",
+       "texte": "Ajoute des haricots blancs une fois par semaine",
+       "contexte": "",
+       "idee": "À la tomate, en soupe ou écrasés à la place de la purée.",
+       "aliment": "Haricots blancs",
+       "icone": "leafygreen",
+       "portion": "120 g",
+       "effets": [
+        {
+         "id": "omega3",
+         "nom": "oméga-3",
+         "points": 3
+        },
+        {
+         "id": "fiber",
+         "nom": "fibres",
+         "points": 8
+        },
+        {
+         "id": "magnesium",
+         "nom": "magnésium",
+         "points": 2
+        },
+        {
+         "id": "calcium",
+         "nom": "calcium",
+         "points": 2
+        }
+       ],
+       "repere": {
+        "texte": "Les légumes secs : au moins 2 fois par semaine",
+        "url": "https://www.mangerbouger.fr/l-essentiel/les-recommandations-sur-l-alimentation-l-activite-physique-et-la-sedentarite/augmenter/augmenter-les-legumes-secs"
+       }
+      }
+     ],
+     "limite": null
+    }
+   }
+  ],
+  "symptomes": [],
+  "interactions": []
+ },
+ "plan": {
+  "sections": [
+   {
+    "type": "symptome",
+    "id": "fatigue_chronic",
+    "titre": "Fatigue",
+    "causes": [],
+    "tipBold": "t",
+    "tipRest": "r",
+    "rituel": [],
+    "solutions": {
+     "nutrition": [
+      {
+       "aliment": "Noix",
+       "icone": "peanuts",
+       "niveau2": "Des noix chaque jour, 20 g par portion.",
+       "niveau3": "Quatre ou cinq cerneaux, au goûter ou sur une salade."
+      },
+      {
+       "aliment": "Oranges",
+       "icone": "tangerine",
+       "niveau2": "Une orange chaque jour, 130 g par portion.",
+       "niveau3": "Entière plutôt qu'en jus : tu gardes les fibres."
+      }
+     ],
+     "habitudes": [],
+     "complements": []
+    },
+    "preuves": []
+   }
+  ]
+ },
+ "meta": {
+  "schema_version": "v2.0",
+  "profile_hash": "x"
+ },
+ "etude": {
+  "version": "2026-12-23.2",
+  "avis": null,
+  "reponses": 29,
+  "etudes": 12,
+  "gestes": [
+   {
+    "titre": "Des noix, chaque jour",
+    "texte": "Ajoute des noix chaque jour",
+    "contexte": "Tu ne manges pas de fruits à coque",
+    "idee": "Quatre ou cinq cerneaux, au goûter ou sur une salade.",
+    "aliment": "Noix",
+    "icone": "peanuts",
+    "portion": "20 g",
+    "effets": [
+     {
+      "id": "omega3",
+      "nom": "oméga-3",
+      "points": 60
+     },
+     {
+      "id": "magnesium",
+      "nom": "magnésium",
+      "points": 8
+     },
+     {
+      "id": "zinc",
+      "nom": "zinc",
+      "points": 4
+     },
+     {
+      "id": "fiber",
+      "nom": "fibres",
+      "points": 4
+     }
+    ],
+    "repere": {
+     "texte": "Les fruits à coque : une petite poignée par jour",
+     "url": "https://www.mangerbouger.fr/l-essentiel/les-recommandations-sur-l-alimentation-l-activite-physique-et-la-sedentarite/augmenter/augmenter-les-fruits-a-coque-non-sales-noix-noisettes-amandes-etc"
+    },
+    "gains": {
+     "iron": 1,
+     "magnesium": 8,
+     "omega3": 60,
+     "calcium": 1,
+     "zinc": 4,
+     "fiber": 4
+    }
+   },
+   {
+    "titre": "Une orange, chaque jour",
+    "texte": "Ajoute une orange chaque jour",
+    "contexte": "Tu manges peu de fruits et légumes",
+    "idee": "Entière plutôt qu'en jus : tu gardes les fibres.",
+    "aliment": "Oranges",
+    "icone": "tangerine",
+    "portion": "130 g",
+    "effets": [
+     {
+      "id": "vitC",
+      "nom": "vitamine C",
+      "points": 56
+     },
+     {
+      "id": "fiber",
+      "nom": "fibres",
+      "points": 12
+     },
+     {
+      "id": "calcium",
+      "nom": "calcium",
+      "points": 9
+     }
+    ],
+    "repere": {
+     "texte": "Les fruits et légumes : au moins 5 par jour",
+     "url": "https://www.mangerbouger.fr/l-essentiel/les-recommandations-sur-l-alimentation-l-activite-physique-et-la-sedentarite/augmenter/augmenter-les-fruits-et-legumes"
+    },
+    "gains": {
+     "vitC": 56,
+     "calcium": 9,
+     "fiber": 12
+    }
+   },
+   {
+    "titre": "Du comté, chaque jour",
+    "texte": "Ajoute du comté chaque jour",
+    "contexte": "Tu manges peu de produits laitiers",
+    "idee": "Un morceau grand comme deux doigts, avec du pain.",
+    "aliment": "Comté",
+    "icone": "cheese",
+    "portion": "40 g",
+    "effets": [
+     {
+      "id": "calcium",
+      "nom": "calcium",
+      "points": 41
+     },
+     {
+      "id": "vitB12",
+      "nom": "vitamine B12",
+      "points": 25
+     },
+     {
+      "id": "zinc",
+      "nom": "zinc",
+      "points": 14
+     },
+     {
+      "id": "magnesium",
+      "nom": "magnésium",
+      "points": 6
+     }
+    ],
+    "repere": {
+     "texte": "Les produits laitiers : 2 par jour",
+     "url": "https://www.mangerbouger.fr/l-essentiel/les-recommandations-sur-l-alimentation-l-activite-physique-et-la-sedentarite/aller-vers/aller-vers-une-consommation-de-produits-laitiers-suffisante-mais-limitee"
+    },
+    "gains": {
+     "vitD": 1,
+     "vitB12": 25,
+     "magnesium": 6,
+     "calcium": 41,
+     "zinc": 14,
+     "iodine": 6
+    }
+   }
+  ],
+  "projection": [
+   {
+    "id": "vitD",
+    "nom": "vitamine D",
+    "avant": 13,
+    "apres": 14
+   },
+   {
+    "id": "vitB12",
+    "nom": "vitamine B12",
+    "avant": 45,
+    "apres": 70
+   },
+   {
+    "id": "iron",
+    "nom": "fer",
+    "avant": 24,
+    "apres": 25
+   },
+   {
+    "id": "magnesium",
+    "nom": "magnésium",
+    "avant": 71,
+    "apres": 85
+   },
+   {
+    "id": "omega3",
+    "nom": "oméga-3",
+    "avant": 31,
+    "apres": 91
+   },
+   {
+    "id": "vitC",
+    "nom": "vitamine C",
+    "avant": 36,
+    "apres": 92
+   },
+   {
+    "id": "calcium",
+    "nom": "calcium",
+    "avant": 81,
+    "apres": 100
+   },
+   {
+    "id": "zinc",
+    "nom": "zinc",
+    "avant": 48,
+    "apres": 66
+   },
+   {
+    "id": "iodine",
+    "nom": "iode",
+    "avant": 77,
+    "apres": 83
+   },
+   {
+    "id": "fiber",
+    "nom": "fibres",
+    "avant": 54,
+    "apres": 70
+   }
+  ]
+ }
+}
