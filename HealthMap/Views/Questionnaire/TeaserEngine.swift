@@ -10,7 +10,8 @@ import SwiftUI
 // Règles SIMPLES et DÉTERMINISTES, cohérentes avec les seuils utilisés par
 // RedFlagDetector / HealthCalculator (sans dupliquer leur logique) :
 // - vitD      : travail intérieur + soleil rare (pénalités -25 / -30 et -20)
-// - magnesium : stress élevé "very"/"explode" (pénalités -15 / -20)
+// - magnesium : AUCUNE règle. Le stress déclaré ne dit rien des apports : les
+//   essais ne montrent pas qu'il épuise les réserves (23 déc. 2026).
 // - iron      : réveil difficile "bad"/"terrible" ou fatigue persistante
 // - b12       : régime végétarien / végan (corrections -15 / -30)
 // - omega3    : zéro poisson gras déclaré (pénalité -25)
@@ -57,16 +58,6 @@ enum TeaserEngine {
                 id: "vitD",
                 emoji: "🔍",
                 message: "Beaucoup d'intérieur et peu de soleil… On soupçonne un besoin en vitamine D. Continue, ton bilan le confirmera !"
-            ))
-        }
-
-        // Magnésium — stress élevé (section Santé).
-        if ["very", "explode"].contains(profile.stressLevel),
-           !hasSupplement("magnesium") {
-            result.append(Teaser(
-                id: "magnesium",
-                emoji: "🔍",
-                message: "Ton niveau de stress nous met la puce à l'oreille : possible besoin en magnésium. Le bilan le confirmera !"
             ))
         }
 

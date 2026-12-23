@@ -58,18 +58,13 @@ final class TeaserEngineTests: XCTestCase {
 
     // MARK: - Magnésium
 
-    /// Stress élevé ("very" / "explode") → teaser magnésium.
-    func testMagnesium_firesOnHighStress() {
-        var p = UserProfile.empty
-        p.stressLevel = "very"
-        XCTAssertEqual(TeaserEngine.teasers(for: p).first?.id, "magnesium")
-    }
-
-    /// Stress modéré → pas de teaser magnésium.
-    func testMagnesium_doesNotFireOnModerateStress() {
-        var p = UserProfile.empty
-        p.stressLevel = "somewhat"
-        XCTAssertTrue(TeaserEngine.teasers(for: p).isEmpty)
+    /// Le stress seul n'annonce plus un besoin : aucun essai ne le montre.
+    func testMagnesium_neverFiresOnStress() {
+        for niveau in ["somewhat", "very", "explode"] {
+            var p = UserProfile.empty
+            p.stressLevel = niveau
+            XCTAssertTrue(TeaserEngine.teasers(for: p).isEmpty, niveau)
+        }
     }
 
     // MARK: - Fer / B12
@@ -145,7 +140,7 @@ final class TeaserEngineTests: XCTestCase {
     // MARK: - Priorité & déterminisme
 
     /// Plusieurs règles actives → ordre de priorité stable
-    /// (vitD > magnesium > iron > b12 > omega3) et résultat reproductible.
+    /// (vitD > iron > b12 > omega3) et résultat reproductible.
     func testPriorityOrder_isDeterministic() {
         var p = UserProfile.empty
         p.indoorWork = "yes"
@@ -156,7 +151,7 @@ final class TeaserEngineTests: XCTestCase {
         p.fattyFish = "0"
 
         let ids = TeaserEngine.teasers(for: p).map(\.id)
-        XCTAssertEqual(ids, ["vitD", "magnesium", "iron", "b12", "omega3"])
+        XCTAssertEqual(ids, ["vitD", "iron", "b12", "omega3"])
         XCTAssertEqual(ids, TeaserEngine.teasers(for: p).map(\.id), "Same profile must always produce the same teasers")
     }
 
