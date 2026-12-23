@@ -547,7 +547,9 @@ struct FilmMoteur {
             let q = cp ? [0, Self.centreY] : foyer(av, t)
             let d = (cp ? av.s[0].scene.de : av.s[av.s.count - 1].scene.a).map { $0 / 100 } ?? 0
             let Rp = fMel(cp ? Self.rayons[av.rang] : Self.rayonJauge, Self.rayons[av.rang] * 1.16, g)
-            let x = fMel(q[0], 0, g), y = fMel(q[1], Self.centreY, g), e = fMel(cp ? 0.0110 : 0.0080, 0.0110, g), o = (1 - 0.82 * g) * dis
+            let x = fMel(q[0], 0, g), y = fMel(q[1], Self.centreY, g), e = fMel(cp ? 0.0110 : 0.0080, 0.0110, g)
+            let reprise: Double = ap != nil && ap?.film == nil ? 1 - fDs(t, T1 - 0.95, T1 - 0.5) : 1   // le plan suivant n'a pas cet anneau
+            let o = (1 - 0.82 * g) * dis * reprise
             anneau(&E, x, y, Rp, e, 0, fMel(d, part(av.rang), g), o, o, Self.teintes[av.rang])
             if cp { anneau(&E, x, y, Rp, e, -d * Self.tour, 0.9999 - d, 0.62 * (1 - g) * dis, 0, Self.plein) }
         }
@@ -603,9 +605,13 @@ struct FilmMoteur {
     private func saisons(_ p: FilmPlan, _ t: Double, _ E: inout FilmEtat, yh: Double, I: Double) {
         let T0 = p.t0, T1 = p.t1, d = T1 - T0, a = T0 + 0.15, b = T0 + 0.74 * d
         let s = Self.ciel(declinaison: Self.declinaison(t, a, b), angleHoraire: fMel(-62, 26, fSeg(t, T0 - 0.15, T0 + 0.98 * d)))
-        let suit = avant(p)?.v == "horizon", k = fDs(t, T0 - 0.5, T0 + 0.35)
-        let present = fMel(suit ? 0.55 : 0, 1, k) * fMel(1, 0.8, fSeg(t, T0 + 0.2 * d, T0 + 0.8 * d)) * I
-        E.soleil = SIMD4(fMel(suit ? 0 : s.x, s.x, k), fMel(suit ? yh - 0.03 : yh + s.y, yh + s.y, k), 0.0235, present)
+        let av = avant(p), suit = av?.v == "horizon", k = fDs(t, T0 - 0.5, T0 + 0.35)
+        // l'horizon n'a dit qu'une phrase : son soleil est resté haut
+        let haut = suit && av?.s.count == 1
+        let avantY: Double = suit ? yh + (haut ? 0.062 : -0.03) : yh + s.y
+        let avantOp: Double = haut ? 1 : (suit ? 0.55 : 0)
+        let present = fMel(avantOp, 1, k) * fMel(1, 0.8, fSeg(t, T0 + 0.2 * d, T0 + 0.8 * d)) * I
+        E.soleil = SIMD4(fMel(suit ? 0 : s.x, s.x, k), fMel(avantY, yh + s.y, k), 0.0235, present)
         let arrivees = Self.mois.map { mois -> Double in
             if mois.declinaison == 23.4 { return T0 + 0.25 }
             var x = a, y = b
@@ -666,6 +672,12 @@ struct FilmMoteur {
         let R3 = Self.rayons[2], s = fLogm(1, Self.rayonHorizon / R3, z), cy = fMel(Self.centreY + R3, Self.horizonY + 0.02, z) - R3 * s
         let kh = fDs(z, 0.25, 0.95), th = fMel(0.0110, 0.0009, fDou(z * 1.15)), g = 1 - fDs(z, 0.05, 0.5)
         let bat = 1 + 0.35 * sin(max(0, t - T0 - 0.85) * 6) * (1 - z)
+        // après un complément, son anneau passe la main
+        if let av = avant(p), av.v == "complement" {
+            let n = E.anneaux.count
+            complement(av, t, &E, R: Self.rayons[av.rang], cy: Self.centreY, th: 0.0110, z: 0, I: 1)
+            for i in n..<E.anneaux.count { E.anneaux[i].eclat *= 1 - a; E.anneaux[i].piste *= 1 - a }
+        }
         E.nuit = max(E.nuit, a)
         for i in 0..<2 { anneau(&E, 0, cy, Self.rayons[i] * s, th, 0, part(i), a * g, a * g, Self.teintes[i]) }
         anneau(&E, 0, cy, R3 * s, th, part(2) * Double.pi * z, part(2), a * (1 - 0.75 * kh) * bat, a * (1 - kh), teinte(Self.corail, Self.orange, kh))

@@ -128,7 +128,7 @@ struct FilmImage<Clip: View, Ciel: View>: View {
     private func colonne(_ c: FilmColonne) -> some View {
         if let a = anneau(c.i) {
             VStack(spacing: 0) {
-                chiffre(c.pct, FilmTeintes.de(a.id))
+                chiffre(c.pct, FilmTeintes.anneau(c.i))
                 ZStack {
                     legende(a.nom).opacity(1 - fDs(c.z, 0, 0.4))
                     legende(sous).opacity(fDs(c.z, 0.6, 1))
@@ -136,15 +136,21 @@ struct FilmImage<Clip: View, Ciel: View>: View {
             }
             .scaleEffect(1 + 0.45 * c.z)
             .opacity(c.op)
-            .position(x: fMel(220 + 320 * Double(c.i), 540, c.z) * e, y: (1818 + (calme ? 0 : c.monte * 40) - 628 * c.z) * e)
+            .position(x: fMel(placeDeColonne(c.i), 540, c.z) * e, y: (1818 + (calme ? 0 : c.monte * 40) - 628 * c.z) * e)
         }
+    }
+
+    /// Une, deux ou trois colonnes, toujours centrées.
+    private func placeDeColonne(_ i: Int) -> Double {
+        let n = moteur.scenes[1].scene.anneaux?.count ?? 3
+        return 540 + 320 * (Double(i) - Double(n - 1) / 2)
     }
 
     @ViewBuilder
     private func centre(_ c: FilmCentre) -> some View {
-        if let a = anneau(c.rang) {
+        if anneau(c.rang) != nil {
             VStack(spacing: 0) {
-                chiffre(c.pct, FilmTeintes.de(a.id))
+                chiffre(c.pct, FilmTeintes.anneau(c.rang))
                 if !c.petit { legende(sous) }
             }
             .scaleEffect(c.petit ? 1 : 1.45)
@@ -199,7 +205,8 @@ struct FilmImage<Clip: View, Ciel: View>: View {
     }
 
     private func chapitre(_ c: FilmChapitre) -> some View {
-        let teinte = FilmTeintes.de(c.apport)
+        let L = moteur.scenes[1].scene.anneaux ?? []
+        let teinte = FilmTeintes.anneau(L.firstIndex { $0.id == c.apport } ?? 0)
         return HStack(spacing: 20 * e) {
             Circle().fill(teinte)
                 .frame(width: 20 * e, height: 20 * e)

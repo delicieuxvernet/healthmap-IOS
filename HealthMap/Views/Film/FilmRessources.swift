@@ -46,9 +46,9 @@ enum FilmTeintes {
     static let nuit = Color(hex: "050201")
     static let voile = Color(hex: "080301")
     static let texte = Color(hex: "FFF7EE")
-    static let vitamineD = Color(hex: "FF8A2E")
-    static let omega3 = Color(hex: "FFC24A")
-    static let fibres = Color(hex: "FF6A5A")
+    static let premier = Color(hex: "FF8A2E")
+    static let deuxieme = Color(hex: "FFC24A")
+    static let troisieme = Color(hex: "FF6A5A")
     static let jauge = Color(hex: "FFD98A")
     static let atteint = Color(hex: "A6E07E")
     static let arc = Color(hex: "FFE2BC")
@@ -58,11 +58,9 @@ enum FilmTeintes {
     static let accentFonce = Color(hex: "FF6E14")
     static let boutonBas = Color(hex: "F2701F")
 
-    static func de(_ apport: String?) -> Color {
-        switch apport {
-        case "omega3": return omega3
-        case "fiber": return fibres
-        default: return vitamineD
-        }
+    /// Un chiffre porte la couleur de son anneau : du plus bas (dehors) au
+    /// moins bas (dedans).
+    static func anneau(_ rang: Int) -> Color {
+        [premier, deuxieme, troisieme][max(0, min(2, rang))]
     }
 }
