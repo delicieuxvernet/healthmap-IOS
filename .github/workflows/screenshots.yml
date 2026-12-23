@@ -36,7 +36,7 @@ permissions:
 
 jobs:
   screenshots:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
 
     env:
@@ -47,10 +47,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          fetch-depth: 3
           ref: ${{ inputs.ref != '' && inputs.ref || github.ref }}
 
-      - name: Select Xcode 26.2
-        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Verify Xcode 27
+        run: xcodebuild -version | grep -E '^Xcode 27([.]|$)'
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -147,15 +148,30 @@ jobs:
           if [ -n "$SEULEMENT" ]; then
             FILTRE=(-only-testing:"HealthMapUITests/ScreenshotsUITests/$SEULEMENT")
           fi
-          xcodebuild test \
+          test "$SEULEMENT" = "test12_DefilementJournal"
+          # Même simulateur, animations et mode de compilation pour les deux versions.
+          for serie in reference correctif; do
+          echo "=== Mesure Journal $serie ==="
+          if [ "$serie" = "reference" ]; then
+            REV=b08e76582977d6a883826dd51525f5ff90d66b60
+            RESULTAT="$RUNNER_TEMP/Reference.xcresult"
+          else
+            REV=HEAD
+            RESULTAT="$RUNNER_TEMP/Screenshots.xcresult"
+          fi
+          for fichier in HealthMap/App/ContentView.swift HealthMap/Views/MealScan/{EcouteDictee,JournalComponents,MealScanView}.swift HealthMap/Views/Shared/KiwiVerre.swift; do
+            git show "$REV:$fichier" > "$fichier"
+          done
+          xcodebuild test -parallel-testing-enabled NO \
             -project HealthMap.xcodeproj \
             -scheme HealthMapScreenshots \
             "${FILTRE[@]}" \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
-            -resultBundlePath "$RUNNER_TEMP/Screenshots.xcresult" \
+            -resultBundlePath "$RESULTAT" \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 600 \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO || echo "::warning::Des tests UI ont échoué, les captures disponibles sont tout de même publiées"
+          done
 
       - name: Extract screenshots from xcresult
         if: always()
