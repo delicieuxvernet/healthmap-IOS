@@ -60,6 +60,34 @@ final class ScreenshotsUITests: XCTestCase {
         }
     }
 
+    // Mesure dédiée, déclenchée à la demande sur le même simulateur que le
+    // parcours connecté. Aucun ajout, aucune écriture dans le journal.
+    func test12_DefilementJournal() throws {
+        guard ProcessInfo.processInfo.environment["MESURE_JOURNAL"] == "1" else {
+            throw XCTSkip("Mesure du défilement à la demande")
+        }
+        app = XCUIApplication()
+        app.launchArguments += ["-hasSeenOnboarding", "YES", "-hasSeenTabTour", "YES", "-hasSeenScanTour", "YES", "-kiwioCaptures", "YES"]
+        let env = ProcessInfo.processInfo.environment
+        app.launchEnvironment["SCREENSHOT_EMAIL"] = env["SCREENSHOT_EMAIL"] ?? ""
+        app.launchEnvironment["SCREENSHOT_PASSWORD"] = env["SCREENSHOT_PASSWORD"] ?? ""
+        app.launch()
+        connecterSiBesoin()
+        XCTAssertTrue(app.buttons["tab.progres"].waitForExistence(timeout: 120))
+        attendreChargement()
+        let dicter = app.buttons["journal.dicter"].firstMatch
+        XCTAssertTrue(dicter.waitForExistence(timeout: 15))
+        snap("60-journal-depart")
+        let options = XCTMeasureOptions()
+        options.iterationCount = 4
+        measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric], options: options) {
+            app.swipeUp(velocity: .fast)
+            app.swipeDown(velocity: .fast)
+        }
+        XCTAssertTrue(dicter.isHittable)
+        snap("61-journal-retour")
+    }
+
     // MARK: - 2. Parcours connecté : les cinq onglets et leurs feuilles
 
     func test02_ParcoursConnecte() throws {

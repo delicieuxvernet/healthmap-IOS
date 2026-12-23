@@ -18,6 +18,19 @@ import SwiftUI
 @MainActor
 final class MotionDicteeTests: XCTestCase {
 
+    func testLeDoigtPeutBougerUnPeuSurDicter() {
+        XCTAssertFalse(AppuiDicter.estUnDefilement(.zero))
+        XCTAssertFalse(AppuiDicter.estUnDefilement(CGSize(width: -6, height: 8)))
+    }
+
+    func testLeDefilementPrimeDansLesQuatreDirections() {
+        let seuil = AppuiDicter.toleranceDeBouge
+        for distance in [seuil, -seuil, 3 * seuil, -3 * seuil] {
+            XCTAssertTrue(AppuiDicter.estUnDefilement(CGSize(width: distance, height: 0)))
+            XCTAssertTrue(AppuiDicter.estUnDefilement(CGSize(width: 0, height: distance)))
+        }
+    }
+
     /// La surcouche d'un téléphone de 393 × 852, zone sûre retirée (59 pt en
     /// haut, 34 en bas) : c'est le repère dans lequel la scène se dessine.
     private let zoneSure = CGSize(width: 393, height: 759)

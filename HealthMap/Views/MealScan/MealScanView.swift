@@ -551,6 +551,7 @@ struct JournalView: View {
                 }
                 // Appui maintenu : la page ne défile pas sous le doigt qui glisse
                 // pour verrouiller ou pour jeter.
+                .modifier(DefilementJournal())
                 .scrollDisabled(dicteeEnCours && !dicteeVerrouillee)
                 // Une puce d'en-tête vient de viser une carte : la page y glisse.
                 .onChange(of: ancreDemandee) { _, ancre in
@@ -814,6 +815,7 @@ struct JournalView: View {
                         puceAnalyses
                     }
                 }
+                .groupeVerreJournal()
                 .padding(.horizontal, DS.marge)
             }
             // L'ombre du verre déborde de la rangée : elle ne doit pas être rognée.
@@ -925,15 +927,16 @@ struct JournalView: View {
     private var bilanDuJour: some View {
         let actives = isTodaySelected ? activeEnergyToday : nil
         let objectif = mesures.macros?.calories
+        let lignes = lignesMacros
         JournalBilanCourt(energie: journal.dayCalories,
                           budget: objectif.map { $0 + (actives ?? 0) },
-                          lignes: lignesMacros, repas: journal.dayMeals, ajout: ajoutRecent,
+                          lignes: lignes, repas: journal.dayMeals, ajout: ajoutRecent,
                           ouvert: $bilanDeplie)
             .padding(.top, DS.interCarte)
         if bilanDeplie {
             JournalEnergieCard(
                 consommees: journal.dayCalories, objectif: objectif, depensees: actives,
-                isToday: isTodaySelected, macros: lignesMacros, santeLiee: healthLinked,
+                isToday: isTodaySelected, macros: lignes, santeLiee: healthLinked,
                 onActivite: {
                     HapticService.shared.tap()
                     showActivite = true
@@ -995,15 +998,16 @@ struct JournalView: View {
 
                 // Réservé au Premium, comme toute la partie micronutriments :
                 // le bandeau nomme les apports bas.
-                if !dashboardVM.premiumVisible, let premiere = tableauMicros.alertes.first {
-                    JournalMicrosAlerte(alertes: tableauMicros.alertes) {
+                let tableau = tableauMicros
+                if !dashboardVM.premiumVisible, let premiere = tableau.alertes.first {
+                    JournalMicrosAlerte(alertes: tableau.alertes) {
                         HapticService.shared.tap()
                         ouvrirMicro(premiere)
                     }
                     .padding(.top, 14)
                 }
 
-                microsSection
+                microsSection(tableau)
 
                 poidsEtEau
 
@@ -1147,7 +1151,7 @@ struct JournalView: View {
     /// libellé de catégorie (maquette), il n'y a plus de titre de section
     /// au-dessus d'elle.
     @ViewBuilder
-    private var microsSection: some View {
+    private func microsSection(_ tableau: TableauMicros) -> some View {
         if dashboardVM.premiumVisible {
             // Porte Premium (décision d'Arthur du 1er octobre 2026) : en
             // gratuit, la page d'un micronutriment n'est pas atteignable. Depuis le 7
@@ -1155,7 +1159,7 @@ struct JournalView: View {
             // lit, noms nets, et chaque ligne dit « Débloquer avec Premium » ;
             // aucun chiffre de la personne n'est affiché.
             JournalMicrosCard(
-                tableau: tableauMicros,
+                tableau: tableau,
                 onLigne: { _ in porteMicros = true },
                 verrouille: true,
                 titrePorte: PremiumOffre.titreEssai(offerings: subscriptionService.offerings,
@@ -1167,7 +1171,7 @@ struct JournalView: View {
                 PaywallView(source: "journal_micros")
             }
         } else {
-            JournalMicrosCard(tableau: tableauMicros) { ligne in
+            JournalMicrosCard(tableau: tableau) { ligne in
                 HapticService.shared.tap()
                 ouvrirMicro(ligne)
             }

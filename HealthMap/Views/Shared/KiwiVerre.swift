@@ -256,6 +256,7 @@ extension EnvironmentValues {
 /// profil d'un disque flouté), aucun filtre de flou. À l'arrêt hors écran, sous
 /// « Réduire les animations » et en mode économie d'énergie.
 struct VerreFond: View {
+    @Environment(ActiviteJournal.self) private var activiteJournal: ActiviteJournal?
     /// Teinte imposée. `nil` : celle de l'environnement.
     var teinte: VerreTeinte? = nil
 
@@ -283,6 +284,7 @@ struct VerreFond: View {
     /// Le fond ne se redessine plus en continu.
     private var fige: Bool {
         reduceMotion || economie || !estOngletActif || scenePhase != .active
+            || activiteJournal?.defilementEnCours == true
     }
 
     /// Le fondu de teinte est sauté (aucune horloge ne le ferait avancer).

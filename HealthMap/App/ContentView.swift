@@ -285,10 +285,11 @@ struct MainTabView: View {
     /// Onglets déjà montés. Au lancement, seul le Journal (l'accueil) l'est : les
     /// quatre autres se montaient aussi, et chacun lançait ses chargements
     /// (rappels, relecture du journal, analyse du Plan) pendant que le Journal
-    /// n'était même pas dessiné. Ils se montent 1,2 s après l'accueil, ou au
+    /// n'était même pas dessiné. Ils se montent un à un au repos, ou au
     /// premier toucher sur leur onglet, et restent ensuite montés pour garder
     /// position de défilement et données (voir `monterLesAutresOnglets`).
     @State private var ongletsMontes: Set<Tab> = [.journal]
+    @State private var activiteJournal = ActiviteJournal()
 
     /// Shown when a notification or deep link asks us to surface the paywall
     /// (e.g. renewal reminder, upsell). Kept separate from the `Profil` tab
@@ -503,9 +504,18 @@ struct MainTabView: View {
     /// que l'utilisateur voie la différence (un onglet touché avant se monte à ce
     /// moment-là).
     private func monterLesAutresOnglets() async {
-        try? await Task.sleep(for: .milliseconds(1200))
-        guard !Task.isCancelled else { return }
-        ongletsMontes = Set(Tab.allCases)
+        do {
+            try await Task.sleep(for: .milliseconds(1200))
+            for onglet in Tab.allCases where !ongletsMontes.contains(onglet) {
+                // Sans abonnement du conteneur des cinq pages à la position de défilement.
+                while activiteJournal.defilementEnCours {
+                    try await Task.sleep(for: .milliseconds(250))
+                }
+                try Task.checkCancellation()
+                if !ongletsMontes.contains(onglet) { ongletsMontes.insert(onglet) }
+                try await Task.sleep(for: .milliseconds(400))
+            }
+        } catch { return }
     }
 
     private var mainInterface: some View {
@@ -550,11 +560,13 @@ struct MainTabView: View {
         }
         // La teinte du fond suit l'onglet, pour toute la hiérarchie (pages
         // poussées et feuilles comprises).
+        .environment(activiteJournal)
         .environment(\.verreTeinte, selectedTab.teinteVerre)
         // Les cinq onglets restent montés : `onAppear` ne se déclenche qu'une
         // fois, au lancement. Un écran qui rejoue une entrée à chaque visite
         // (le graphe du Plan, qui met aussi son horloge en pause) a besoin de ce signal-là.
         .onChange(of: selectedTab) { _, nouvel in
+            activiteJournal.defilementEnCours = false
             NotificationCenter.default.post(
                 name: .healthmapTabDidChange,
                 object: nouvel.route
@@ -668,8 +680,9 @@ struct MainTabView: View {
             GeometryReader { proxy in
                 TutorielOverlayPrincipal(service: tutoriel, ancres: ancres, proxy: proxy,
                                          journalVisible: selectedTab == .journal)
-                EcouteSurcouche(cadreBouton: ancres[.boutonDicter].map { proxy[$0] },
-                                taille: proxy.size)
+                EcouteSurcouche(taille: proxy.size) {
+                    ancres[.boutonDicter].map { proxy[$0] }
+                }
             }
         }
         // La gratification après un ajout : surcouche de la racine (le Journal
