@@ -232,6 +232,11 @@ extension Color {
     static let dsFeuilleOpaque = Color(hex: "FFFAF4")
     /// Pastille de l'avatar (Réglages), pastille d'un conseil numéroté.
     static let dsAccentPale = Color(hex: "FFE6D2")
+    /// Ce qu'un geste ajouterait à un apport (anneau, barre) : la pêche, entre
+    /// l'orange d'aujourd'hui et la piste vide. Objet graphique, jamais du texte.
+    static let dsGain = Color(hex: "FFC08A")
+    /// Encart d'une étude, posé dans une carte de verre.
+    static let dsEncart = Color(hex: "FFF1E2")
 
     // Statut (jauges seulement).
 

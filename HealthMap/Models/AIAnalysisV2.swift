@@ -21,9 +21,11 @@ struct AIAnalysisV2: Codable {
     var plan: PlanV2?              // consommé à la vague V4
     var complements: ComplementsV2? // consommé à la vague V4
     var meta: MetaV2?
+    /// L'étude du profil, calculée par le serveur (`EtudeProfil.swift`).
+    var etude: EtudeProfil?
 
     enum CodingKeys: String, CodingKey {
-        case contract, score, besoinsNourris, bilan, plan, complements, meta
+        case contract, score, besoinsNourris, bilan, plan, complements, meta, etude
     }
 
     /// Validation minimale : le bilan est exploitable si au moins un apport
@@ -98,9 +100,11 @@ struct ApportV2: Codable, Identifiable {
     var tipBold: String?           // ≤55
     var tipRest: String?           // ≤80
     var aliments: [AlimentV2]?     // 3 aliments
+    /// Ce qui joue sur cet apport chez cette personne, et les gestes chiffrés.
+    var etude: EtudeApport?
 
     enum CodingKeys: String, CodingKey {
-        case id, nom, statut, pctBesoin, why, tipBold, tipRest, aliments
+        case id, nom, statut, pctBesoin, why, tipBold, tipRest, aliments, etude
     }
 }
 
@@ -329,7 +333,8 @@ struct MetaV2: Codable {
 // MARK: - Helpers de décodage tolérant (copie locale — les helpers de
 // AIAnalysis.swift sont `private` à leur fichier ; noms distincts pour
 // éviter toute ambiguïté). `LossyDecodableArray` (internal) est réutilisé.
-private extension KeyedDecodingContainer {
+// Internes au module : `EtudeProfil.swift` décode avec les mêmes.
+extension KeyedDecodingContainer {
     /// Décodage indulgent : clé absente, valeur null OU type inattendu → nil.
     func v2Lenient<T: Decodable>(_ key: Key) -> T? {
         (try? decodeIfPresent(T.self, forKey: key)) ?? nil
@@ -379,6 +384,7 @@ extension AIAnalysisV2 {
         plan = c.v2Lenient(.plan)
         complements = c.v2Lenient(.complements)
         meta = c.v2Lenient(.meta)
+        etude = c.v2Lenient(.etude)
     }
 }
 
@@ -404,6 +410,7 @@ extension ApportV2 {
         tipBold = c.v2Lenient(.tipBold)
         tipRest = c.v2Lenient(.tipRest)
         aliments = c.v2LenientArray(.aliments)
+        etude = c.v2Lenient(.etude)
     }
 }
 

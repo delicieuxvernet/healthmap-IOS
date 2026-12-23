@@ -188,10 +188,11 @@ private func planApportTopic(_ n: EnrichedNutrient, statut: StatutApport? = nil,
             asset: food.asset,
             label: food.label,
             note: "Riche en \(def.label.lowercased())",
-            qty: "1 portion par jour",
-            moment: quand.isEmpty ? "Au repas principal" : quand,
-            cuisson: "Cuisson douce pour préserver les apports",
-            astuce: n.synergie?.isEmpty == false ? n.synergie! : "À associer à une source de vitamine C"
+            // Rien d'inventé : un champ vide n'est pas affiché.
+            qty: "",
+            moment: quand,
+            cuisson: "",
+            astuce: n.synergie ?? ""
         )
     }
 
