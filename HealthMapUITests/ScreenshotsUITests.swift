@@ -339,6 +339,57 @@ final class ScreenshotsUITests: XCTestCase {
         }
     }
 
+    // MARK: - 13. Tutoriel après le premier repas (écran figé de la 2.1.0)
+    //
+    // Le compte d'audit n'ajoute aucun repas : l'étape est posée par un
+    // argument de lancement. Dans les deux cas, la personne doit garder une
+    // sortie sous le doigt.
+
+    func test13_TutorielApresLePremierRepas() throws {
+        let env = ProcessInfo.processInfo.environment
+        func lancer(_ arguments: [String]) {
+            app = XCUIApplication()
+            app.launchArguments += ["-hasSeenOnboarding", "YES", "-hasSeenTabTour", "YES", "-hasSeenScanTour", "YES",
+                                    "-kiwioCaptures", "YES"] + arguments
+            app.launchEnvironment["SCREENSHOT_EMAIL"] = env["SCREENSHOT_EMAIL"] ?? ""
+            app.launchEnvironment["SCREENSHOT_PASSWORD"] = env["SCREENSHOT_PASSWORD"] ?? ""
+            app.launch()
+            connecterSiBesoin()
+            XCTAssertTrue(app.buttons["tab.progres"].waitForExistence(timeout: 120))
+            attendreChargement()
+        }
+
+        // 1. L'app est relancée alors que l'étape 5 était mémorisée.
+        lancer(["-tutoriel.premier.etape", "5"])
+        sleep(6)
+        snap("84-tutoriel-relance")
+        let compris = app.buttons["J'ai compris"].firstMatch
+        let passer = app.buttons["Passer"].firstMatch
+        XCTAssertTrue((compris.exists && compris.isHittable) || (passer.exists && passer.isHittable),
+                      "aucune sortie du tutoriel à la relance")
+        if compris.exists, compris.isHittable {
+            compris.tap()
+            sleep(1)
+            XCTAssertTrue(app.buttons["journal.dicter"].firstMatch.isHittable, "le Journal reste bloqué")
+        }
+        app.terminate()
+
+        // 2. L'étape 5 elle-même : la page amène la carte des apports.
+        lancer(["-captureTutoriel", "YES", "-captureTutorielEtape", "5"])
+        XCTAssertTrue(app.staticTexts["Voilà pourquoi tu es là"].waitForExistence(timeout: 20))
+        sleep(5)
+        snap("85-tutoriel-apports")
+        let sortie = app.buttons["Passer"].firstMatch
+        XCTAssertTrue(sortie.exists && sortie.isHittable, "« Passer » n'est pas à l'écran")
+        if sortie.exists, sortie.isHittable {
+            sortie.tap()
+            sleep(1)
+            app.swipeDown(velocity: .fast)
+            sleep(1)
+            snap("86-tutoriel-ferme")
+        }
+    }
+
     // MARK: - 10. Récap du jour (sphères de verre, hook DEBUG `-captureRecapDuJour`)
     //
     // Les trois cas de la maquette v5.1, sans réseau ni écriture : deux

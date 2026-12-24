@@ -20,7 +20,17 @@ import SwiftUI
 //   • un seul geste attendu par étape ;
 //   • le voile ne bloque que ce qui n'est pas la cible ;
 //   • l'étape franchie se marque dans UserDefaults (reprise si l'app est tuée) ;
-//   • relançable depuis Réglages.
+//   • relançable depuis Réglages ;
+//   • jamais d'écran sans issue : le voile ne tombe que si la cible est
+//     vraiment à l'écran, et la bulle (donc « Passer ») y tient toujours en
+//     entier (`TutorielGeometrie`).
+//
+// 24 décembre 2026 : la carte « Apports à suivre » est passée tout en bas du
+// Journal (refonte « À table », 2.1.0). L'étape 5 la visait hors de l'écran :
+// voile plein, défilement bloqué, « Passer » sous le bord du téléphone, et
+// l'étape mémorisée rejouait le blocage à chaque lancement. D'où les trois
+// verrous ci-dessus, le Journal qui amène lui-même la cible sous les yeux, et
+// la reprise de l'étape 5 qui va droit à la dernière.
 //
 // Les étapes 1, 2, 5 et 6 vivent en surcouche de MainTabView ; l'étape 4 dans
 // la feuille de dictée (une feuille est son propre arbre de vues, une surcouche
@@ -88,10 +98,18 @@ final class TutorielService: ObservableObject {
         } else if let reprise = TutorielEtape(rawValue: stocke) {
             // L'étape 4 vit dans une feuille fermée au relancement (et la 3
             // n'existe plus) : la reprise repart du bouton « Dicter ».
-            switch reprise {
-            case .dicter, .verifier: aller(.bouton)
-            default: aller(reprise)
-            }
+            aller(Self.reprise(depuis: reprise))
+        }
+    }
+
+    /// L'étape où reprendre un tutoriel interrompu. La 5 commente le repas
+    /// qu'on vient de noter : à la relance ce moment est passé, on finit sur
+    /// « la suite ».
+    nonisolated static func reprise(depuis etape: TutorielEtape) -> TutorielEtape {
+        switch etape {
+        case .dicter, .verifier: return .bouton
+        case .valeur: return .suite
+        case .bienvenue, .bouton, .suite: return etape
         }
     }
 
@@ -113,7 +131,8 @@ final class TutorielService: ObservableObject {
     func relancerPourCaptures() {
         guard !relancePourCapturesFaite, etape == nil else { return }
         relancePourCapturesFaite = true
-        aller(.bienvenue)
+        // `-captureTutorielEtape 5` ouvre directement une étape.
+        aller(TutorielEtape(rawValue: defauts.integer(forKey: "captureTutorielEtape")) ?? .bienvenue)
     }
     #endif
 
@@ -131,6 +150,9 @@ final class TutorielService: ObservableObject {
     /// valeur — elle n'existe pas sans repas — et on montre la suite.
     func dicteeAbandonnee() { if etape == .verifier { aller(.suite) } }
     func apportOuvert() { if etape == .valeur { aller(.suite) } }
+    /// Pas de carte d'apports sur le Journal (bilan absent ou en préparation) :
+    /// l'étape 5 n'a rien à montrer.
+    func valeurIndisponible() { if etape == .valeur { aller(.suite) } }
     /// Changer d'onglet pendant « la suite », c'est déjà explorer : le
     /// tutoriel a fini son travail.
     func ongletChange() { if etape == .suite { terminer() } }
@@ -164,13 +186,104 @@ extension View {
         anchorPreference(key: TutorielCibleKey.self, value: .bounds) { [cible: $0] }
     }
 
-    /// Variante conditionnelle (une seule vue d'une liste est la cible).
-    @ViewBuilder
+    /// Variante conditionnelle : la vue n'est une cible que pendant l'étape
+    /// qui la montre. Le reste du temps, sa position ne remonte pas à la racine
+    /// à chaque image du défilement.
     func cibleTutoriel(_ cible: TutorielCible, si condition: Bool) -> some View {
-        if condition {
-            cibleTutoriel(cible)
-        } else {
-            self
+        anchorPreference(key: TutorielCibleKey.self, value: .bounds) { condition ? [cible: $0] : [:] }
+    }
+}
+
+// MARK: - Géométrie (pure, testée)
+
+/// Où poser la bulle, et quand voiler l'écran. Des fonctions pures : elles
+/// portent la promesse « jamais d'écran sans issue ».
+enum TutorielGeometrie {
+    enum Cote { case dessus, dessous }
+
+    /// Air entre la bulle et la cible : la marge de la découpe, plus un peu.
+    static let ecart: CGFloat = 20
+    /// Marge entre la bulle et les bords de la zone utile.
+    static let margeDuBord: CGFloat = 12
+
+    /// La part visible de la cible dans la zone utile (l'écran moins la barre
+    /// d'onglets), ou `nil` si on n'en voit pas assez pour la toucher.
+    static func cibleVisible(_ cible: CGRect?, dans zone: CGRect) -> CGRect? {
+        guard let cible, !cible.isEmpty, !zone.isEmpty else { return nil }
+        let vue = cible.intersection(zone)
+        guard !vue.isNull, !vue.isEmpty else { return nil }
+        let assezHaute = vue.height >= min(cible.height * 0.6, zone.height * 0.5)
+        let assezLarge = vue.width >= cible.width * 0.6
+        return assezHaute && assezLarge ? vue : nil
+    }
+
+    /// Le haut de la bulle : du côté préféré si elle y tient, sinon de l'autre,
+    /// sinon là où il y a le plus de place. Toujours entière dans la zone ;
+    /// plus haute que la zone (très grands textes), elle se cale en haut, où
+    /// se trouve « Passer ».
+    static func hautDeLaBulle(
+        hauteur: CGFloat,
+        cible: CGRect?,
+        dans zone: CGRect,
+        prefere: Cote
+    ) -> CGFloat {
+        let haut = zone.minY + margeDuBord
+        let bas = max(haut, zone.maxY - margeDuBord - hauteur)
+        guard let cible else { return bas }
+
+        let dessus = cible.minY - ecart - hauteur
+        let dessous = cible.maxY + ecart
+        let tientDessus = dessus >= haut
+        let tientDessous = dessous <= bas
+        switch prefere {
+        case .dessus:
+            if tientDessus { return dessus }
+            if tientDessous { return dessous }
+        case .dessous:
+            if tientDessous { return dessous }
+            if tientDessus { return dessus }
+        }
+        return cible.minY - zone.minY >= zone.maxY - cible.maxY ? haut : bas
+    }
+
+    /// Les zones qui absorbent les touches : quatre rectangles autour du trou,
+    /// tout l'écran sans trou (carte de bienvenue). Un trou hors de l'écran ne
+    /// bloque RIEN : la personne garde sa page.
+    static func bloqueurs(autour trou: CGRect?, dans plein: CGRect) -> [CGRect] {
+        guard let trou else { return [plein] }
+        let vu = trou.intersection(plein)
+        guard !vu.isNull, !vu.isEmpty else { return [] }
+        return [
+            CGRect(x: 0, y: 0, width: plein.width, height: max(0, vu.minY)),
+            CGRect(x: 0, y: vu.maxY, width: plein.width, height: max(0, plein.height - vu.maxY)),
+            CGRect(x: 0, y: vu.minY, width: max(0, vu.minX), height: vu.height),
+            CGRect(x: vu.maxX, y: vu.minY, width: max(0, plein.width - vu.maxX), height: vu.height),
+        ].filter { $0.width > 0 && $0.height > 0 }
+    }
+}
+
+/// Pose la bulle avec `TutorielGeometrie`, sur sa vraie hauteur (le texte
+/// grossit avec les réglages d'iOS).
+private struct TutorielPlacement: Layout {
+    let cible: CGRect?
+    let zone: CGRect
+    let prefere: TutorielGeometrie.Cote
+    static let margeLaterale: CGFloat = 20
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions(by: zone.size)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let largeur = max(0, bounds.width - 2 * Self.margeLaterale)
+        for bulle in subviews {
+            let taille = bulle.sizeThatFits(ProposedViewSize(width: largeur, height: nil))
+            let y = TutorielGeometrie.hautDeLaBulle(hauteur: taille.height, cible: cible, dans: zone, prefere: prefere)
+            bulle.place(
+                at: CGPoint(x: bounds.minX + Self.margeLaterale, y: bounds.minY + y),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: largeur, height: taille.height)
+            )
         }
     }
 }
@@ -240,7 +353,7 @@ struct TutorielVoile: View {
                     .allowsHitTesting(false)
 
                 // Bloqueurs : tout sauf la découpe absorbe les touches.
-                ForEach(Array(bloqueurs(autour: trouElargi, dans: plein).enumerated()),
+                ForEach(Array(TutorielGeometrie.bloqueurs(autour: trouElargi, dans: plein).enumerated()),
                         id: \.offset) { _, zone in
                     Color.clear
                         .contentShape(Rectangle())
@@ -252,17 +365,6 @@ struct TutorielVoile: View {
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
-    }
-
-    /// Quatre rectangles autour du trou (ou un seul plein écran sans trou).
-    private func bloqueurs(autour trou: CGRect?, dans plein: CGRect) -> [CGRect] {
-        guard let trou = trou?.intersection(plein), !trou.isNull, !trou.isEmpty else { return [plein] }
-        return [
-            CGRect(x: 0, y: 0, width: plein.width, height: max(0, trou.minY)),
-            CGRect(x: 0, y: trou.maxY, width: plein.width, height: max(0, plein.height - trou.maxY)),
-            CGRect(x: 0, y: trou.minY, width: max(0, trou.minX), height: trou.height),
-            CGRect(x: trou.maxX, y: trou.minY, width: max(0, plein.width - trou.maxX), height: trou.height),
-        ].filter { $0.width > 0 && $0.height > 0 }
     }
 }
 
@@ -422,8 +524,9 @@ struct TutorielCarteBienvenue: View {
 // MARK: - Surcouche principale (étapes 1, 2, 5 et 6 — MainTabView)
 
 /// Posée après la barre d'onglets pour la couvrir aussi. Les cibles arrivent
-/// par `TutorielCibleKey` ; une cible absente de l'écran fait patienter la
-/// surcouche (voile plein, sans bulle trompeuse).
+/// par `TutorielCibleKey`. Une cible absente de l'écran ne voile et ne bloque
+/// rien : la bulle attend en bas, « Passer » compris, pendant que le Journal
+/// amène la cible (`JournalView.amenerLaCible`).
 struct TutorielOverlayPrincipal: View {
     @ObservedObject var service: TutorielService
     let ancres: [TutorielCible: Anchor<CGRect>]
@@ -434,17 +537,23 @@ struct TutorielOverlayPrincipal: View {
     var journalVisible: Bool = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Cadre de la cible en coordonnées globales (pour le voile).
-    private func cadre(_ cible: TutorielCible) -> CGRect? {
-        ancres[cible].map { rect in
-            let base = proxy.frame(in: .global).origin
-            return proxy[rect].offsetBy(dx: base.x, dy: base.y)
-        }
-    }
-
     /// Cadre de la cible dans le repère de la surcouche (pour poser la bulle).
     private func cadreLocal(_ cible: TutorielCible) -> CGRect? {
         ancres[cible].map { proxy[$0] }
+    }
+
+    /// Repère de la surcouche → coordonnées globales (celles du voile).
+    private func global(_ cadre: CGRect) -> CGRect {
+        let base = proxy.frame(in: .global).origin
+        return cadre.offsetBy(dx: base.x, dy: base.y)
+    }
+
+    private var ecran: CGRect { CGRect(origin: .zero, size: proxy.size) }
+
+    /// L'écran moins la barre d'onglets : ce que la page montre vraiment.
+    private var zoneDeLaPage: CGRect {
+        guard let barre = cadreLocal(.barreOnglets), barre.minY > 0 else { return ecran }
+        return CGRect(x: 0, y: 0, width: ecran.width, height: min(ecran.height, barre.minY))
     }
 
     /// Le cadre de la barre d'onglets comprend ses marges (12 pt de chaque
@@ -473,66 +582,62 @@ struct TutorielOverlayPrincipal: View {
         case .bienvenue:
             ZStack {
                 TutorielVoile(trou: nil)
-                TutorielCarteBienvenue(
-                    onCommencer: { service.commencer() },
-                    onPlusTard: { service.passer() }
-                )
-                .padding(.horizontal, 24)
+                // Aux très grands textes, la carte défile : ses deux boutons
+                // restent toujours atteignables.
+                ViewThatFits(in: .vertical) {
+                    carteDeBienvenue
+                    ScrollView { carteDeBienvenue.padding(.vertical, 12) }
+                        .scrollIndicators(.hidden)
+                }
             }
 
         case .bouton:
-            let trou = cadreLocal(.boutonDicter)
-            ZStack(alignment: .bottom) {
-                // Le bouton « Dicter » est une capsule de 60 pt : rayon 30, plus
-                // la marge de la découpe.
-                TutorielVoile(trou: cadre(.boutonDicter), forme: .arrondi(36), marge: 6)
+            // Le bouton « Dicter » a des coins de 30 pt : la découpe y ajoute sa
+            // marge.
+            etapeDuJournal(cible: .boutonDicter, forme: .arrondi(36), marge: 6, prefere: .dessus) {
                 TutorielBulle(
                     etape: etape,
                     titre: "Parle-lui comme à un ami",
                     texte: Text("Touche Dicter et dis simplement : « ce midi, 150 g de poulet rôti, une assiette de pâtes et un yaourt ». Donne les quantités si tu les connais, sinon on te les demandera."),
                     onPasser: { service.passer() }
                 )
-                .padding(.horizontal, 20)
-                .padding(.bottom, distanceSousLaCible(trou, defaut: 380))
             }
 
         case .valeur:
-            let trou = cadreLocal(.carteApports)
-            ZStack(alignment: .top) {
-                TutorielVoile(trou: cadre(.carteApports), forme: .arrondi(DS.rayonCarte + 4), marge: 4)
+            etapeDuJournal(cible: .carteApports, forme: .arrondi(DS.rayonCarte + 4), marge: 4, prefere: .dessous) {
                 TutorielBulle(
                     etape: etape,
                     titre: "Voilà pourquoi tu es là",
                     texte: Text("Pas seulement des calories : ce que ton repas couvre de tes besoins. Touche un apport pour savoir pourquoi il est bas et comment le remonter."),
                     onPasser: { service.passer() }
                 )
-                .padding(.horizontal, 20)
-                .padding(.top, max(12, (trou?.maxY ?? 120) + 12))
             }
 
         case .suite:
-            let trou = cadreLocal(.barreOnglets)
-            ZStack(alignment: .bottom) {
-                // La découpe épouse la capsule de verre de la barre, pas son
-                // cadre (qui compte ses marges).
-                TutorielVoile(
-                    trou: capsuleDeLaBarre(cadre(.barreOnglets)),
-                    forme: .arrondi(KiwiFloatingTabBar.barHeight),
-                    marge: 4
-                )
-                TutorielBulle(
-                    etape: etape,
-                    titre: "Reviens demain",
-                    texte: Text("Deux repas suivis et ")
-                        + Text("Progrès").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.dsTexte)
-                        + Text(" trace tes courbes. ")
-                        + Text("Plan").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.dsTexte)
-                        + Text(" te dira quoi changer, symptôme par symptôme."),
-                    actionTitre: "J'ai compris",
-                    action: { service.terminer() }
-                )
-                .padding(.horizontal, 20)
-                .padding(.bottom, distanceSousLaCible(trou, defaut: 120))
+            // La découpe épouse la capsule de verre de la barre, pas son cadre
+            // (qui compte ses marges).
+            let barre = capsuleDeLaBarre(cadreLocal(.barreOnglets))
+            ZStack {
+                if let barre {
+                    TutorielVoile(
+                        trou: global(barre),
+                        forme: .arrondi(KiwiFloatingTabBar.barHeight),
+                        marge: 4
+                    )
+                }
+                TutorielPlacement(cible: barre, zone: ecran, prefere: .dessus) {
+                    TutorielBulle(
+                        etape: etape,
+                        titre: "Reviens demain",
+                        texte: Text("Deux repas suivis et ")
+                            + Text("Progrès").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.dsTexte)
+                            + Text(" trace tes courbes. ")
+                            + Text("Plan").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.dsTexte)
+                            + Text(" te dira quoi changer, symptôme par symptôme."),
+                        actionTitre: "J'ai compris",
+                        action: { service.terminer() }
+                    )
+                }
             }
 
         case .dicter, .verifier:
@@ -541,13 +646,36 @@ struct TutorielOverlayPrincipal: View {
         }
     }
 
-    /// Espace entre le bas de l'écran et la bulle pour qu'elle se pose
-    /// au-dessus de la cible, jamais dessus.
-    private func distanceSousLaCible(_ trou: CGRect?, defaut: CGFloat) -> CGFloat {
-        guard let trou else { return defaut }
-        // 20 pt : la marge de la découpe, plus un peu d'air — la bulle ne
-        // doit jamais chevaucher la cible.
-        return max(20, proxy.size.height - trou.minY + 20)
+    private var carteDeBienvenue: some View {
+        TutorielCarteBienvenue(
+            onCommencer: { service.commencer() },
+            onPlusTard: { service.passer() }
+        )
+        .padding(.horizontal, 24)
+    }
+
+    /// Une étape qui montre un élément du Journal : le voile seulement quand
+    /// l'élément est à l'écran, la bulle toujours entière au-dessus de la barre.
+    private func etapeDuJournal<Bulle: View>(
+        cible: TutorielCible,
+        forme: TutorielDecoupe,
+        marge: CGFloat,
+        prefere: TutorielGeometrie.Cote,
+        @ViewBuilder bulle: () -> Bulle
+    ) -> some View {
+        let zone = zoneDeLaPage
+        let vue = TutorielGeometrie.cibleVisible(cadreLocal(cible), dans: zone)
+        let contenuDeLaBulle = bulle()
+        return ZStack {
+            if let vue {
+                TutorielVoile(trou: global(vue), forme: forme, marge: marge)
+                    .transition(.opacity)
+            }
+            TutorielPlacement(cible: vue, zone: zone, prefere: prefere) {
+                contenuDeLaBulle
+            }
+        }
+        .animation(reduceMotion ? nil : .kiwiSnap, value: vue == nil)
     }
 }
 
