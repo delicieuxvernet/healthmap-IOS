@@ -502,20 +502,27 @@ struct MainTabView: View {
     /// Les quatre autres onglets se montent une fois l'accueil affiché : l'attente
     /// laisse le Journal finir son premier dessin et son premier chargement, sans
     /// que l'utilisateur voie la différence (un onglet touché avant se monte à ce
-    /// moment-là).
+    /// moment-là). Construire un onglet occupe le fil principal un instant : un
+    /// par un, et seulement quand rien ne bouge depuis une seconde.
     private func monterLesAutresOnglets() async {
         do {
             try await Task.sleep(for: .milliseconds(1200))
             for onglet in Tab.allCases where !ongletsMontes.contains(onglet) {
-                // Sans abonnement du conteneur des cinq pages à la position de défilement.
-                while activiteJournal.defilementEnCours {
-                    try await Task.sleep(for: .milliseconds(250))
-                }
-                try Task.checkCancellation()
+                try await attendreLeCalme()
                 if !ongletsMontes.contains(onglet) { ongletsMontes.insert(onglet) }
-                try await Task.sleep(for: .milliseconds(400))
             }
         } catch { return }
+    }
+
+    /// Une seconde sans défilement ni dictée. Lu à intervalles, sans abonner le
+    /// conteneur des cinq pages à la position de défilement.
+    private func attendreLeCalme() async throws {
+        var releves = 0
+        while releves < 5 {
+            try await Task.sleep(for: .milliseconds(200))
+            let occupe = activiteJournal.defilementEnCours || EcouteCentre.partage.phase != .repos
+            releves = occupe ? 0 : releves + 1
+        }
     }
 
     private var mainInterface: some View {
@@ -524,8 +531,9 @@ struct MainTabView: View {
                 // Le fond de verre, une fois pour les cinq onglets : il reste
                 // en place pendant que les pages glissent, et sa teinte fond
                 // vers celle de l'onglet courant. Chaque page peint le même
-                // (mêmes halos au même instant) : aucune couture.
-                VerreFond()
+                // (mêmes halos au même instant) : aucune couture. Celui-ci ne
+                // se voit que pendant une transition : il reste immobile.
+                VerreFond(immobile: true)
                 ForEach(Tab.allCases) { tab in
                     let actif = tab == selectedTab
                     Group {

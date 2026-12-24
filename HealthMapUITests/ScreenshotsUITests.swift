@@ -339,6 +339,85 @@ final class ScreenshotsUITests: XCTestCase {
         }
     }
 
+    // MARK: - 13. Tutoriel après le premier repas (écran figé de la 2.1.0)
+    //
+    // Le compte d'audit n'ajoute aucun repas : l'étape est posée par un
+    // argument de lancement. Dans les deux cas, la personne doit garder une
+    // sortie sous le doigt.
+
+    func test13_TutorielApresLePremierRepas() throws {
+        let env = ProcessInfo.processInfo.environment
+        func lancer(_ arguments: [String]) {
+            app = XCUIApplication()
+            app.launchArguments += ["-hasSeenOnboarding", "YES", "-hasSeenTabTour", "YES", "-hasSeenScanTour", "YES",
+                                    "-kiwioCaptures", "YES"] + arguments
+            app.launchEnvironment["SCREENSHOT_EMAIL"] = env["SCREENSHOT_EMAIL"] ?? ""
+            app.launchEnvironment["SCREENSHOT_PASSWORD"] = env["SCREENSHOT_PASSWORD"] ?? ""
+            app.launch()
+            connecterSiBesoin()
+            XCTAssertTrue(app.buttons["tab.progres"].waitForExistence(timeout: 120))
+            attendreChargement()
+        }
+
+        // 1. L'app est relancée alors que l'étape 5 était mémorisée.
+        lancer(["-tutoriel.premier.etape", "5"])
+        sleep(6)
+        snap("84-tutoriel-relance")
+        let compris = app.buttons["J'ai compris"].firstMatch
+        let passer = app.buttons["Passer"].firstMatch
+        XCTAssertTrue((compris.exists && compris.isHittable) || (passer.exists && passer.isHittable),
+                      "aucune sortie du tutoriel à la relance")
+        if compris.exists, compris.isHittable {
+            compris.tap()
+            sleep(1)
+            XCTAssertTrue(app.buttons["journal.dicter"].firstMatch.isHittable, "le Journal reste bloqué")
+        }
+        app.terminate()
+
+        // 2. L'étape 5 elle-même : la page amène la carte des apports, et
+        // « Passer » doit RÉPONDRE, pas seulement se voir. Le voile arrive
+        // après la bulle : ses bloqueurs avalaient le toucher.
+        let bulleValeur = "Voilà pourquoi tu es là"
+        lancer(["-captureTutoriel", "YES", "-captureTutorielEtape", "5"])
+        XCTAssertTrue(app.staticTexts[bulleValeur].waitForExistence(timeout: 20))
+        sleep(5)
+        snap("85-tutoriel-apports")
+        let sortie = app.buttons["Passer"].firstMatch
+        XCTAssertTrue(sortie.exists && sortie.isHittable, "« Passer » n'est pas à l'écran")
+        if sortie.exists { taper(sortie) }
+        XCTAssertTrue(app.staticTexts[bulleValeur].waitForNonExistence(timeout: 6),
+                      "« Passer » ne ferme pas l'étape des apports")
+        app.swipeDown(velocity: .fast)
+        sleep(1)
+        snap("86-tutoriel-ferme")
+        app.terminate()
+
+        // 3. La même étape, par le geste attendu : toucher un apport.
+        lancer(["-captureTutoriel", "YES", "-captureTutorielEtape", "5"])
+        XCTAssertTrue(app.staticTexts[bulleValeur].waitForExistence(timeout: 20))
+        sleep(5)
+        let apport = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fer, ' AND label ENDSWITH 'de tes besoins'")).firstMatch
+        XCTAssertTrue(apport.exists, "la carte des apports n'est pas à l'écran")
+        if apport.exists { taper(apport) }
+        XCTAssertTrue(app.staticTexts[bulleValeur].waitForNonExistence(timeout: 6),
+                      "toucher un apport ne fait pas avancer le tutoriel")
+        sleep(1)
+        snap("87-tutoriel-apport-ouvert")
+        app.terminate()
+
+        // 4. L'étape du bouton « Dicter » : « Passer » y répond aussi.
+        let bulleBouton = "Parle-lui comme à un ami"
+        lancer(["-captureTutoriel", "YES", "-captureTutorielEtape", "2"])
+        XCTAssertTrue(app.staticTexts[bulleBouton].waitForExistence(timeout: 20))
+        sleep(4)
+        snap("88-tutoriel-bouton")
+        let passerAuBouton = app.buttons["Passer"].firstMatch
+        XCTAssertTrue(passerAuBouton.exists, "« Passer » manque à l'étape du bouton")
+        if passerAuBouton.exists { taper(passerAuBouton) }
+        XCTAssertTrue(app.staticTexts[bulleBouton].waitForNonExistence(timeout: 6),
+                      "« Passer » ne ferme pas l'étape du bouton")
+    }
+
     // MARK: - 10. Récap du jour (sphères de verre, hook DEBUG `-captureRecapDuJour`)
     //
     // Les trois cas de la maquette v5.1, sans réseau ni écriture : deux

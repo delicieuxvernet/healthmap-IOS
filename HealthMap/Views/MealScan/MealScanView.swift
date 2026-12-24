@@ -7,13 +7,14 @@ import PhotosUI
 // dictée mains libres) est inchangée. « Écrire » emprunte le chemin d'analyse
 // de la dictée, texte en main au lieu d'un enregistrement.
 
-/// Les cartes que les puces d'en-tête savent atteindre.
+/// Les cartes que les puces d'en-tête et le tutoriel savent atteindre.
 private enum AncreJournal: Hashable {
     case saisie
     case repas
     case poids
     case eau
     case sang
+    case apports
 
     /// La maquette pose la cible (le titre « Poids et eau », la carte de
     /// l'eau, celle de la prise de sang) à 64 pt du haut du téléphone, soit
@@ -47,6 +48,8 @@ struct JournalView: View {
     @StateObject private var journal = MealJournalViewModel()
     @ObservedObject private var subscriptionService = SubscriptionService.shared
     @ObservedObject private var gamification = GamificationService.shared
+    /// Ne publie qu'aux changements d'étape : rien à payer en temps normal.
+    @ObservedObject private var tutoriel = TutorielService.partage
     @State private var selectedItem: PhotosPickerItem?
     /// Choix appareil photo / galerie, déclenché par « Scanner mon plat ».
     @State private var showCaptureChoice = false
@@ -147,6 +150,10 @@ struct JournalView: View {
     @State private var entreeEnAttente: Task<Void, Never>?
     /// La carte qu'une puce d'en-tête vient de viser : la page y défile.
     @State private var ancreDemandee: AncreJournal?
+    /// La carte que le tutoriel commente : la page l'amène sous les yeux, avec
+    /// la place de la bulle au-dessus.
+    @State private var ancreDuTutoriel: AncreJournal?
+    @State private var cadrageDuTutoriel: Task<Void, Never>?
     /// « Déjeuner ajouté · 3 aliments » : la sous-ligne de la carte Énergie
     /// juste après un ajout. Elle rend la place à l'objectif au bout de
     /// quelques secondes, ou dès qu'on change de jour.
@@ -565,6 +572,14 @@ struct JournalView: View {
                     }
                     ancreDemandee = nil
                 }
+                .onChange(of: ancreDuTutoriel) { _, ancre in
+                    guard let ancre else { return }
+                    withAnimation(reduceMotion ? nil : Animation.kiwiGlisse) {
+                        defile.scrollTo(ancre, anchor: UnitPoint(x: 0.5, y: 0.4))
+                    }
+                    ancreDuTutoriel = nil
+                }
+                .onChange(of: tutoriel.etape, initial: true) { _, etape in amenerLaCible(etape) }
             }
         }
         .confirmationDialog(
@@ -907,6 +922,31 @@ struct JournalView: View {
         ancreDemandee = ancre
     }
 
+    /// Le tutoriel vise une carte de la page : on l'amène à l'écran. Le voile
+    /// bloque le défilement, la personne ne pourrait pas aller la chercher
+    /// elle-même (écran figé de la 2.1.0). Plusieurs passages : après un ajout,
+    /// la feuille redescend puis la page se recharge, et la carte bouge.
+    private func amenerLaCible(_ etape: TutorielEtape?) {
+        cadrageDuTutoriel?.cancel()
+        cadrageDuTutoriel = nil
+        guard etape == .bouton || etape == .valeur else { return }
+        cadrageDuTutoriel = Task { @MainActor in
+            for attente in [500, 900, 1400] {
+                try? await Task.sleep(for: .milliseconds(attente))
+                guard !Task.isCancelled, TutorielService.partage.etape == etape else { return }
+                if etape == .valeur {
+                    guard dashboardVM.bilanAffichage == .bilan, dashboardVM.analysisV2?.bilan != nil else {
+                        TutorielService.partage.valeurIndisponible()
+                        return
+                    }
+                    ancreDuTutoriel = .apports
+                } else {
+                    ancreDuTutoriel = .saisie
+                }
+            }
+        }
+    }
+
     // MARK: - Contenu
 
     private var ideeDuMoment: IdeeJournal? {
@@ -1238,7 +1278,8 @@ struct JournalView: View {
                         )
                     }
                 )
-                .cibleTutoriel(.carteApports)
+                .cibleTutoriel(.carteApports, si: tutoriel.etape == .valeur)
+                .repereDeDefilement(.apports, retrait: 0)
             }
         case .attente:
             JournalApportsAttenteCard(

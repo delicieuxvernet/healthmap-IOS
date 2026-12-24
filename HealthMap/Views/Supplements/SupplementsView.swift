@@ -188,13 +188,16 @@ struct SupplementsView: View {
 
     // MARK: - Body
 
-    @State private var navigation = NavigationPath()
+    /// Change quand le rappel du rituel ramène à la racine de l'onglet. Un
+    /// chemin vidé n'y suffisait pas : les fiches s'ouvrent par des liens
+    /// directs, que le chemin ne connaît pas, et la fiche restait devant.
+    @State private var racine = 0
     @State private var marques = false
     @ObservedObject private var choix = ChoixRituel.partage
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        NavigationStack(path: $navigation) {
+        NavigationStack {
             ZStack {
                 DSPageBackground()
 
@@ -207,15 +210,16 @@ struct SupplementsView: View {
                 seedDefaults()
             }
             .onReceive(NotificationCenter.default.publisher(for: .kiwioAfficherRituel)) { _ in
-                navigation = NavigationPath()
+                racine += 1
                 marques = false
                 fiche = nil
                 showSelection = false
             }
             .onChange(of: complementsSignature) { _, _ in refreshRituel() }
             // Le rituel a été coché depuis un widget : les coches se relisent.
-            .onReceive(NotificationCenter.default.publisher(for: .healthmapRituelModifie)) { _ in
-                refreshRituel()
+            // La bande du rituel, elle, vient déjà de se mettre à jour.
+            .onReceive(NotificationCenter.default.publisher(for: .healthmapRituelModifie)) { avis in
+                if avis.object as? String != Self.bandeDuRituel { refreshRituel() }
             }
             .onChange(of: chainsSignature) { _, _ in seedDefaults() }
             .onChange(of: phase) { _, etat in
@@ -235,7 +239,10 @@ struct SupplementsView: View {
                 )
             }
         }
+        .id(racine)
     }
+
+    private static let bandeDuRituel = "bande"
 
     private var contenuOnglet: some View {
         ScrollViewReader { lecteur in
@@ -816,6 +823,10 @@ struct SupplementsView: View {
         withAnimation(reduceMotion ? .none : Animation.kiwiVif) {
             rituel = SuiviEngineV4.toggleRituel(id: id, complements: complementsV2)
         }
+        // « Mon rituel », plus haut dans la page, lit les mêmes coches : sans
+        // cet avis il proposait encore de noter la prise, et y toucher
+        // l'annulait.
+        NotificationCenter.default.post(name: .healthmapRituelModifie, object: Self.bandeDuRituel)
         // Les widgets montrent le même rituel : ils suivent la coche.
         SynchroWidgets.rafraichir()
     }

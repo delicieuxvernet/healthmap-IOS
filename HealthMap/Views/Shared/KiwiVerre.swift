@@ -252,13 +252,19 @@ extension EnvironmentValues {
 /// en même temps (l'onglet qui sort, celui qui entre, la page poussée) sont
 /// donc superposables au pixel près, et la transition ne montre aucune couture.
 ///
-/// Dessin : un `Canvas` à 30 images par seconde, quatre dégradés radiaux (le
-/// profil d'un disque flouté), aucun filtre de flou. À l'arrêt hors écran, sous
-/// « Réduire les animations » et en mode économie d'énergie.
+/// Dessin : un `Canvas` à 15 images par seconde (30 pendant un fondu), quatre
+/// dégradés radiaux (le profil d'un disque flouté), aucun filtre de flou. Il
+/// est peint au quart de la taille puis agrandi : des halos aussi diffus n'y
+/// perdent rien, et chaque image coûte seize fois moins de pixels. À l'arrêt
+/// hors écran, sous « Réduire les animations » et en mode économie d'énergie.
 struct VerreFond: View {
     @Environment(ActiviteJournal.self) private var activiteJournal: ActiviteJournal?
     /// Teinte imposée. `nil` : celle de l'environnement.
     var teinte: VerreTeinte? = nil
+    /// Le fond posé SOUS des pages qui peignent déjà le leur (la racine des
+    /// onglets) : il ne se voit que le temps d'une transition, son horloge
+    /// tournait pour rien.
+    var immobile = false
 
     @Environment(\.verreTeinte) private var teinteAmbiante
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -283,24 +289,33 @@ struct VerreFond: View {
 
     /// Le fond ne se redessine plus en continu.
     private var fige: Bool {
-        reduceMotion || economie || !estOngletActif || scenePhase != .active
+        immobile || reduceMotion || economie || !estOngletActif || scenePhase != .active
             || activiteJournal?.defilementEnCours == true
     }
 
     /// Le fondu de teinte est sauté (aucune horloge ne le ferait avancer).
     private var sansFondu: Bool {
-        reduceMotion || economie || scenePhase != .active
+        immobile || reduceMotion || economie || scenePhase != .active
     }
 
+    /// Le fond est peint à cette fraction de sa taille, puis agrandi.
+    private static let reduction: CGFloat = 4
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: cadence, paused: fige)) { chrono in
-            Canvas(opaque: true) { contexte, taille in
-                let instant = fige ? Date() : chrono.date
-                let palette = paletteAffichee(a: instant)
-                let temps = (reduceMotion || economie) ? 0 : instant.timeIntervalSinceReferenceDate
-                VerreFond.peindre(&contexte, taille: taille, palette: palette, temps: temps)
+        GeometryReader { geo in
+            TimelineView(.animation(minimumInterval: cadence, paused: fige)) { chrono in
+                Canvas(opaque: true) { contexte, taille in
+                    let instant = fige ? Date() : chrono.date
+                    let palette = paletteAffichee(a: instant)
+                    let temps = (reduceMotion || economie) ? 0 : instant.timeIntervalSinceReferenceDate
+                    VerreFond.peindre(&contexte, taille: taille, palette: palette, temps: temps)
+                }
             }
+            .frame(width: (geo.size.width / Self.reduction).rounded(.up),
+                   height: (geo.size.height / Self.reduction).rounded(.up))
+            .scaleEffect(Self.reduction, anchor: .topLeading)
         }
+        .clipped()
         .ignoresSafeArea()
         .onChange(of: cible) { ancienne, _ in
             origine = ancienne
@@ -413,7 +428,7 @@ struct VerreFond: View {
 // MARK: - Matières
 
 /// Ombre portée d'une plaque de verre.
-struct VerreOmbre {
+struct VerreOmbre: Hashable {
     var couleur: Color
     var rayon: CGFloat
     var y: CGFloat
@@ -748,27 +763,136 @@ private struct VerreLiquideNatif<Forme: InsettableShape>: View {
 
 /// L'ombre d'une plaque, DÉCOUPÉE : rien sous la plaque. Le verre est
 /// translucide ; une ombre ordinaire se verrait à travers et le salirait.
+///
+/// Dessinée une fois puis étirée (`VerreOmbreCache`) : en direct, chaque plaque
+/// coûtait un flou et deux rendus hors écran à CHAQUE image du défilement. Avec
+/// une vingtaine de plaques sur le Journal, la page saccadait (24 déc. 2026).
 struct VerreOmbrePortee<Forme: InsettableShape>: View {
     let forme: Forme
     let ombre: VerreOmbre
 
+    @Environment(\.displayScale) private var echelle
+
     var body: some View {
-        forme
+        GeometryReader { geo in
+            if let dessin = VerreOmbreCache.dessin(forme: forme, ombre: ombre, taille: geo.size, echelle: echelle) {
+                let marge = VerreOmbreCache.marge(ombre)
+                Image(uiImage: dessin.image)
+                    .resizable(capInsets: dessin.bords, resizingMode: .stretch)
+                    .frame(width: geo.size.width + 2 * marge, height: geo.size.height + 2 * marge)
+                    .offset(x: -marge, y: -marge)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Les ombres déjà dessinées, partagées par toutes les plaques de même forme.
+/// Une carte de rayon 24 donne UNE petite image, quelle que soit sa taille :
+/// les coins restent intacts, le reste s'étire.
+@MainActor
+enum VerreOmbreCache {
+    struct Dessin {
+        let image: UIImage
+        /// Ce qui ne s'étire pas : la marge et le coin.
+        let bords: EdgeInsets
+    }
+
+    private enum Contour: Hashable {
+        case coins(largeur: CGFloat, hauteur: CGFloat, continu: Bool)
+        case capsule(continu: Bool)
+        /// Cercle et formes maison : dessinés à leur taille exacte.
+        case autre(String)
+    }
+
+    private struct Cle: Hashable {
+        let contour: Contour
+        let largeur: CGFloat
+        let hauteur: CGFloat
+        let ombre: VerreOmbre
+        let echelle: CGFloat
+    }
+
+    private static var dessins: [Cle: Dessin] = [:]
+    private static let maximum = 120
+
+    /// L'ombre déborde de la plaque : trois rayons, plus son décalage.
+    nonisolated static func marge(_ ombre: VerreOmbre) -> CGFloat {
+        (ombre.rayon * 3 + abs(ombre.y)).rounded(.up)
+    }
+
+    static func dessin<Forme: InsettableShape>(
+        forme: Forme,
+        ombre: VerreOmbre,
+        taille: CGSize,
+        echelle: CGFloat
+    ) -> Dessin? {
+        guard taille.width >= 1, taille.height >= 1, taille.width.isFinite, taille.height.isFinite else { return nil }
+
+        let contour: Contour
+        let rayon: CGFloat?
+        let petitCote = min(taille.width, taille.height)
+        if let arrondi = forme as? RoundedRectangle {
+            contour = .coins(largeur: arrondi.cornerSize.width, hauteur: arrondi.cornerSize.height,
+                             continu: arrondi.style == .continuous)
+            rayon = min(max(arrondi.cornerSize.width, arrondi.cornerSize.height), petitCote / 2)
+        } else if let capsule = forme as? Capsule {
+            contour = .capsule(continu: capsule.style == .continuous)
+            rayon = petitCote / 2
+        } else {
+            contour = .autre(String(describing: forme))
+            rayon = nil
+        }
+
+        // Une ombre très diffuse n'a pas besoin de la pleine résolution.
+        let resolution = ombre.rayon > 20 ? min(2, max(1, echelle)) : max(1, echelle)
+        func auPixel(_ v: CGFloat) -> CGFloat { (v * resolution).rounded(.up) / resolution }
+
+        // Un coin « continu » déborde de son rayon (× 1,53) : au-delà, le bord
+        // est droit et s'étire.
+        let coin = rayon.map { ($0 * 1.6).rounded(.up) + 1 }
+        func cote(_ v: CGFloat) -> CGFloat {
+            guard let coin, v > 2 * coin + 1 else { return auPixel(v) }
+            return 2 * coin + 1
+        }
+        let largeur = cote(taille.width)
+        let hauteur = cote(taille.height)
+
+        let cle = Cle(contour: contour, largeur: largeur, hauteur: hauteur, ombre: ombre, echelle: resolution)
+        if let connu = dessins[cle] { return connu }
+
+        let marge = Self.marge(ombre)
+        let plaque = CGRect(x: marge, y: marge, width: largeur, height: hauteur)
+        let toile = CGRect(x: 0, y: 0, width: largeur + 2 * marge, height: hauteur + 2 * marge)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = resolution
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: toile.size, format: format).image { rendu in
+            let contexte = rendu.cgContext
+            // Tout sauf l'intérieur de la plaque.
+            contexte.addRect(toile)
+            contexte.addPath(forme.path(in: plaque).cgPath)
+            contexte.clip(using: .evenOdd)
+            // `blur` vaut deux écarts-types, le rayon de SwiftUI un seul.
+            contexte.setShadow(offset: CGSize(width: 0, height: ombre.y), blur: ombre.rayon * 2,
+                               color: UIColor(ombre.couleur).cgColor)
             // Un point en retrait : le bord anticrénelé de la silhouette reste
             // sous la découpe, sans laisser de filet sombre.
-            .inset(by: 1)
-            .fill(Color.black)
-            .shadow(color: ombre.couleur, radius: ombre.rayon, x: 0, y: ombre.y)
-            .mask {
-                // Tout sauf l'intérieur de la plaque. La forme reste à la
-                // taille de la plaque ; seul le rectangle déborde.
-                ZStack {
-                    Rectangle().padding(-(ombre.rayon * 3 + abs(ombre.y)))
-                    forme.blendMode(.destinationOut)
-                }
-                .compositingGroup()
-            }
-            .allowsHitTesting(false)
+            contexte.addPath(forme.inset(by: 1).path(in: plaque).cgPath)
+            contexte.setFillColor(UIColor.black.cgColor)
+            contexte.fillPath()
+        }
+
+        let bordX = marge + ((largeur - 1) / 2).rounded(.down)
+        let bordY = marge + ((hauteur - 1) / 2).rounded(.down)
+        let dessin = Dessin(
+            image: image,
+            bords: EdgeInsets(top: bordY, leading: bordX, bottom: bordY, trailing: bordX)
+        )
+        if dessins.count >= maximum { dessins.removeAll(keepingCapacity: true) }
+        dessins[cle] = dessin
+        return dessin
     }
 }
 

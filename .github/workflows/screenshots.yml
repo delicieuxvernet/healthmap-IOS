@@ -31,6 +31,12 @@ on:
         default: ""
         type: string
 
+      ios:
+        description: "Version d'iOS du simulateur (ex. 18 ou 18.6 ; vide = la plus récente)"
+        required: false
+        default: ""
+        type: string
+
 permissions:
   contents: read
 
@@ -84,18 +90,30 @@ jobs:
 
       - name: Boot simulator and set status bar
         id: sim
+        # Les entrées passent par l'environnement, jamais dans le texte du
+        # script : une valeur saisie ne peut pas y devenir une commande.
+        env:
+          DEVICE: ${{ inputs.device }}
+          VERSION_IOS: ${{ inputs.ios }}
+          TAILLE: ${{ inputs.taille_texte }}
+          SEULEMENT: ${{ inputs.seulement }}
         run: |
-          DEVICE="${{ inputs.device }}"
-          UDID=$(xcrun simctl list devices available -j | python3 -c "
-          import json,sys
-          d=json.load(sys.stdin)['devices']
-          name='$DEVICE'
+          if [[ -n "$VERSION_IOS" && ! "$VERSION_IOS" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "::error::Version d'iOS invalide (attendu : 18 ou 18.6)"; exit 1
+          fi
+          xcrun simctl list runtimes available
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,os,sys
+          d=json.load(sys.stdin)["devices"]
+          name=os.environ["DEVICE"]
+          ios=os.environ["VERSION_IOS"].replace(".","-")
           for rt,devs in sorted(d.items(), reverse=True):
+              if ios and not (rt.split(".")[-1]+"-").startswith("iOS-"+ios+"-"): continue
               for dev in devs:
-                  if dev['name']==name and dev.get('isAvailable',True):
-                      print(dev['udid']); sys.exit(0)
+                  if dev["name"]==name and dev.get("isAvailable",True):
+                      print(dev["udid"]); sys.exit(0)
           sys.exit(1)
-          ")
+          ')
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
@@ -103,7 +121,7 @@ jobs:
           # réglage. Sans lui, XCUITest attend jusqu'à 60 s « que l'app soit au
           # repos » avant CHAQUE geste (mesuré : 3 min pour deux captures).
           # Garder les animations normales pendant la mesure du défilement.
-          if [ "${{ inputs.seulement == 'test12_DefilementJournal' }}" != "true" ]; then
+          if [ "$SEULEMENT" != "test12_DefilementJournal" ]; then
             xcrun simctl spawn "$UDID" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
           fi
           # Tutoriel clavier « Speed up your typing » : il recouvre le clavier à
@@ -117,7 +135,6 @@ jobs:
           xcrun simctl ui "$UDID" appearance light
           # Taille du texte (Dynamic Type) : comparer un écran à la taille par
           # défaut et à une taille d'accessibilité (audit de conformité, 9 oct.).
-          TAILLE="${{ inputs.taille_texte }}"
           if [ -n "$TAILLE" ]; then
             xcrun simctl ui "$UDID" content_size "$TAILLE"
             echo "Taille du texte : $TAILLE"
