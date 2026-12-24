@@ -6,10 +6,11 @@ import Observation
 @Observable
 final class ActiviteJournal {
     var defilementEnCours = false
-    /// Une photo de repas est en route : appareil ou galerie ouverts, photo à
-    /// analyser, résultat à l'écran. Rien ne se pose par-dessus tant qu'elle
-    /// n'est pas finie : le voile du tutoriel couvrait « Analyser ce repas ».
-    var photoEnCours = false
+    /// Le Journal est occupé : photo en route, dictée, ou une de ses feuilles
+    /// ouverte. L'accueil n'ouvre rien par-dessus (tutoriel, brief, offre) : le
+    /// voile du tutoriel couvrait « Analyser ce repas », et une offre pouvait
+    /// prendre la place du repas qu'on venait de dicter.
+    var saisieEnCours = false
 }
 
 struct DefilementJournal: ViewModifier {

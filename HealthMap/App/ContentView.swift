@@ -998,7 +998,7 @@ struct MainTabView: View {
             // Le temps que la gratification redescende ou que l'onglet glisse.
             try? await Task.sleep(for: .milliseconds(900))
             guard selectedTab == .journal, gratifications.courante == nil,
-                  !activiteJournal.photoEnCours,
+                  !activiteJournal.saisieEnCours, tutoriel.etape == nil,
                   dashboardVM.premiumVisible else { return }
             await offres.proposer()
         }
@@ -1017,7 +1017,7 @@ struct MainTabView: View {
                 && !afficheBrief && !afficheRecap && !afficheInvitationNotifs
                 && !dashboardVM.recapArme && !dashboardVM.questionnaireOuvert
                 && tutoriel.etape == nil && gratifications.courante == nil
-                && offres.courante == nil && !activiteJournal.photoEnCours
+                && offres.courante == nil && !activiteJournal.saisieEnCours
             await lancement.actualiser(presenter: ecranLibre)
         }
     }
@@ -1100,7 +1100,7 @@ struct MainTabView: View {
             && !afficheBrief
             && !afficheRecap
             && !afficheInvitationNotifs
-            && !activiteJournal.photoEnCours
+            && !activiteJournal.saisieEnCours
             && !dashboardVM.recapArme
             && !dashboardVM.questionnaireOuvert
             && tutoriel.etape == nil
@@ -1198,12 +1198,14 @@ struct MainTabView: View {
         let dejaVu = hasSeenTabTour || scanTourVu
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1))
-            // Une photo de repas est en cours : le voile couvrirait son bouton
-            // « Analyser ». Le tutoriel attend qu'elle soit finie.
-            while activiteJournal.photoEnCours {
+            // Une photo, une dictée ou une feuille est en cours : le voile la
+            // couvrirait. Le tutoriel attend qu'elle soit finie.
+            while activiteJournal.saisieEnCours {
                 try? await Task.sleep(for: .milliseconds(500))
             }
-            guard !afficheRecap else { return }
+            // Parti sur un autre onglet entre-temps : la découpe viserait un
+            // bouton invisible. Le tutoriel reprendra à la prochaine ouverture.
+            guard !afficheRecap, selectedTab == .journal else { return }
             tutoriel.armer(ancienTourVu: dejaVu)
         }
     }

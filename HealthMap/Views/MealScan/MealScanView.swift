@@ -204,8 +204,20 @@ struct JournalView: View {
             || calculDictee != nil
     }
 
-    /// Du choix de la photo à la fermeture de son résultat : l'accueil n'ouvre
+    /// Une saisie ou une feuille du Journal est à l'écran : l'accueil n'ouvre
     /// rien par-dessus (tutoriel, brief, offre).
+    private var journalOccupe: Bool {
+        photoEnCours || saisieOuverte || dicteeEnCours || feuilleDeLecture
+    }
+
+    /// Les feuilles qu'on consulte, sans rien y saisir.
+    private var feuilleDeLecture: Bool {
+        showPriseDeSang || showBilanComplet || showActivite || montreCalendrier
+            || showPaywall || porteMicros || demandeAutorisationVocale
+            || limiteAtteinte != nil || selectedMicro != nil || selectedApport != nil
+    }
+
+    /// Du choix de la photo à la fermeture de son résultat.
     private var photoEnCours: Bool {
         showCaptureChoice || showCamera || showPhotoLibrary
             || viewModel.photoEnPreparation || viewModel.selectedImage != nil
@@ -440,7 +452,7 @@ struct JournalView: View {
                     showCamera: $showCamera,
                     showPhotoLibrary: $showPhotoLibrary,
                     selectedItem: $selectedItem,
-                    photoEnCours: photoEnCours,
+                    journalOccupe: journalOccupe,
                     onImage: { data in viewModel.recevoirPhoto(data) },
                     onChoix: { item in viewModel.choisirPhoto(item) }
                 ))
@@ -2550,14 +2562,14 @@ struct PhotoPresentations: ViewModifier {
     @Binding var showCamera: Bool
     @Binding var showPhotoLibrary: Bool
     @Binding var selectedItem: PhotosPickerItem?
-    let photoEnCours: Bool
+    let journalOccupe: Bool
     let onImage: (Data) -> Void
     let onChoix: (PhotosPickerItem) -> Void
     @Environment(ActiviteJournal.self) private var activite: ActiviteJournal?
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: photoEnCours) { _, enCours in activite?.photoEnCours = enCours }
+            .onChange(of: journalOccupe) { _, occupe in activite?.saisieEnCours = occupe }
             .fullScreenCover(isPresented: $showCamera) {
                 CameraPicker { data in onImage(data) }
                     .ignoresSafeArea()

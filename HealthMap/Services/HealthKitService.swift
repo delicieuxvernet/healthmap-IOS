@@ -153,6 +153,18 @@ final class HealthKitService {
         return jours.reduce(0, +) / Double(jours.count)
     }
 
+    /// Durée totale couverte, chaque minute comptée une seule fois : la montre
+    /// et une app de sommeil notent souvent la même nuit, qui doublait. Pure.
+    static func secondesSansDoublon(_ periodes: [(debut: Date, fin: Date)]) -> TimeInterval {
+        var total: TimeInterval = 0
+        var finCouverte = Date.distantPast
+        for periode in periodes.sorted(by: { $0.debut < $1.debut }) where periode.fin > finCouverte {
+            total += periode.fin.timeIntervalSince(max(periode.debut, finCouverte))
+            finCouverte = periode.fin
+        }
+        return total
+    }
+
     /// Durée de sommeil de la dernière nuit (somme des phases « endormi » sur
     /// les dernières 24 h), en heures. `nil` si rien n'a été enregistré.
     private func sleepHoursLastNight() async -> Double? {
@@ -170,9 +182,11 @@ final class HealthKitService {
                     continuation.resume(returning: nil)
                     return
                 }
-                let seconds = samples
-                    .filter { asleepValues.contains($0.value) }
-                    .reduce(0.0) { $0 + $1.endDate.timeIntervalSince($1.startDate) }
+                let seconds = Self.secondesSansDoublon(
+                    samples
+                        .filter { asleepValues.contains($0.value) }
+                        .map { (debut: $0.startDate, fin: $0.endDate) }
+                )
                 continuation.resume(returning: seconds > 0 ? seconds / 3600.0 : nil)
             }
             store.execute(query)

@@ -79,4 +79,18 @@ final class AIAnalysisServiceHashTests: XCTestCase {
         XCTAssertEqual(AIAnalysisService.poidsPourLeHash("74.3"), "74.5")
         XCTAssertEqual(AIAnalysisService.poidsPourLeHash("74.8"), "75")
     }
+
+    /// Un nombre impossible dans la réponse de l'IA est ignoré. Le convertir
+    /// tel quel fermait l'app.
+    func testUnNombreImpossibleEstIgnore() throws {
+        func rang(_ valeur: String) throws -> Int? {
+            let json = "{\"rank\": \(valeur), \"action\": \"Boire\"}"
+            return try JSONDecoder().decode(PriorityAction.self, from: Data(json.utf8)).rank
+        }
+        XCTAssertNil(try rang("\"nan\""))
+        XCTAssertNil(try rang("\"inf\""))
+        XCTAssertNil(try rang("1e40"))
+        XCTAssertEqual(try rang("\"2\""), 2)
+        XCTAssertEqual(try rang("2.0"), 2)
+    }
 }
