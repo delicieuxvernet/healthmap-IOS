@@ -906,6 +906,11 @@ final class QuestionnaireViewModel: ObservableObject {
             return
         }
 
+        // Posé AVANT les attentes réseau : sur une connexion lente, le dernier
+        // bouton semblait mort et un second toucher envoyait deux fois.
+        isSubmitting = true
+        errorMessage = nil
+
         // Force a session refresh to prevent JWT expiry during the update.
         // Supabase Auth rafraîchit normalement tout seul ; on force ici un
         // refresh explicite juste avant l'écriture critique.
@@ -913,11 +918,9 @@ final class QuestionnaireViewModel: ObservableObject {
 
         guard let session = await AuthService.shared.currentSession else {
             errorMessage = "Tu dois être connecté pour envoyer ton questionnaire."
+            isSubmitting = false
             return
         }
-
-        isSubmitting = true
-        errorMessage = nil
 
         let userId = session.user.id.uuidString
         let email = session.user.email ?? ""
