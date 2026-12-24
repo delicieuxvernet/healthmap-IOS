@@ -619,14 +619,7 @@ struct TutorielOverlayPrincipal: View {
             // La découpe épouse la capsule de verre de la barre, pas son cadre
             // (qui compte ses marges).
             let barre = capsuleDeLaBarre(cadreLocal(.barreOnglets))
-            ZStack {
-                if let barre {
-                    TutorielVoile(
-                        trou: global(barre),
-                        forme: .arrondi(KiwiFloatingTabBar.barHeight),
-                        marge: 4
-                    )
-                }
+            surLeVoile(trou: barre, forme: .arrondi(KiwiFloatingTabBar.barHeight), marge: 4) {
                 TutorielPlacement(cible: barre, zone: ecran, prefere: .dessus) {
                     TutorielBulle(
                         etape: etape,
@@ -656,6 +649,28 @@ struct TutorielOverlayPrincipal: View {
         .padding(.horizontal, 24)
     }
 
+    /// Le voile, et la bulle par-dessus. Le voile est monté dès le début,
+    /// invisible et inerte tant que la cible n'est pas à l'écran : inséré après
+    /// coup dans une pile, ses bloqueurs passaient DEVANT la bulle pour les
+    /// touchers, et « Passer » se voyait sans répondre (24 déc. 2026). Deux
+    /// surcouches successives : la bulle est toujours la première touchée.
+    private func surLeVoile<Bulle: View>(
+        trou: CGRect?,
+        forme: TutorielDecoupe,
+        marge: CGFloat,
+        @ViewBuilder bulle: () -> Bulle
+    ) -> some View {
+        let contenuDeLaBulle = bulle()
+        return Color.clear
+            .allowsHitTesting(false)
+            .overlay {
+                TutorielVoile(trou: trou.map { global($0) }, forme: forme, marge: marge)
+                    .opacity(trou == nil ? 0 : 1)
+                    .allowsHitTesting(trou != nil)
+            }
+            .overlay { contenuDeLaBulle }
+    }
+
     /// Une étape qui montre un élément du Journal : le voile seulement quand
     /// l'élément est à l'écran, la bulle toujours entière au-dessus de la barre.
     private func etapeDuJournal<Bulle: View>(
@@ -668,11 +683,7 @@ struct TutorielOverlayPrincipal: View {
         let zone = zoneDeLaPage
         let vue = TutorielGeometrie.cibleVisible(cadreLocal(cible), dans: zone)
         let contenuDeLaBulle = bulle()
-        return ZStack {
-            if let vue {
-                TutorielVoile(trou: global(vue), forme: forme, marge: marge)
-                    .transition(.opacity)
-            }
+        return surLeVoile(trou: vue, forme: forme, marge: marge) {
             TutorielPlacement(cible: vue, zone: zone, prefere: prefere) {
                 contenuDeLaBulle
             }
