@@ -9,6 +9,7 @@ import PhotosUI
 
 /// Les cartes que les puces d'en-tête et le tutoriel savent atteindre.
 private enum AncreJournal: Hashable {
+    case haut
     case saisie
     case repas
     case poids
@@ -201,6 +202,14 @@ struct JournalView: View {
         showVoice || showTexte || recherche != nil || showBarcode || repasOuvert != nil
             || barcodeDetail != nil || selectedFood != nil || viewModel.analysisResult != nil
             || calculDictee != nil
+    }
+
+    /// Du choix de la photo à la fermeture de son résultat : l'accueil n'ouvre
+    /// rien par-dessus (tutoriel, brief, offre).
+    private var photoEnCours: Bool {
+        showCaptureChoice || showCamera || showPhotoLibrary
+            || viewModel.photoEnPreparation || viewModel.selectedImage != nil
+            || viewModel.isAnalyzing || viewModel.analysisResult != nil
     }
 
     /// `.healthmapMealScanned` veut dire « journal modifié » : ajout, retrait ou
@@ -431,7 +440,9 @@ struct JournalView: View {
                     showCamera: $showCamera,
                     showPhotoLibrary: $showPhotoLibrary,
                     selectedItem: $selectedItem,
-                    onImage: { data in viewModel.selectedImage = data }
+                    photoEnCours: photoEnCours,
+                    onImage: { data in viewModel.recevoirPhoto(data) },
+                    onChoix: { item in viewModel.choisirPhoto(item) }
                 ))
                 .sheet(isPresented: $showPaywall) {
                     PaywallView()
@@ -993,6 +1004,7 @@ struct JournalView: View {
             // page entière (jauges, apports, repas) ET la date des ajouts.
             enTete
                 .padding(.top, DS.marge)
+                .repereDeDefilement(.haut, retrait: 0)
 
             puces
 
@@ -1012,7 +1024,8 @@ struct JournalView: View {
 
             captureBlock
 
-            if let idee = ideeDuMoment, viewModel.selectedImage == nil, !viewModel.isAnalyzing {
+            if let idee = ideeDuMoment, viewModel.selectedImage == nil,
+               !viewModel.photoEnPreparation, !viewModel.isAnalyzing {
                 JournalATable(idee: idee, creneau: creneau, chercher: {
                     recherche = RechercheJournal(texte: idee.plat.recherche, slot: creneau)
                 }, passer: {
@@ -1112,6 +1125,11 @@ struct JournalView: View {
             guard note.object as? String == NavCardDestination.scanner.rawValue else { return }
             guard activeEnergyToday == nil else { return }
             Task { activeEnergyToday = await HealthKitService.shared.todayActiveEnergyKcal() }
+        }
+        // La photo s'affiche en haut de la page : on y va, sinon rien ne
+        // semble se passer pour qui avait fait défiler.
+        .onChange(of: viewModel.photoEnPreparation) { _, enCours in
+            if enCours { ancreDemandee = .haut }
         }
         .onChange(of: viewModel.quotaExhausted) { _, exhausted in
             guard exhausted else { return }
@@ -1505,20 +1523,10 @@ struct JournalView: View {
     @ViewBuilder
     private var captureBlock: some View {
         if viewModel.isAnalyzing {
-            VStack(spacing: Theme.spacingMD) {
-                KiwiLoader(size: 64)
-                Text("Analyse en cours…")
-                    .font(.dsHeadline)
-                    .foregroundStyle(Color.dsTexte)
-                Text("J'identifie les aliments et je calcule ce qu'ils t'apportent")
-                    .font(.dsLegende)
-                    .foregroundStyle(Color.dsSecondaire)
-                    .multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(22)
-            .dsCard()
-            .padding(.top, DS.marge)
+            carteAttente("Analyse en cours…",
+                         detail: "J'identifie les aliments et je calcule ce qu'ils t'apportent")
+        } else if viewModel.photoEnPreparation {
+            carteAttente("Ta photo arrive…", detail: "Encore un instant")
         } else if viewModel.selectedImage != nil {
             captureZone
                 .padding(.top, DS.marge)
@@ -1545,6 +1553,24 @@ struct JournalView: View {
             .dsCard()
             .padding(.top, DS.interCarte)
         }
+    }
+
+    /// La même carte pour les deux attentes : la photo qui arrive, l'analyse.
+    private func carteAttente(_ titre: String, detail: String) -> some View {
+        VStack(spacing: Theme.spacingMD) {
+            KiwiLoader(size: 64)
+            Text(titre)
+                .font(.dsHeadline)
+                .foregroundStyle(Color.dsTexte)
+            Text(detail)
+                .font(.dsLegende)
+                .foregroundStyle(Color.dsSecondaire)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(22)
+        .dsCard()
+        .padding(.top, DS.marge)
     }
 
     // MARK: - Dictée mains libres (depuis la feuille d'ajout)
@@ -1725,10 +1751,12 @@ struct JournalView: View {
                     .frame(maxWidth: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: DS.rayonCarte, style: .continuous))
                     .accessibilityLabel("Photo de ton repas, prête à être analysée")
+                    // Une photo en hauteur dépasse du cadre sans se voir : elle
+                    // interceptait les touchers sur l'en-tête, juste au-dessus.
+                    .allowsHitTesting(false)
                     .overlay(
                         Button {
-                            viewModel.selectedImage = nil
-                            selectedItem = nil
+                            viewModel.reset()
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 26))
@@ -2522,21 +2550,25 @@ struct PhotoPresentations: ViewModifier {
     @Binding var showCamera: Bool
     @Binding var showPhotoLibrary: Bool
     @Binding var selectedItem: PhotosPickerItem?
+    let photoEnCours: Bool
     let onImage: (Data) -> Void
+    let onChoix: (PhotosPickerItem) -> Void
+    @Environment(ActiviteJournal.self) private var activite: ActiviteJournal?
 
     func body(content: Content) -> some View {
         content
+            .onChange(of: photoEnCours) { _, enCours in activite?.photoEnCours = enCours }
             .fullScreenCover(isPresented: $showCamera) {
                 CameraPicker { data in onImage(data) }
                     .ignoresSafeArea()
             }
             .photosPicker(isPresented: $showPhotoLibrary, selection: $selectedItem, matching: .images)
             .onChange(of: selectedItem) { _, item in
-                Task {
-                    if let data = try? await item?.loadTransferable(type: Data.self) {
-                        onImage(data)
-                    }
-                }
+                guard let item else { return }
+                // Remis à zéro aussitôt : sinon, rechoisir la même photo ne
+                // changeait rien et le toucher restait sans effet.
+                selectedItem = nil
+                onChoix(item)
             }
     }
 }

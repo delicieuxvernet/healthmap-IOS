@@ -1,4 +1,5 @@
 import Foundation
+import PhotosUI
 import SwiftUI
 import UIKit
 import Supabase
@@ -57,8 +58,13 @@ final class MealScanViewModel: ObservableObject {
     // MARK: - State
     /// Photo BRUTE de l'appareil (JPEG q0.95, non redimensionné) : c'est la
     /// matière de l'analyse, jamais la matière de l'affichage. Les vues lisent
-    /// `apercuPhoto`.
-    @Published var selectedImage: Data? { didSet { apercuPhoto = Self.apercu(de: selectedImage) } }
+    /// `apercuPhoto`, posé avec elle, jamais l'une sans l'autre (`preparerPhoto`).
+    @Published private(set) var selectedImage: Data?
+    /// La photo arrive (parfois d'iCloud) et se décode : la page le montre,
+    /// au lieu de rester immobile comme si le toucher n'avait rien fait.
+    @Published private(set) var photoEnPreparation = false
+    private var preparationPhoto: Task<Void, Never>?
+    private var delaiPhoto: Task<Void, Never>?
     /// Version DÉCODÉE UNE FOIS et réduite à la taille d'écran de la photo
     /// sélectionnée. Les vues appelaient `UIImage(data:)` dans leur corps : à
     /// chaque passe de rendu, un JPEG plein format était re-décodé sur le
@@ -381,6 +387,63 @@ final class MealScanViewModel: ObservableObject {
         )
     }
 
+    // MARK: - Photo choisie
+
+    /// Au-delà, la photo n'arrivera sans doute pas (iCloud sans réseau) : on le
+    /// dit, plutôt que de laisser tourner l'attente sans fin.
+    nonisolated static let delaiMaxPhoto: Duration = .seconds(30)
+
+    /// Une photo de la galerie.
+    func choisirPhoto(_ item: PhotosPickerItem) {
+        preparerPhoto { try? await item.loadTransferable(type: Data.self) }
+    }
+
+    /// Une photo de l'appareil.
+    func recevoirPhoto(_ data: Data) {
+        preparerPhoto { data }
+    }
+
+    /// Lit la photo puis la décode HORS du fil principal : une photo de 48
+    /// mégapixels y figeait l'écran, longtemps sur un iPhone ancien. Une photo
+    /// illisible se dit, elle ne disparaît plus en silence.
+    private func preparerPhoto(_ lire: @escaping () async -> Data?) {
+        annulerPreparation()
+        errorMessage = nil
+        photoEnPreparation = true
+        preparationPhoto = Task { @MainActor in
+            let recue = await lire()
+            let decodee = await Task.detached(priority: .userInitiated) {
+                recue.flatMap { MealScanViewModel.apercu(de: $0) }
+            }.value
+            guard !Task.isCancelled else { return }
+            finirPreparation()
+            guard let photo = recue, let vignette = decodee else {
+                errorMessage = "Impossible de lire cette photo. Essaie avec une autre."
+                return
+            }
+            apercuPhoto = vignette
+            selectedImage = photo
+        }
+        delaiPhoto = Task { @MainActor in
+            try? await Task.sleep(for: Self.delaiMaxPhoto)
+            guard !Task.isCancelled, photoEnPreparation else { return }
+            annulerPreparation()
+            errorMessage = "Cette photo met trop de temps à arriver. Vérifie ta connexion, ou essaie avec une autre."
+        }
+    }
+
+    private func finirPreparation() {
+        delaiPhoto?.cancel()
+        delaiPhoto = nil
+        preparationPhoto = nil
+        photoEnPreparation = false
+    }
+
+    private func annulerPreparation() {
+        preparationPhoto?.cancel()
+        finirPreparation()
+    }
+
     // MARK: - Image Compression
 
     /// Resize and compress a UIImage for upload.
@@ -393,7 +456,7 @@ final class MealScanViewModel: ObservableObject {
     ///   de qualité JPEG jusqu'à 0.4, détruisant les indices d'espèce.
     /// - Qualité plancher 0.7 : le serveur accepte 5 Mo, inutile de massacrer.
     /// - Returns compressed Data or nil on failure
-    func compressImage(_ image: UIImage) -> Data? {
+    nonisolated static func compressImage(_ image: UIImage) -> Data? {
         let maxDimension: CGFloat = 1568
         let size = image.size
 
@@ -432,20 +495,19 @@ final class MealScanViewModel: ObservableObject {
     /// fiabilité, 8 oct. 2026) — le scan personnalise sur EUX. `nil` :
     /// l'ancien calcul du seul questionnaire, seuil 60.
     func analyzePhoto(scores: [String: Int]? = nil, alertes: [String]? = nil) async {
-        guard let imageData = selectedImage else { return }
+        guard let imageData = selectedImage, !isAnalyzing else { return }
+        let vignette = apercuPhoto
 
         isAnalyzing = true
         errorMessage = nil
 
         do {
             // 1. Convert Data to UIImage and compress
-            guard let uiImage = UIImage(data: imageData) else {
-                errorMessage = "Impossible de lire cette image. Essaie avec une autre photo."
-                isAnalyzing = false
-                return
-            }
-
-            guard let compressedData = compressImage(uiImage) else {
+            // (hors du fil principal : l'attente doit s'animer, pas se figer).
+            let preparee = await Task.detached(priority: .userInitiated) {
+                UIImage(data: imageData).flatMap { MealScanViewModel.compressImage($0) }
+            }.value
+            guard let compressedData = preparee else {
                 errorMessage = "Impossible de préparer l'image. Essaie avec une autre photo."
                 isAnalyzing = false
                 return
@@ -606,9 +668,9 @@ final class MealScanViewModel: ObservableObject {
             // Vignette LOCALE de la photo pour « Scans récents » / « Tes derniers
             // repas » — la photo ne quitte jamais l'appareil (meal_scans ne
             // stocke aucune image, décision RGPD/coût).
-            if let photo = selectedImage {
-                MealThumbnailStore.save(photo: photo, mealId: response.scan?.id)
-            }
+            // Depuis l'aperçu déjà décodé : relire l'original ici figeait l'écran
+            // au moment où le résultat s'ouvre.
+            MealThumbnailStore.save(photo: imageData, apercu: vignette, mealId: response.scan?.id)
 
             // Compteur journalier — la fonction renvoie remaining + daily_limit.
             updateScanQuota(response.rateLimit)
@@ -703,8 +765,8 @@ final class MealScanViewModel: ObservableObject {
     /// Décodage + réduction pour l'affichage. 1200 px de côté couvre le plus
     /// grand usage à l'écran (header plein cadre, 393 pt @3x) ; au-delà on ne
     /// ferait que porter des pixels invisibles.
-    private static func apercu(de data: Data?) -> UIImage? {
-        guard let data, let image = UIImage(data: data) else { return nil }
+    nonisolated static func apercu(de data: Data) -> UIImage? {
+        guard let image = UIImage(data: data) else { return nil }
         let maxCote: CGFloat = 1200
         let plusGrandCote = max(image.size.width, image.size.height)
         guard plusGrandCote > maxCote else { return image }
@@ -801,7 +863,9 @@ final class MealScanViewModel: ObservableObject {
     // MARK: - Reset
 
     func reset() {
+        annulerPreparation()
         selectedImage = nil
+        apercuPhoto = nil
         analysisResult = nil
         errorMessage = nil
         quotaExhausted = false

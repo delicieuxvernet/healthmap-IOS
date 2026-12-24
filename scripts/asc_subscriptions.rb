@@ -895,6 +895,7 @@ if MODE == "apply-app"
 
       NEW IN 2.1.1
       - Bug fix: after the first logged meal, the in-app tutorial could leave the screen blurred and unresponsive. Fixed.
+      - Adding a meal photo no longer freezes the screen, and an unreadable photo now shows a message.
       - Lighter Journal scrolling, and a fix for ticking a supplement in the daily ritual.
 
       NEW IN 2.1.0
@@ -1305,7 +1306,7 @@ if MODE == "new-version"
   end
 
   notes_fiche = <<~FICHE.strip
-    Correctif important : après ton premier repas noté, le tutoriel pouvait figer l'écran. C'est réglé, et si l'app était bloquée chez toi, elle repart dès l'ouverture. Dans Compléments, cocher une prise met bien à jour ton rituel. Le défilement du Journal est aussi allégé.
+    Correctif important : après ton premier repas noté ou une photo, le tutoriel pouvait figer l'écran. C'est réglé, et si l'app était bloquée chez toi, elle repart dès l'ouverture. Ajouter la photo d'un repas est aussi plus rapide. Dans Compléments, cocher une prise met bien à jour ton rituel. Le défilement du Journal est aussi allégé.
   FICHE
 
   description_fiche = <<~FICHE.strip

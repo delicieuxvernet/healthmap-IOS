@@ -47,8 +47,9 @@ enum MealThumbnailStore {
 
     /// Redimensionne et enregistre la photo du scan. `mealId` = id de la row
     /// renvoyée par l'Edge Function ; nil → clé temporelle de repli.
-    static func save(photo data: Data, mealId: String?, scannedAt: Date = Date()) {
-        guard let image = UIImage(data: data) else { return }
+    /// `apercu` : la photo déjà décodée et réduite, quand l'appelant l'a.
+    static func save(photo data: Data, apercu: UIImage? = nil, mealId: String?, scannedAt: Date = Date()) {
+        guard let image = apercu ?? UIImage(data: data) else { return }
         let key = mealId ?? "ts-\(Int(scannedAt.timeIntervalSince1970))"
 
         let scale = min(1, maxSide / max(image.size.width, image.size.height))
