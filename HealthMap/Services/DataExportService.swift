@@ -141,7 +141,8 @@ final class DataExportService {
                 ?? questionnaire.map { HealthCalculator.analyzeNutrientScores(profile: $0) } ?? [:]
 
             aiExport = AIAnalysisExport(
-                healthScore: questionnaire.map { HealthCalculator.calculateHealthScore(profile: $0) },
+                healthScore: scores.flatMap { ScoreGlobal.valeur(couvertures: $0) }
+                    ?? questionnaire.map { HealthCalculator.calculateHealthScore(profile: $0) },
                 overallLabel: aiRaw.summary?.overallLabel,
                 headline: aiRaw.summary?.headline,
                 nutrients: NutrientData.all.map { def in

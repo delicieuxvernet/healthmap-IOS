@@ -236,6 +236,10 @@ struct ScoreHistoryView: View {
             history = await ScoreHistoryService.shared.loadHistory(userId: "")
         }
 
+        // Le score a changé de sens le 23 déc. 2026 (`ScoreGlobal`) : les
+        // relevés d'avant ne se comparent pas à ceux d'après.
+        history = history.filter { $0.date >= ScoreGlobal.depuis }
+
         // Always add current score as latest if not already present today
         if dashboardVM.healthScore > 0 {
             let today = Calendar.current.startOfDay(for: Date())

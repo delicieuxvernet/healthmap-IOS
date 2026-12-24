@@ -539,23 +539,17 @@ final class SupplementEngineTests: XCTestCase {
 
     // MARK: - Les réponses du questionnaire sont reconnues (audit du 22 sept. 2026)
 
-    /// « Stressé » et « Au max » : les valeurs que le questionnaire enregistre
-    /// vraiment. Avant, le moteur attendait « high » et ne les voyait jamais.
-    func testLeStressDuQuestionnaireEstReconnu() {
-        let valeurs = QuestionnaireSection.optionPairs(id: "stressLevel").map { $0.0 }
-        XCTAssertTrue(valeurs.contains("very"))
-        XCTAssertTrue(valeurs.contains("explode"))
-        for valeur in ["very", "explode"] {
+    /// « Un stress qui dure épuise tes réserves de magnésium » : les essais ne
+    /// le montrent pas. Le magnésium reste proposé, sans cette raison.
+    func testLeStressNExpliquePasLeMagnesium() {
+        for valeur in ["zen", "very", "explode"] {
             var profil = makeProfile()
             profil.stressLevel = valeur
             let recs = SupplementEngine.selectProducts(scores: scoresWithDeficiency(.magnesium), profile: profil)
             let magnesium = recs.first { $0.nutrientID == .magnesium }
-            XCTAssertTrue(magnesium?.whyText.contains("stress") == true, valeur)
+            XCTAssertNotNil(magnesium, valeur)
+            XCTAssertFalse(magnesium?.whyText.contains("stress") == true, valeur)
         }
-        var serein = makeProfile()
-        serein.stressLevel = "zen"
-        let recs = SupplementEngine.selectProducts(scores: scoresWithDeficiency(.magnesium), profile: serein)
-        XCTAssertFalse(recs.first { $0.nutrientID == .magnesium }?.whyText.contains("stress") == true)
     }
 
     /// « Très abondantes » compte autant qu'« Abondantes ».

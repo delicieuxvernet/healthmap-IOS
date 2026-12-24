@@ -638,7 +638,7 @@ private struct BilanRessenti: View {
     var body: some View {
         let p = viewModel.profile
         BilanPage(
-            pourquoi: "Sous stress, le corps consomme plus de magnésium.",
+            pourquoi: "Pour adapter ton plan à ton rythme.",
             carte: viewModel.carte(pour: .ressenti)
         ) {
             BilanQuestions(questions: [
