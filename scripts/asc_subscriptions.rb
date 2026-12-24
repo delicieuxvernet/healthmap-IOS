@@ -893,6 +893,10 @@ if MODE == "apply-app"
       this submission contains the app version only. The Monthly subscription
       is not displayed in the app.
 
+      NEW IN 2.1.1
+      - Bug fix: after the first logged meal, the in-app tutorial could leave the screen blurred and unresponsive. Fixed.
+      - Lighter Journal scrolling, and a fix for ticking a supplement in the daily ritual.
+
       NEW IN 2.1.0
       Open Journal to log a meal by voice, photo, text, search or barcode.
       Tap "Bilan du jour" to expand the nutrient and activity breakdown.
@@ -1283,7 +1287,8 @@ if MODE == "new-version"
   # Version 2.0.3 (13 oct. 2026) : correctifs Premium, fiche de la 2.0.2 gardée.
   # Version 2.0.4 (18 oct. 2026) : récap du jour, bilan de la semaine (Premium),
   # chiffres et textes relus ; la fiche dit « récap » et liste le bilan.
-  vs = ENV["VERSION_STRING"].to_s.empty? ? "2.1.0" : ENV["VERSION_STRING"]
+  # Version 2.1.1 (24 déc. 2026) : écran figé du tutoriel, fiche de la 2.1.0 gardée.
+  vs = ENV["VERSION_STRING"].to_s.empty? ? "2.1.1" : ENV["VERSION_STRING"]
 
   existing = get_all("/v1/apps/#{app_id}/appStoreVersions?limit=50")
     .find { |v| v.dig("attributes", "versionString") == vs }
@@ -1300,7 +1305,7 @@ if MODE == "new-version"
   end
 
   notes_fiche = <<~FICHE.strip
-    Le Journal réunit ton bilan du jour et une idée de repas inspirée de tes habitudes. Dans Progrès, compare deux semaines et repère les repas qui expliquent les écarts. Ouvre Plan pour garder une recette pour plus tard. Dans Compléments, crée ton rituel, choisis ton rappel et retrouve tes produits favoris. Les réglages de ton quotidien sont désormais regroupés.
+    Correctif important : après ton premier repas noté, le tutoriel pouvait figer l'écran. C'est réglé, et si l'app était bloquée chez toi, elle repart dès l'ouverture. Dans Compléments, cocher une prise met bien à jour ton rituel. Le défilement du Journal est aussi allégé.
   FICHE
 
   description_fiche = <<~FICHE.strip
