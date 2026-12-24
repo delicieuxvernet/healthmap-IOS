@@ -233,8 +233,10 @@ enum TutorielGeometrie {
 
         let dessus = cible.minY - ecart - hauteur
         let dessous = cible.maxY + ecart
-        let tientDessus = dessus >= haut
-        let tientDessous = dessous <= bas
+        // Les deux bornes : une cible sortie par le haut ou par le bas ne doit
+        // pas entraîner la bulle avec elle.
+        let tientDessus = dessus >= haut && dessus <= bas
+        let tientDessous = dessous >= haut && dessous <= bas
         switch prefere {
         case .dessus:
             if tientDessus { return dessus }
