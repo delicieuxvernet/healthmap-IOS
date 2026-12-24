@@ -6,6 +6,10 @@ import Observation
 @Observable
 final class ActiviteJournal {
     var defilementEnCours = false
+    /// Une photo de repas est en route : appareil ou galerie ouverts, photo à
+    /// analyser, résultat à l'écran. Rien ne se pose par-dessus tant qu'elle
+    /// n'est pas finie : le voile du tutoriel couvrait « Analyser ce repas ».
+    var photoEnCours = false
 }
 
 struct DefilementJournal: ViewModifier {

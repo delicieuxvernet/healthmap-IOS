@@ -998,6 +998,7 @@ struct MainTabView: View {
             // Le temps que la gratification redescende ou que l'onglet glisse.
             try? await Task.sleep(for: .milliseconds(900))
             guard selectedTab == .journal, gratifications.courante == nil,
+                  !activiteJournal.photoEnCours,
                   dashboardVM.premiumVisible else { return }
             await offres.proposer()
         }
@@ -1016,7 +1017,7 @@ struct MainTabView: View {
                 && !afficheBrief && !afficheRecap && !afficheInvitationNotifs
                 && !dashboardVM.recapArme && !dashboardVM.questionnaireOuvert
                 && tutoriel.etape == nil && gratifications.courante == nil
-                && offres.courante == nil
+                && offres.courante == nil && !activiteJournal.photoEnCours
             await lancement.actualiser(presenter: ecranLibre)
         }
     }
@@ -1099,6 +1100,7 @@ struct MainTabView: View {
             && !afficheBrief
             && !afficheRecap
             && !afficheInvitationNotifs
+            && !activiteJournal.photoEnCours
             && !dashboardVM.recapArme
             && !dashboardVM.questionnaireOuvert
             && tutoriel.etape == nil
@@ -1194,7 +1196,13 @@ struct MainTabView: View {
         }
         #endif
         let dejaVu = hasSeenTabTour || scanTourVu
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            // Une photo de repas est en cours : le voile couvrirait son bouton
+            // « Analyser ». Le tutoriel attend qu'elle soit finie.
+            while activiteJournal.photoEnCours {
+                try? await Task.sleep(for: .milliseconds(500))
+            }
             guard !afficheRecap else { return }
             tutoriel.armer(ancienTourVu: dejaVu)
         }
