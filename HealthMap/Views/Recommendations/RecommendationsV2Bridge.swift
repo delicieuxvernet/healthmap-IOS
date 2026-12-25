@@ -73,17 +73,18 @@ func planTopicsFromV2(_ analysis: AIAnalysisV2) -> [PlanTopic] {
             return PlanRitualStep(slot: slot, title: title, detail: detail)
         }
 
-        // Solutions « par la nutrition » — repères génériques alignés sur le v7.
+        // Solutions « par la nutrition » : la cadence et la portion du serveur
+        // (`niveau2`, `niveau3`), rien d'inventé quand il n'en donne pas.
         let nutrition: [PlanNutritionSolution] = (section.solutions?.nutrition ?? []).map { n in
             let asset = n.icone.map { $0.hasPrefix("fluent_") ? $0 : "fluent_\($0)" } ?? "fluent_leaf"
             return PlanNutritionSolution(
                 asset: asset,
                 label: n.aliment ?? "Aliment",
-                note: n.niveau2 ?? "Riche en nutriments",
-                qty: "1 portion par jour",
-                moment: "Au repas principal",
-                cuisson: "Cuisson douce pour préserver les apports",
-                astuce: n.niveau3 ?? "À associer à une source de vitamine C"
+                note: n.niveau2 == nil ? "Riche en nutriments" : "",
+                qty: n.niveau2 ?? "",
+                moment: "",
+                cuisson: "",
+                astuce: n.niveau3 ?? ""
             )
         }
 

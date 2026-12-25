@@ -241,7 +241,18 @@ final class AIAnalysisService: AIAnalysisServiceProtocol {
            let cached = ((try? await DatabaseService.shared.loadAIAnalysisV2(userId: userId)) ?? nil),
            cached.isValidV2,
            cached.meta?.profileHash == profileHash {
-            return cached
+            guard cached.attendSonEtude else { return cached }
+            // Bilan d'avant l'étude du profil : le serveur l'y joint sans
+            // rappeler l'IA, puis l'enregistre. En cas d'échec (hors ligne,
+            // serveur lent), le bilan connu reste affiché : ce n'est pas une
+            // erreur, et le circuit breaker n'en sait rien.
+            let demande = BilanV2Request(
+                tache: "bilan", scores: scores, statuts: statuts, healthScore: healthScore,
+                redFlags: redFlags.map { EdgeFlagDTO(id: $0.id.rawValue, urgency: $0.urgency.rawValue, message: $0.message) },
+                profileHash: profileHash, forceRefresh: false
+            )
+            guard let complet = try? await invoquerEnAbonne(demande) as AIAnalysisV2, complet.isValidV2 else { return cached }
+            return complet
         }
 
         // Circuit breaker partagé avec le flux v7 (même Edge Function).

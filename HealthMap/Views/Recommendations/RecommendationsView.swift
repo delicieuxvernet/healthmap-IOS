@@ -17,7 +17,18 @@ import Combine
 // partagée avec le repli sur contrat v2 ; le modèle dans `Core/PlanGraph.swift`.
 struct RecommendationsView: View {
     @EnvironmentObject var dashboardVM: DashboardViewModel
+    @ObservedObject private var subscriptionService = SubscriptionService.shared
+    /// « Comprendre mon plan » : le graphe, poussé par-dessus les gestes.
     @State private var montreGraphe = false
+
+    /// L'étude du bilan quand elle porte des gestes : en Premium, c'est elle
+    /// que l'onglet montre d'abord (`PlanGestesView`).
+    private var etudeDuPlan: EtudeProfil? {
+        guard dashboardVM.bilanComplete, subscriptionService.isPremium,
+              let etude = dashboardVM.analysisV2?.etude,
+              !LectureEtude.gestesDuPlan(etude).isEmpty else { return nil }
+        return etude
+    }
 
     /// Topics dérivés du contrat v2 (repli quand `aiAnalysis` v7 manque).
     private var v2Topics: [PlanTopic] {
@@ -29,7 +40,14 @@ struct RecommendationsView: View {
         NavigationStack {
             ZStack {
                 DSPageBackground()
-                if dashboardVM.bilanComplete,
+
+                // Le titre vit dans la page (34 / 700, 18 pt sous la zone
+                // sûre), comme sur Progrès : il reste en tête de TOUS les
+                // états (découverte, plan, chargement, vide).
+                if let etude = etudeDuPlan {
+                    // Premium, bilan étudié : les gestes chiffrés d'abord.
+                    PlanGestesView(etude: etude) { montreGraphe = true }
+                } else if dashboardVM.bilanComplete,
                    let compte = AuthService.shared.cachedCurrentUserIdString,
                    IdeeJournal.suggestionsAutorisees(PlanRepas.profil(dashboardVM.profile)) {
                     PlanAssietteView(compte: compte) { montreGraphe = true }
@@ -42,11 +60,17 @@ struct RecommendationsView: View {
                             .padding(.top, DS.hautTitreOnglet)
                             .padding(.horizontal, DS.marge)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        contenu.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        contenu
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             }
             .kiwiTabBarBottomInset()
+            .navigationDestination(isPresented: $montreGraphe) { graphePousse }
+            // Un raccourci qui demande le Plan ramène aux gestes.
+            .onReceive(NotificationCenter.default.publisher(for: .healthmapNavigateToTab)) { notification in
+                if notification.object as? String == NavCardDestination.plan.rawValue { montreGraphe = false }
+            }
             // Sécurité : si l'utilisateur ouvre le Plan sans qu'aucune analyse
             // n'ait été déclenchée (ni v7 ni v2), on lance (garde de ré-entrance
             // dans le VM). N'écrase rien si une analyse est déjà là / en cours.
@@ -60,24 +84,24 @@ struct RecommendationsView: View {
                     await dashboardVM.triggerAnalysis()
                 }
             }
+            // Le titre est dans la page : la barre native est masquée. Il
+            // reste déclaré, c'est le nom de l'écran dans la pile.
             .navigationTitle("Plan")
             .toolbar(.hidden, for: .navigationBar)
-            .onReceive(NotificationCenter.default.publisher(for: .healthmapNavigateToTab)) { notification in
-                if notification.object as? String == NavCardDestination.plan.rawValue {
-                    montreGraphe = false
-                }
-            }
-            .navigationDestination(isPresented: $montreGraphe) {
-                ZStack {
-                    DSPageBackground()
-                    contenu.frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .kiwiTabBarBottomInset()
-                .navigationTitle("Comprendre mon plan")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar(.visible, for: .navigationBar)
-            }
         }
+    }
+
+    /// Le graphe de liens, poussé depuis « Comprendre mon plan ».
+    private var graphePousse: some View {
+        ZStack {
+            DSPageBackground()
+            contenu
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .kiwiTabBarBottomInset()
+        .navigationTitle("Comprendre mon plan")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
     }
 
     /// Ce qui se pose sous le titre, selon l'état du bilan et de l'analyse.
@@ -371,10 +395,11 @@ struct RecommendationsContentView: View {
                     asset: food.asset,
                     label: food.label,
                     note: "Riche en \(n.label.lowercased())",
-                    qty: "1 portion par jour",
-                    moment: n.solution?.quand?.isEmpty == false ? n.solution!.quand! : "Au repas principal",
-                    cuisson: "Cuisson douce pour préserver les apports",
-                    astuce: n.synergie?.isEmpty == false ? n.synergie! : "À associer à une source de vitamine C"
+                    // Rien d'inventé : un champ vide n'est pas affiché.
+                    qty: "",
+                    moment: n.solution?.quand ?? "",
+                    cuisson: "",
+                    astuce: n.synergie ?? ""
                 ))
                 if out.count >= 4 { return out }
             }
