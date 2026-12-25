@@ -161,12 +161,14 @@ private extension KeyedDecodingContainer {
     }
 
     /// Entier indulgent : accepte Int, Double (arrondi) ou String numérique.
+    /// Un nombre impossible (« nan », infini, démesuré) vaut nil : le convertir
+    /// tel quel fermerait l'app.
     func scanLenientInt(_ key: Key) -> Int? {
         if let intValue: Int = scanLenient(key) { return intValue }
-        if let doubleValue: Double = scanLenient(key) { return Int(doubleValue.rounded()) }
+        if let doubleValue: Double = scanLenient(key) { return Int(exactly: doubleValue.rounded()) }
         if let stringValue: String = scanLenient(key),
            let doubleValue = Double(stringValue.trimmingCharacters(in: .whitespaces)) {
-            return Int(doubleValue.rounded())
+            return Int(exactly: doubleValue.rounded())
         }
         return nil
     }

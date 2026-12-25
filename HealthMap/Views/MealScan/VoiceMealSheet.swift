@@ -1318,9 +1318,10 @@ struct VoiceMealSheet: View {
         quotedTranscript = analysis.transcript
         items = analysis.aliments
         removed = []
-        unites = Dictionary(uniqueKeysWithValues: analysis.aliments.compactMap { item in
+        // Deux aliments au même numéro : on garde le premier, sans fermer l'app.
+        unites = Dictionary(analysis.aliments.compactMap { item in
             Self.unite(pour: item).map { (item.index, $0) }
-        })
+        }, uniquingKeysWith: { premier, _ in premier })
         tailles = unites.compactMapValues { $0.tailleParDefaut }
         // Une quantité non dite prend la portion standard, marquée « estimée »
         // sur sa ligne : on ne bloque plus l'ajout pour elle (8 oct. 2026).
