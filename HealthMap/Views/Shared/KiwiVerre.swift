@@ -960,13 +960,13 @@ struct VerreFeuilleFond: View {
     var body: some View {
         ZStack {
             if reduireTransparence {
-                Color(red: 247 / 255, green: 250 / 255, blue: 245 / 255)
+                Color.dsFond
             } else {
                 Rectangle().fill(.regularMaterial)
                 LinearGradient(
                     colors: [
                         Color(red: 250 / 255, green: 252 / 255, blue: 248 / 255).opacity(0.84),
-                        Color(red: 243 / 255, green: 247 / 255, blue: 241 / 255).opacity(0.76),
+                        Color.dsFeuilleOpaque.opacity(0.76),
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -996,15 +996,15 @@ struct VerreFeuilleFond: View {
 
 /// Fond d'une page poussée ou d'une couverture plein écran hors onglets :
 /// le fond de l'app, sous un voile de verre presque opaque
-/// (`rgba(247,250,245,.9) → rgba(240,245,238,.84)`).
+/// (crème de la DA Aube, 90 → 84 %).
 struct VerrePageFond: View {
     var body: some View {
         ZStack {
             VerreFond()
             LinearGradient(
                 colors: [
-                    Color(red: 247 / 255, green: 250 / 255, blue: 245 / 255).opacity(0.9),
-                    Color(red: 240 / 255, green: 245 / 255, blue: 238 / 255).opacity(0.84),
+                    Color.dsFond.opacity(0.9),
+                    Color.dsFeuilleOpaque.opacity(0.84),
                 ],
                 startPoint: .top,
                 endPoint: .bottom
