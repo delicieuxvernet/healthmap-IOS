@@ -52,6 +52,12 @@ enum AnalyticsEvent: String {
     case recapLockedTapped = "recap_locked_tapped"
     case recapShared = "recap_shared"
 
+    // Film de fin de questionnaire
+    case filmStarted = "film_started"
+    case filmSkipped = "film_skipped"
+    case filmCompleted = "film_completed"
+    case filmUnavailable = "film_unavailable"
+
     // Paywall
     case paywallShown = "paywall_shown"
     case paywallDismissed = "paywall_dismissed"

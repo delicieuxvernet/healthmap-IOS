@@ -105,6 +105,12 @@ final class DashboardViewModel: ObservableObject {
     /// figure à la première ouverture après mise à jour. Il se rejoue à la
     /// demande depuis le profil (« Revoir mon bilan animé »).
     @Published var recapArme = false
+    /// Le film de fin de questionnaire occupe l'écran : le bilan se calcule
+    /// pendant ce temps, mais ni l'écran d'attente ni le récap ne s'ouvrent
+    /// par-dessus. Ils reprennent leur cours à `filmTermine()`.
+    private var filmEnCours = false
+    private var gateAvantLeFilm = false
+    private var attendentLaFinDuFilm: [CheckedContinuation<Void, Never>] = []
 
     // MARK: - Injected Services
 
@@ -1141,7 +1147,7 @@ final class DashboardViewModel: ObservableObject {
         do {
             // Protégé : quitter l'app pendant la génération lui laisse ~30 s
             // de plus pour aboutir.
-            analysisV2 = try await TacheProtegee.executer("Bilan") {
+            let bilan = try await TacheProtegee.executer("Bilan") {
                 try await aiAnalysisService.fetchBilanV2(
                     userId: userId,
                     profileHash: profileHash,
@@ -1152,8 +1158,11 @@ final class DashboardViewModel: ObservableObject {
                     forceRefresh: forceRefresh
                 )
             }
+            await finDuFilm()
+            analysisV2 = bilan
         } catch {
             AppLogger.analysis.report(error, context: "Dashboard bilan v2")
+            await finDuFilm()
             // Surface une erreur exploitable par la gate onboarding UNIQUEMENT
             // si on n'a rien à montrer (pas de cache valide) — sinon le bilan
             // déjà affiché ne doit pas être remplacé par un bandeau d'erreur.
@@ -1162,6 +1171,46 @@ final class DashboardViewModel: ObservableObject {
                     ?? "Impossible de charger ton bilan pour le moment. Réessaie dans un instant."
             }
         }
+    }
+
+    // MARK: - Le film de fin de questionnaire (23 déc. 2026)
+
+    /// À appeler AVANT `triggerAnalysis()`, à la fin du questionnaire.
+    func filmCommence() {
+        guard !filmEnCours else { return }
+        filmEnCours = true
+        gateAvantLeFilm = gateContournee
+        gateContournee = true
+    }
+
+    /// Referme le questionnaire, puis rend la main à la suite (écran d'attente
+    /// ou récap) une fois les écrans sortis : deux présentations plein écran
+    /// qui se croisent, et SwiftUI en avale une.
+    func filmTermine() {
+        questionnaireOuvert = false
+        guard filmEnCours else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            filmEnCours = false
+            gateContournee = gateAvantLeFilm
+            let attendent = attendentLaFinDuFilm
+            attendentLaFinDuFilm = []
+            attendent.forEach { $0.resume() }
+        }
+    }
+
+    private func finDuFilm() async {
+        guard filmEnCours else { return }
+        await withCheckedContinuation { attendentLaFinDuFilm.append($0) }
+    }
+
+    /// Le film de cette personne, avec les pourcentages que ses écrans
+    /// affichent. `nil` : on s'en passe.
+    func filmDeFin() async -> FilmBilan? {
+        await FilmBilanService.shared.film(
+            scores: estimation?.apports.mapValues { LectureEstimation.couverture($0) } ?? [:],
+            statuts: statuts.mapValues(\.codeServeur)
+        )
     }
 
     /// Relance le SEUL bilan v2 — celui que l'écran affiche réellement.
