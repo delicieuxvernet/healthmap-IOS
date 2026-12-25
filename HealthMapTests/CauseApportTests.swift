@@ -61,6 +61,20 @@ final class CauseApportTests: XCTestCase {
         XCTAssertNil(e.avis)
     }
 
+    /// Morck 1983 : une heure après le repas, le café gêne autant que pendant.
+    func testLeCafeSeBoitAvantLeRepasSuivantPasApres() {
+        let e = CauseApport.explication(pour: contribution("Café ou thé pendant les repas", -12, .nutrition))
+        XCTAssertTrue(e.geste?.contains("une heure avant") == true)
+        XCTAssertFalse(e.geste?.contains("une heure après") == true)
+    }
+
+    /// Stress et magnésium : une association, jamais une cause affirmée.
+    func testLeStressNEstPasPresenteCommeUneCause() {
+        let e = CauseApport.explication(pour: contribution("Stress élevé", -8, .modeDeVie))
+        XCTAssertTrue(e.pourquoi.contains("sans prouver"))
+        XCTAssertFalse(e.pourquoi.contains("augmentent les pertes"))
+    }
+
     /// Un traitement : jamais de geste, et jamais un arrêt de traitement.
     func testUnTraitementRenvoieVersUnProfessionnel() {
         let e = CauseApport.explication(pour: contribution("Metformine", -15, .medical))
