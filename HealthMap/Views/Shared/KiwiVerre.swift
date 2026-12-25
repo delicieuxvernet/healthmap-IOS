@@ -945,7 +945,7 @@ extension View {
 // MARK: - Feuilles
 
 /// Fond d'une feuille : verre épais, presque blanc, flou vivant.
-/// `rgba(250,252,248,.84) → rgba(243,247,241,.76)` sur un flou de 40.
+/// Crème de la DA Aube, 84 → 76 %, sur un flou de 40.
 struct VerreFeuilleFond: View {
     @Environment(\.accessibilityReduceTransparency) private var reduireTransparence
 
@@ -965,7 +965,7 @@ struct VerreFeuilleFond: View {
                 Rectangle().fill(.regularMaterial)
                 LinearGradient(
                     colors: [
-                        Color(red: 250 / 255, green: 252 / 255, blue: 248 / 255).opacity(0.84),
+                        Color.dsFond.opacity(0.84),
                         Color.dsFeuilleOpaque.opacity(0.76),
                     ],
                     startPoint: .top,
