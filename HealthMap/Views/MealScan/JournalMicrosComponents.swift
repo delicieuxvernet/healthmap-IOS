@@ -14,7 +14,7 @@ import SwiftUI
 // dans le détail.
 //
 // Toute cette partie est réservée au Premium (décision d'Arthur du même
-// jour) : la porte se pose dans `MealScanView.microsSection`. En gratuit, la
+// jour) : la porte se pose dans `JournalBlocMicros`. En gratuit, la
 // 2.2.0 remplace la liste de cadenas par `JournalMicrosApercu` : les familles,
 // leurs vrais noms, aucun chiffre de la personne, un seul rappel Premium.
 //

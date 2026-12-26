@@ -611,10 +611,14 @@ final class MealJournalViewModel: ObservableObject {
         )
     }
 
-    private func poser(_ repas: MealJournalService.MealRecord, userId: String, annulable: Bool = false) {
+    private func poser(_ repas: MealJournalService.MealRecord, userId: String,
+                       annulable: Bool = false, renvoi: Bool = false) {
         enAttente.append(repas)
         ajouts.send(NouvelAjout(repas: repas, annulable: annulable))
-        enFile { [self] in await enregistrer(repas, userId: userId) }
+        enFile { [self] in
+            if renvoi, await dejaAuServeur(repas) { return }
+            await enregistrer(repas, userId: userId)
+        }
     }
 
     private func enregistrer(_ repas: MealJournalService.MealRecord, userId: String) async {
@@ -644,6 +648,17 @@ final class MealJournalViewModel: ObservableObject {
         }
     }
 
+    /// Le premier envoi a pu arriver malgré l'erreur (réponse perdue en route) :
+    /// on relit avant de renvoyer, sinon le repas compterait double.
+    private func dejaAuServeur(_ repas: MealJournalService.MealRecord) async -> Bool {
+        Self.signalerEcriture()
+        await load()
+        guard jumeauAuServeur(de: repas) != nil else { return false }
+        confirmer([repas.id])
+        Self.postJournalChanged()
+        return true
+    }
+
     private func envoyer(_ repas: MealJournalService.MealRecord, userId: String) async throws {
         guard repas.items.count == 1, let seul = repas.items.first else {
             _ = try await service.insertFoods(userId: userId, entries: repas.items,
@@ -659,7 +674,7 @@ final class MealJournalViewModel: ObservableObject {
         guard let userId = AuthService.shared.cachedCurrentUserIdString else { return }
         let aRenvoyer = nonEnregistres
         nonEnregistres = []
-        for repas in aRenvoyer { poser(repas, userId: userId) }
+        for repas in aRenvoyer { poser(repas, userId: userId, renvoi: true) }
     }
 
     func oublierLesRepasNonEnregistres() {
