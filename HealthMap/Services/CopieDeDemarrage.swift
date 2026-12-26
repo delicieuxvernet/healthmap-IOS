@@ -44,6 +44,39 @@ enum CopieDeDemarrage {
         }
     }
 
+    // MARK: Lecture d'avance (2.2.0)
+    //
+    // Le bilan et quinze jours de repas se décodaient sur le fil principal, au
+    // moment de dessiner le premier écran. Ils se lisent maintenant dès le
+    // démarrage du processus, pendant qu'iOS prépare la fenêtre.
+
+    private static let lecteur = DispatchQueue(label: "kiwio.copie-demarrage.lecture", qos: .userInitiated)
+    /// Nom de fichier → valeur décodée. Touché seulement sur `lecteur`.
+    private static var prets: [String: Any] = [:]
+
+    /// À appeler au tout début du lancement. Le dossier ne contient que le
+    /// compte connecté (il s'efface à la déconnexion) : pas besoin d'attendre
+    /// de savoir qui c'est.
+    static func precharger() {
+        lecteur.async {
+            let noms = (try? FileManager.default.contentsOfDirectory(atPath: dossier.path)) ?? []
+            for nom in noms {
+                if nom.hasSuffix("-\(Piece.profil.rawValue).json") {
+                    preparer(Profil.self, nom)
+                } else if nom.hasSuffix("-\(Piece.bilan.rawValue).json") {
+                    preparer(AIAnalysisV2.self, nom)
+                } else if nom.hasSuffix("-\(Piece.repas.rawValue).json") {
+                    preparer([Repas].self, nom)
+                }
+            }
+        }
+    }
+
+    private static func preparer<T: Decodable>(_ type: T.Type, _ nom: String) {
+        guard let valeur = decoder(type, dossier.appendingPathComponent(nom)) else { return }
+        prets[nom] = valeur
+    }
+
     // MARK: Lecture (à l'ouverture, sans réseau)
 
     static func profil(userId: String) -> Profil? { lire(Profil.self, .profil, userId) }
@@ -70,6 +103,7 @@ enum CopieDeDemarrage {
 
     /// Déconnexion ou compte supprimé : plus rien du compte sur le disque.
     static func toutEffacer() {
+        lecteur.async { prets = [:] }
         file.async { try? FileManager.default.removeItem(at: dossier) }
     }
 
@@ -90,13 +124,23 @@ enum CopieDeDemarrage {
     }
 
     private static func lire<T: Decodable>(_ type: T.Type, _ piece: Piece, _ userId: String) -> T? {
-        guard let donnees = try? Data(contentsOf: chemin(piece, userId)) else { return nil }
+        let fichier = chemin(piece, userId)
+        // Si la lecture d'avance est en cours, on attend sa fin : elle a de
+        // l'avance sur celle qu'on lancerait ici.
+        if let pret = lecteur.sync(execute: { prets[fichier.lastPathComponent] }) as? T { return pret }
+        return decoder(type, fichier)
+    }
+
+    private static func decoder<T: Decodable>(_ type: T.Type, _ fichier: URL) -> T? {
+        guard let donnees = try? Data(contentsOf: fichier) else { return nil }
         return try? JSONDecoder().decode(type, from: donnees)
     }
 
     private static func ecrire<T: Encodable>(_ valeur: T, _ piece: Piece, _ userId: String) {
         guard let donnees = try? JSONEncoder().encode(valeur) else { return }
         let cible = chemin(piece, userId)
+        // La lecture d'avance ne vaut plus.
+        lecteur.async { prets[cible.lastPathComponent] = nil }
         file.async {
             var racine = dossier
             try? FileManager.default.createDirectory(at: racine, withIntermediateDirectories: true)
@@ -109,6 +153,9 @@ enum CopieDeDemarrage {
 
     #if DEBUG
     /// Tests : attend que les écritures en file soient passées.
-    static func attendreLesEcritures() { file.sync {} }
+    static func attendreLesEcritures() {
+        lecteur.sync {}
+        file.sync {}
+    }
     #endif
 }

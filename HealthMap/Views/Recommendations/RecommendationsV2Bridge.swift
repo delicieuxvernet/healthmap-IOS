@@ -47,7 +47,7 @@ func planTopicsFromV2(_ analysis: AIAnalysisV2) -> [PlanTopic] {
         let rest = section.tipRest?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let joined = [bold, rest].filter { !$0.isEmpty }.joined(separator: " ")
         let causes = (section.causes ?? []).compactMap { $0.label }.filter { !$0.isEmpty }
-        let causesIntro = causes.isEmpty ? "Ton plan personnalisé pour ce point." : causes.joined(separator: ", ")
+        let causesIntro = causes.isEmpty ? "" : causes.joined(separator: ", ")
         let intro: String
         let introTeasing: String?
         if !joined.isEmpty {
@@ -73,17 +73,20 @@ func planTopicsFromV2(_ analysis: AIAnalysisV2) -> [PlanTopic] {
             return PlanRitualStep(slot: slot, title: title, detail: detail)
         }
 
-        // Solutions « par la nutrition » — repères génériques alignés sur le v7.
-        let nutrition: [PlanNutritionSolution] = (section.solutions?.nutrition ?? []).map { n in
-            let asset = n.icone.map { $0.hasPrefix("fluent_") ? $0 : "fluent_\($0)" } ?? "fluent_leaf"
+        // Solutions « par la nutrition » : la cadence et la portion du serveur
+        // (`niveau2`, `niveau3`), rien d'inventé quand il n'en donne pas.
+        let nutrition: [PlanNutritionSolution] = (section.solutions?.nutrition ?? []).compactMap { n in
+            // Un aliment sans nom n'est pas un conseil.
+            guard let aliment = n.aliment?.trimmingCharacters(in: .whitespacesAndNewlines), !aliment.isEmpty else { return nil }
+            let asset = n.icone.map { $0.hasPrefix("fluent_") ? $0 : "fluent_\($0)" } ?? "fluent_leafygreen"
             return PlanNutritionSolution(
                 asset: asset,
-                label: n.aliment ?? "Aliment",
-                note: n.niveau2 ?? "Riche en nutriments",
-                qty: "1 portion par jour",
-                moment: "Au repas principal",
-                cuisson: "Cuisson douce pour préserver les apports",
-                astuce: n.niveau3 ?? "À associer à une source de vitamine C"
+                label: aliment,
+                note: "",
+                qty: n.niveau2 ?? "",
+                moment: "",
+                cuisson: "",
+                astuce: n.niveau3 ?? ""
             )
         }
 
@@ -95,8 +98,8 @@ func planTopicsFromV2(_ analysis: AIAnalysisV2) -> [PlanTopic] {
         }
 
         // Solutions « par les compléments ».
-        let complements: [PlanSupplementSolution] = (section.solutions?.complements ?? []).map { c in
-            let name = c.complementId.flatMap { complementNames[$0] } ?? "Complément"
+        let complements: [PlanSupplementSolution] = (section.solutions?.complements ?? []).compactMap { c in
+            guard let name = c.complementId.flatMap({ complementNames[$0] }), !name.isEmpty else { return nil }
             return PlanSupplementSolution(name: name, note: c.phrase ?? "", tag: "Si besoin", strong: false)
         }
 
@@ -136,7 +139,8 @@ struct RecommendationsV2ContentView: View {
             apports: planTopicsFromApports(dashboardVM.nutrients, statuts: dashboardVM.statuts,
                                            verdicts: dashboardVM.verdictsEstimes),
             causes: PlanGraphScreen.causes(depuis: dashboardVM.analysisV2),
-            registre: dashboardVM.registre
+            registre: dashboardVM.registre,
+            preuves: PlanGraphScreen.preuves(depuis: dashboardVM.analysisV2)
         )
     }
 }

@@ -90,6 +90,8 @@ struct PlanLienCarte: Identifiable {
 struct PlanNoeudSheet: View {
     let topic: PlanTopic
     let liens: [PlanLienCarte]
+    /// Les réponses du questionnaire qui ont compté ici. Vide : rien à montrer.
+    var preuves: [PreuveConseil] = []
     /// Ouvre l'onglet Compléments (depuis le bloc « En complément »).
     let onSeeSupplements: () -> Void
 
@@ -143,15 +145,21 @@ struct PlanNoeudSheet: View {
                 if !liens.isEmpty {
                     PlanTitreDeBloc(symbole: "point.3.connected.trianglepath.dotted",
                                     texte: "À quoi c'est relié",
-                                    sousTitre: "\(liens.count) lien\(liens.count > 1 ? "s" : "") sur ton graphe",
-                                    teinte: Color.dsAccent,
-                                    encre: Color.teinteKiwiTexte)
+                                    sousTitre: "\(liens.count) lien\(liens.count > 1 ? "s" : "") sur ton graphe")
                     rangeeDeLiens
                 }
 
+                if !reponses.isEmpty {
+                    PlanTitreDeBloc(symbole: "text.bubble", texte: "Tes réponses qui ont compté")
+                    CausesEtudeCarte(facteurs: reponses, visible: pastillesVisibles)
+                }
+
                 // Les solutions. Gratuit : la silhouette reste lisible sous le
-                // voile (le bilan est gratuit, l'ordonnance est Premium).
-                if subscriptionService.isPremium {
+                // voile (le bilan est gratuit, l'ordonnance est Premium). Rien
+                // à montrer : ni voile, ni porte.
+                if !aDesSolutions {
+                    EmptyView()
+                } else if subscriptionService.isPremium {
                     Group { solutions }.kiwiEntrance(4)
                 } else {
                     GatedOverlay(intensity: .locked) { solutions }
@@ -183,7 +191,7 @@ struct PlanNoeudSheet: View {
                     .padding(.horizontal, 4)
                 }
 
-                // L'action de la feuille : verre teinté vert, 54 pt.
+                // L'action de la feuille : verre orange, 54 pt.
                 Button {
                     HapticService.shared.tap()
                     dismiss()
@@ -218,6 +226,7 @@ struct PlanNoeudSheet: View {
             .padding(.top, 22)
             .padding(.bottom, 26)
             .containerRelativeFrame(.horizontal, alignment: .leading)
+            .onAppear { pastillesVisibles = true }
         }
         .scrollIndicators(.hidden)
         // Le fond est celui de la feuille : du verre épais, coins de 38.
@@ -253,7 +262,7 @@ struct PlanNoeudSheet: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(surTitre)
                     .font(.dsSousTitreFort)
-                    .foregroundStyle(PlanGraphTeintes.encreSurFeuille(genre))
+                    .foregroundStyle(PlanGraphTeintes.encre(genre))
                 Text(topic.name)
                     .font(.dsSection)
                     .tracking(DSTracking.section)
@@ -327,32 +336,40 @@ struct PlanNoeudSheet: View {
 
     // MARK: Les solutions (assiette, habitudes, complément)
 
+    private var reponses: [FacteurEtude] { LectureEtude.causes(nil, preuves: preuves) }
+
+    /// Un apport dont le statut est connu et qui n'est pas « à renforcer » :
+    /// là seulement, on sait dire qu'aucun complément n'est proposé.
+    private var sansComplement: Bool {
+        topic.kind == .apport && topic.complements.isEmpty && topic.statut != nil && topic.statut != .aRenforcer
+    }
+
+    private var aDesSolutions: Bool {
+        !topic.nutrition.isEmpty || !topic.habitudes.isEmpty || !topic.complements.isEmpty
+    }
+
     @ViewBuilder
     private var solutions: some View {
         if !topic.nutrition.isEmpty {
             PlanTitreDeBloc(symbole: "fork.knife",
                             texte: "Quoi changer dans ton assiette",
-                            sousTitre: "ajoute-les quand tu peux, sans compter",
-                            teinte: Color.dsAccent,
-                            encre: Color.teinteKiwiTexte)
+                            sousTitre: "ajoute-les quand tu peux, sans compter")
             assiette
         }
 
         if !topic.habitudes.isEmpty {
             PlanTitreDeBloc(symbole: "repeat",
-                            texte: "Tes habitudes",
-                            sousTitre: "ce qui bloque ou aide, sans rien acheter",
-                            teinte: Color.teinteProteines,
-                            encre: Color.teinteProteinesTexte)
+                            texte: "Côté habitudes",
+                            sousTitre: "des repères simples, sans rien acheter")
             habitudes
         }
 
-        PlanTitreDeBloc(symbole: "pills",
-                        texte: "En complément",
-                        sousTitre: topic.complements.isEmpty ? "l'assiette suffit" : "Kiwio ne gagne rien dessus",
-                        teinte: Color.teinteIode,
-                        encre: Color.teinteIodeTexte)
-        complements
+        if sansComplement || !topic.complements.isEmpty {
+            PlanTitreDeBloc(symbole: "pills",
+                            texte: "En complément",
+                            sousTitre: sansComplement ? "l'assiette d'abord" : "Kiwio ne gagne rien dessus")
+            complements
+        }
     }
 
     /// Des pastilles de verre clair : l'aliment seul, sans grammage. En toucher
@@ -390,7 +407,6 @@ struct PlanNoeudSheet: View {
                     .verreSurgir(pastillesVisibles, delai: 0.3 + Double(rang) * 0.06)
                 }
             }
-            .onAppear { pastillesVisibles = true }
 
             if let aliment = topic.nutrition.first(where: { $0.id == alimentOuvert }) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -462,8 +478,8 @@ struct PlanNoeudSheet: View {
     private var complements: some View {
         VStack(alignment: .leading, spacing: 0) {
             if topic.complements.isEmpty {
-                ligneComplement(nom: "Aucun complément nécessaire", etiquette: "assiette d'abord", forte: true,
-                                note: "L'assiette et les habitudes suffisent ici. Kiwio ne recommande un complément que quand l'alimentation ne peut pas combler l'écart.")
+                ligneComplement(nom: "Aucun complément proposé", etiquette: "", forte: true,
+                                note: "Kiwio n'en propose que pour un apport à renforcer. Ici, l'assiette passe d'abord.")
             } else {
                 ForEach(Array(topic.complementsSansDose.enumerated()), id: \.element.id) { index, complement in
                     if index > 0 {
@@ -551,8 +567,8 @@ struct PlanTitreDeBloc: View {
     let symbole: String
     let texte: String
     var sousTitre: String = ""
-    let teinte: Color
-    let encre: Color
+    var teinte: Color = .dsAccent
+    var encre: Color = .teinteKiwiTexte
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -613,18 +629,6 @@ extension PlanTopic {
             return BilanV7Nutrient.icon(for: nutrientId)
         }
         return radialSymbol
-    }
-
-    /// Couleur du cerclage et de l'icône du nœud. Décoratif : le vert vif de la
-    /// marque pour un objectif, le bleu pour un symptôme, la couleur canonique
-    /// du nutriment pour un apport (palette nutriments). Les TEXTES accentués
-    /// utilisent `accent` (vert encre) — contraste AA sur fond crème.
-    var radialRing: Color {
-        switch kind {
-        case .symptome: return PlanGraphTeintes.symptome
-        case .objectif: return Color.dsAccent
-        case .apport: return apportColor ?? Color.dsAccent
-        }
     }
 
     /// Icône du nœud, dérivée du libellé. Un apport porte son emoji canonique

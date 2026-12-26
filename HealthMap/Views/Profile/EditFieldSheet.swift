@@ -43,10 +43,12 @@ struct EditFieldSheet: View {
     let onSave: (Any) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var textValue: String = ""
-    @State private var intValue: Int = 0
-    @State private var arrayValue: [String] = []
-    @State private var boolValue: Bool = false
+    // Aucune valeur ici : avec Xcode 27, une valeur donnée à la déclaration
+    // l'emporte sur celle posée dans `init`. La fiche s'ouvrirait vide ou à 0.
+    @State private var textValue: String
+    @State private var intValue: Int
+    @State private var arrayValue: [String]
+    @State private var boolValue: Bool
     @FocusState private var isInputFocused: Bool
 
     init(field: EditableField, currentValue: Any, onSave: @escaping (Any) -> Void) {
@@ -58,9 +60,13 @@ struct EditFieldSheet: View {
         // recevait intValue=0 (parse échouée — ex. sommeil "7.5" -> Int nil -> 0)
         // sous le min (3) -> crash dur, l'app quittait. On parse les décimales
         // et on CLAMPE impérativement dans [min, max].
+        var texte = ""
+        var entier = 0
+        var liste: [String] = []
+        var actif = false
         switch field.kind {
         case .text, .decimal, .pickerSingle:
-            _textValue = State(initialValue: (currentValue as? String) ?? "")
+            texte = (currentValue as? String) ?? ""
         case .number(_, let lo, let hi):
             let parsed: Int
             if let i = currentValue as? Int {
@@ -70,12 +76,16 @@ struct EditFieldSheet: View {
             } else {
                 parsed = lo
             }
-            _intValue = State(initialValue: Swift.min(hi, Swift.max(lo, parsed)))
+            entier = Swift.min(hi, Swift.max(lo, parsed))
         case .pickerMulti:
-            _arrayValue = State(initialValue: (currentValue as? [String]) ?? [])
+            liste = (currentValue as? [String]) ?? []
         case .toggle:
-            _boolValue = State(initialValue: (currentValue as? Bool) ?? false)
+            actif = (currentValue as? Bool) ?? false
         }
+        _textValue = State(initialValue: texte)
+        _intValue = State(initialValue: entier)
+        _arrayValue = State(initialValue: liste)
+        _boolValue = State(initialValue: actif)
     }
 
     var body: some View {

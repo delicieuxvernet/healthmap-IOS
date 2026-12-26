@@ -50,9 +50,9 @@ enum AstucesAttente {
 
     static let premium: [AstuceAttente] = [
         AstuceAttente(
-            id: "carences", genre: .premium, icone: "testtube.2",
-            titre: "Tes carences, une par une",
-            texte: "Découvre les nutriments sur lesquels tu as de potentielles carences, d'où elles viennent et le geste qui les comble. Grâce à Kiwio Premium."
+            id: "apports", genre: .premium, icone: "testtube.2",
+            titre: "Tes apports, un par un",
+            texte: "Découvre ce qui pèse sur chaque apport dans tes réponses, et le geste qui le remonte. Grâce à Kiwio Premium."
         ),
         AstuceAttente(
             id: "progres", genre: .premium, icone: "chart.xyaxis.line",

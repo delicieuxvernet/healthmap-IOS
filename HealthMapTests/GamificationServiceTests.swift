@@ -234,4 +234,50 @@ final class GamificationServiceTests: XCTestCase {
         XCTAssertTrue(sut.earnedBadges.contains(.mealScanned), "mealScanned badge should be insertable")
         XCTAssertEqual(BadgeType.mealScanned.title, "Premier scan", "Badge title should match")
     }
+
+    // MARK: - Série du téléphone et du serveur (audit du 24 déc. 2026)
+
+    private func jourPasse(_ jours: Int) -> Date {
+        Calendar.current.date(byAdding: .day, value: -jours, to: Date()) ?? Date()
+    }
+
+    /// 11 jours d'affilée puis deux mois d'absence : la série repart de 1.
+    func testUneVieilleSerieDuServeurNeRevientPas() {
+        XCTAssertEqual(GamificationService.serieFusionnee(
+            locale: 1, distante: 11, dernierJourDistant: jourPasse(57), jokers: 2
+        ), 1)
+    }
+
+    /// Nouveau téléphone : la série encore vivante du serveur est reprise.
+    func testUneSerieEncoreVivanteEstReprise() {
+        XCTAssertEqual(GamificationService.serieFusionnee(
+            locale: 1, distante: 11, dernierJourDistant: jourPasse(1), jokers: 0
+        ), 11)
+        XCTAssertEqual(GamificationService.serieFusionnee(
+            locale: 1, distante: 11, dernierJourDistant: jourPasse(3), jokers: 2
+        ), 11)
+        XCTAssertEqual(GamificationService.serieFusionnee(
+            locale: 1, distante: 11, dernierJourDistant: jourPasse(3), jokers: 1
+        ), 1)
+    }
+
+    /// Le téléphone est en avance, ou le serveur ne sait rien : rien ne baisse.
+    func testLaSerieDuTelephoneNeBaisseJamais() {
+        XCTAssertEqual(GamificationService.serieFusionnee(
+            locale: 12, distante: 11, dernierJourDistant: jourPasse(1), jokers: 0
+        ), 12)
+        XCTAssertEqual(GamificationService.serieFusionnee(
+            locale: 4, distante: 0, dernierJourDistant: nil, jokers: 2
+        ), 4)
+    }
+
+    /// Même mois, un an plus tard : les jokers sont rendus.
+    func testLesJokersReviennentUnAnPlusTard() {
+        sut.freezesUsedThisMonth = 2
+        sut.monthStart = Calendar.current.date(byAdding: .year, value: -1, to: Date()) ?? Date()
+
+        sut.recordCheckin()
+
+        XCTAssertEqual(sut.freezesUsedThisMonth, 0)
+    }
 }

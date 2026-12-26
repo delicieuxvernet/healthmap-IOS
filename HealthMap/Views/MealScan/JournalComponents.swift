@@ -6,10 +6,11 @@ import Observation
 @Observable
 final class ActiviteJournal {
     var defilementEnCours = false
-    /// Une photo de repas est en route : appareil ou galerie ouverts, photo à
-    /// analyser, résultat à l'écran. Rien ne se pose par-dessus tant qu'elle
-    /// n'est pas finie : le voile du tutoriel couvrait « Analyser ce repas ».
-    var photoEnCours = false
+    /// Le Journal est occupé : photo en route, dictée, ou une de ses feuilles
+    /// ouverte. L'accueil n'ouvre rien par-dessus (tutoriel, brief, offre) : le
+    /// voile du tutoriel couvrait « Analyser ce repas », et une offre pouvait
+    /// prendre la place du repas qu'on venait de dicter.
+    var saisieEnCours = false
 }
 
 struct DefilementJournal: ViewModifier {
@@ -102,6 +103,8 @@ struct JournalAnneau: View {
     /// Fraction 0...1.
     let fraction: Double
     var couleur: Color = .teinteKiwi
+    /// Seconde couleur du dégradé. nil : une teinte à plat.
+    var fin: Color? = nil
     var taille: CGFloat = 72
     var epaisseur: CGFloat = 8
     /// Retard du tracé (les trois apports partent à 0,1 s d'écart).
@@ -131,7 +134,8 @@ struct JournalAnneau: View {
                 .stroke(Verre.pisteAnneau, lineWidth: epaisseur)
             Circle()
                 .trim(from: 0, to: rempli ? cible : 0)
-                .stroke(couleur, style: StrokeStyle(lineWidth: epaisseur, lineCap: .round))
+                .stroke(LinearGradient(colors: [fin ?? couleur, couleur], startPoint: .leading, endPoint: .trailing),
+                        style: StrokeStyle(lineWidth: epaisseur, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation((trace && !reduceMotion) ? courbe : nil, value: trace)
                 .animation(reduceMotion ? nil : Animation.kiwiFluide, value: fraction)
@@ -150,257 +154,18 @@ struct JournalAnneau: View {
     }
 }
 
-/// L'icône de la puce « Eau » : un anneau de 30 pt (trait 4) qui dit la part
-/// de l'objectif bue, une goutte au centre.
-struct JournalPuceEau: View {
-    /// Fraction 0...1 de l'objectif d'eau du jour.
-    let fraction: Double
+// MARK: - Macros du jour
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .stroke(Color.teinteEau.opacity(0.18), lineWidth: 4)
-                .padding(3)
-            Circle()
-                .trim(from: 0, to: CGFloat(min(1, max(0, fraction))))
-                .stroke(Color.teinteEau, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .padding(3)
-            Image(systemName: "drop.fill")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.teinteEau)
-        }
-        .frame(width: 30, height: 30)
-        .animation(reduceMotion ? nil : Animation.kiwiRebond, value: fraction)
-        .accessibilityHidden(true)
-    }
-}
-
-// MARK: - Carte Énergie (chiffre, anneau, quatre macros)
-
-/// Une seule carte pour l'énergie du jour. En haut : le libellé de la
-/// catégorie, les kcal restantes (le chiffre héros de l'écran), une sous-ligne
-/// (l'objectif, ou le repas qui vient d'entrer), et l'anneau de 72 pt de la
-/// part consommée du budget. Sous un filet : les quatre macros en colonnes.
-///
-/// Budget = objectif du profil + énergie dépensée (Apple Santé). Sans objectif
-/// calculable : le consommé seul, sans anneau (jamais une cible inventée).
-/// La pastille au cœur, à droite du libellé, ouvre la feuille Activité.
-struct JournalEnergieCard: View {
-    let consommees: Int
-    let objectif: Int?
-    let depensees: Int?
-    let isToday: Bool
-    /// Les quatre macros du jour (`JournalMacrosCard.lignesDuJour`).
-    let macros: [JournalMacrosCard.Ligne]
-    /// Apple Santé est-il relié ? Décide du texte de la pastille.
-    var santeLiee = false
-    /// Ouvre la feuille Activité ; `nil` = pas de pastille.
-    var onActivite: (() -> Void)? = nil
-    /// Compteur d'ajouts : chaque repas qui vient d'entrer dans la journée fait
-    /// gonfler la carte à 1,035 puis revenir. Un changement de jour, lui, ne
-    /// la fait pas réagir.
-    var impulsion = 0
-    /// « Déjeuner ajouté · 3 aliments » : le repas qui vient d'entrer. `nil` :
-    /// la sous-ligne dit l'objectif.
-    var ajoutRecent: String? = nil
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var budget: Int { (objectif ?? 0) + (depensees ?? 0) }
-    private var restantes: Int { budget - consommees }
-    private var depasse: Bool { objectif != nil && restantes < 0 }
-    private var fraction: Double {
-        guard budget > 0 else { return 0 }
-        return Double(consommees) / Double(budget)
-    }
-    private var pourcent: Int { Int((fraction * 100).rounded()) }
-
-    private var heros: Int {
-        guard objectif != nil else { return consommees }
-        return isToday ? abs(restantes) : consommees
-    }
-
-    private var legende: String {
-        guard objectif != nil else { return "kcal" }
-        if !isToday { return "kcal sur \(DS.entier(budget))" }
-        return depasse ? "kcal au-dessus" : "kcal restantes"
-    }
-
-    private var ligneDepense: String {
-        if let depensees, depensees > 0 { return "\(DS.entier(depensees)) kcal dépensées" }
-        return santeLiee ? "Rien de dépensé pour l'instant" : "Relier pour compter tes dépenses"
-    }
-
-    /// Ce que la pastille affiche : la dépense du jour quand il y en a une.
-    private var etiquetteSante: String {
-        if let depensees, depensees > 0 { return "+\(DS.entier(depensees)) kcal" }
-        return santeLiee ? "Santé" : "Relier"
-    }
-
-    /// Sous le chiffre : le repas qui vient d'entrer, sinon l'objectif du jour.
-    private var sousLigne: String? {
-        if isToday, let ajoutRecent { return ajoutRecent }
-        guard let objectif else { return nil }
-        return "Objectif \(DS.entier(objectif)) kcal"
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            // Aux tailles d'accessibilité, l'anneau passe sous le chiffre :
-            // côte à côte, « Énergie » se coupait en « Én-ergie » (AX3).
-            DSLigneOuColonne(alignementLigne: .center, espacement: 12) {
-                VStack(alignment: .leading, spacing: 0) {
-                    enTete
-                    chiffres
-                        .padding(.top, 2)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                if objectif != nil {
-                    anneau
-                }
-            }
-
-            DSSeparator(retrait: 0)
-                .padding(.top, 14)
-
-            JournalMacrosCard(lignes: macros)
-                .padding(.top, 12)
-        }
-        .padding(DS.paddingCarte)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .dsCard()
-        .animation(reduceMotion ? nil : Animation.kiwiCompteur, value: consommees)
-        .kiwiImpulsion(impulsion)
-    }
-
-    /// Le libellé de la catégorie et, aujourd'hui, la pastille Apple Santé.
-    private var enTete: some View {
-        DSLigneOuColonne(alignementLigne: .center, espacement: 6) {
-            ScanCardHeader(
-                icon: "flame",
-                title: "Énergie",
-                color: Color.teinteEnergieTexte,
-                teinte: Color.teinteEnergie
-            )
-            .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 6)
-            if isToday, let onActivite {
-                pastilleSante(onActivite)
-            }
-        }
-    }
-
-    /// Apple Santé : la dépense du jour, ou l'invitation à relier. Elle ouvre
-    /// la feuille Activité. La pastille est petite ; sa cible, elle, fait 44 pt.
-    private func pastilleSante(_ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color(uiColor: .systemPink))
-                    .accessibilityHidden(true)
-                Text(etiquetteSante)
-                    .font(.system(.caption, design: .default).weight(.semibold))
-                    .foregroundStyle(Color.dsTexte)
-                    .lineLimit(1)
-                    .contentTransition(.numericText())
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(Color(uiColor: .systemPink).opacity(0.1)))
-            .contentShape(Rectangle().inset(by: -12))
-        }
-        .buttonStyle(.dsPress)
-        .accessibilityLabel("Apple Santé. \(ligneDepense)")
-        .accessibilityHint("Ouvre l'activité du jour")
-    }
-
-    /// Le chiffre héros, sa légende, puis la sous-ligne : lus d'une traite.
-    private var chiffres: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            DSLigneOuColonne(alignementLigne: .firstTextBaseline, espacement: 6) {
-                // Le chiffre COMPTE jusqu'à sa nouvelle valeur.
-                ChiffreQuiCompte(valeur: Double(heros))
-                    .font(.system(.largeTitle, design: .rounded).weight(.bold).monospacedDigit())
-                    .tracking(DSTracking.heros34)
-                    .foregroundStyle(Color.dsTexte)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(legende)
-                    .font(.dsSousTitre)
-                    .foregroundStyle(Color.dsSecondaire)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            if let sousLigne {
-                // Le fondu ne porte que sur cette ligne : le chiffre du
-                // dessus, lui, garde la courbe du compteur.
-                Text(sousLigne)
-                    .font(.dsLegende)
-                    .foregroundStyle(Color.dsSecondaire)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
-                    .animation(reduceMotion ? nil : Animation.kiwiSoft, value: sousLigne)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(libelleVocal)
-    }
-
-    /// Une boîte de 72 pt, trait de 8 : vert kiwi tant qu'on est dans le
-    /// budget, rouge de statut une fois dépassé. Le pourcentage compte au
-    /// centre. La maquette pose l'axe du trait à 31 pt du centre : le bord
-    /// extérieur de l'anneau fait donc 70 pt, à 1 pt du bord de la boîte.
-    private var anneau: some View {
-        ZStack {
-            JournalAnneau(
-                fraction: fraction,
-                couleur: depasse ? Color.dsACombler : Color.teinteKiwi,
-                taille: 70,
-                epaisseur: 8,
-                delai: 0.2,
-                // Posé plein : il ne bouge qu'avec un repas ajouté (maquette).
-                traceALApparition: false
-            )
-            ChiffreQuiCompte(valeur: Double(min(pourcent, 999)), format: { DS.pourcent($0) })
-                .font(.system(.subheadline, design: .default).weight(.bold).monospacedDigit())
-                .foregroundStyle(Color.dsTexte)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .padding(.horizontal, 10)
-        }
-        .frame(width: 72, height: 72)
-        .accessibilityHidden(true)
-    }
-
-    private var libelleVocal: String {
-        guard objectif != nil else { return "\(consommees) kilocalories aujourd'hui." }
-        if !isToday { return "\(consommees) kilocalories sur \(budget)." }
-        let reste = depasse ? "\(abs(restantes)) kilocalories au-dessus du budget" : "\(restantes) kilocalories restantes"
-        let base = "\(reste), \(pourcent) pour cent du budget consommé."
-        guard let ajoutRecent else { return base }
-        return "\(base) \(ajoutRecent)."
-    }
-}
-
-// MARK: - Macros (quatre colonnes : valeur sur objectif, barre, surplus)
-
-/// Protéines, glucides, lipides, fibres, en quatre colonnes sous le filet de la
-/// carte Énergie : le nom, la valeur du jour sur l'objectif, une barre de 4 pt
-/// dans la teinte de la macro, et le SURPLUS en hachures quand l'objectif est
-/// dépassé.
+/// Les protéines, glucides, lipides et fibres du jour, avec leur objectif : ce
+/// que lisent le héros du Journal et la feuille de dictée.
 ///
 /// Le surplus se lit selon l'objectif de la personne, jamais en alerte par
 /// défaut : dépasser ses protéines en prise de muscle est une bonne nouvelle
 /// (hachures vertes), dépasser ses glucides en perte de poids est un frein
 /// (hachures orangées). Sans objectif calculable : la valeur seule, sans barre.
-struct JournalMacrosCard: View {
+enum JournalMacrosCard {
 
-    struct Ligne: Identifiable {
+    struct Ligne: Identifiable, Equatable {
         let id: String
         let nom: String
         let grammes: Double
@@ -411,11 +176,6 @@ struct JournalMacrosCard: View {
         /// Le dépassement de cette macro sert-il l'objectif de la personne ?
         let surplusFavorable: Bool
     }
-
-    let lignes: [Ligne]
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var tailleTexte
 
     /// Les quatre lignes du jour. Les fibres suivent la référence
     /// canonique (`NutrientData`, 30 g) ; les trois macros, les cibles calculées
@@ -442,97 +202,20 @@ struct JournalMacrosCard: View {
                   teintes: [Color.teinteFibres, Color.teinteFibres], surplusFavorable: true),
         ]
     }
-
-    var body: some View {
-        if tailleTexte.isAccessibilitySize {
-            // Deux par deux : sur quatre colonnes, « Protéines » devenait
-            // « Proté… » (AX3).
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10, alignment: .topLeading),
-                                GridItem(.flexible(), spacing: 10, alignment: .topLeading)],
-                      alignment: .leading, spacing: 12) {
-                ForEach(lignes) { ligne in
-                    colonne(ligne)
-                }
-            }
-            .frame(maxWidth: .infinity)
-        } else {
-            HStack(alignment: .top, spacing: 10) {
-                ForEach(lignes) { ligne in
-                    colonne(ligne)
-                }
-            }
-            .frame(maxWidth: .infinity)
-        }
-    }
-
-    private func colonne(_ ligne: Ligne) -> some View {
-        let grammes = Int(ligne.grammes.rounded())
-        let ratio: Double = (ligne.cible ?? 0) > 0 ? ligne.grammes / (ligne.cible ?? 1) : 0
-        let surplus = max(0, ratio - 1)
-        return VStack(alignment: .leading, spacing: 0) {
-            Text(ligne.nom)
-                .font(.system(.caption, design: .default).weight(.medium))
-                .foregroundStyle(Color.dsSecondaire)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                // La valeur COMPTE jusqu'à ce que le repas vient d'ajouter.
-                ChiffreQuiCompte(valeur: Double(grammes))
-                    .font(.system(.headline, design: .default).weight(.semibold).monospacedDigit())
-                    .tracking(-0.3)
-                    .foregroundStyle(Color.dsTexte)
-                Text(suffixe(ligne))
-                    .font(.system(.caption, design: .default))
-                    .foregroundStyle(Color.dsSecondaire)
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .padding(.top, 2)
-
-            if ligne.cible != nil {
-                BarreMacro(
-                    fraction: min(1, ratio),
-                    surplus: min(1, surplus),
-                    teintes: ligne.teintes,
-                    surplusFavorable: ligne.surplusFavorable
-                )
-                .padding(.top, 6)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(reduceMotion ? nil : Animation.kiwiCompteur, value: grammes)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(libelleVocal(ligne, grammes: grammes, surplus: surplus))
-    }
-
-    /// « /112 g » quand le profil donne une cible, « g » sinon.
-    private func suffixe(_ ligne: Ligne) -> String {
-        guard let cible = ligne.cible else { return "\(DS.fine)g" }
-        return "/\(DS.entier(Int(cible.rounded())))\(DS.fine)g"
-    }
-
-    private func libelleVocal(_ ligne: Ligne, grammes: Int, surplus: Double) -> String {
-        guard let cible = ligne.cible else { return "\(ligne.nom) : \(grammes) grammes." }
-        let base = "\(ligne.nom) : \(grammes) grammes sur \(Int(cible.rounded()))."
-        guard surplus > 0 else { return base }
-        return base + (ligne.surplusFavorable ? " Au-dessus de l'objectif, dans le bon sens." : " Au-dessus de l'objectif.")
-    }
 }
 
 /// Barre d'une macro : sa teinte jusqu'à l'objectif, puis le surplus en
 /// hachures posé par-dessus depuis la gauche (sa largeur dit de combien on
 /// dépasse, plafonnée à une fois l'objectif). Elle est posée pleine dès
 /// l'apparition, comme dans la maquette : seul un repas ajouté la fait bouger.
-private struct BarreMacro: View {
+struct BarreMacro: View {
     let fraction: Double
     let surplus: Double
     let teintes: [Color]
     let surplusFavorable: Bool
+    var hauteur: CGFloat = 4
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let hauteur: CGFloat = 4
 
     private var hachures: (fond: Color, raie: Color) {
         surplusFavorable
@@ -555,7 +238,7 @@ private struct BarreMacro: View {
                 }
             }
         }
-        .frame(height: Self.hauteur)
+        .frame(height: hauteur)
         // La barre suit le repas ajouté en ressort.
         .animation(reduceMotion ? nil : Animation.kiwiFluide, value: fraction)
         .animation(reduceMotion ? nil : Animation.kiwiFluide, value: surplus)
@@ -732,13 +415,10 @@ struct JournalApportsAttenteCard: View {
                 }
                 .buttonStyle(.dsPress)
             } else {
-                HStack(spacing: 10) {
-                    ProgressView().tint(Color.dsSecondaire)
-                    Text("Ton bilan arrive.")
-                        .font(.dsHeadline)
-                        .tracking(DSTracking.corps)
-                        .foregroundStyle(Color.dsTexte)
-                }
+                Text("Ton bilan arrive.")
+                    .font(.dsHeadline)
+                    .tracking(DSTracking.corps)
+                    .foregroundStyle(Color.dsTexte)
                 Text("On croise tes réponses avec tes habitudes. Compte deux à trois minutes.")
                     .font(.dsSousTitre)
                     .tracking(DSTracking.sousTitre)
@@ -1094,19 +774,21 @@ struct JournalSaisieBloc: View {
     private func option(_ symbole: String, _ titre: String, _ label: String,
                         action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 Image(systemName: symbole)
-                    .font(.dsHeadline)
-                    .frame(width: 56, height: DS.cibleTactile)
-                    .verreClair(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .font(.system(size: 21, weight: .medium))
+                    .frame(height: 24)
                     .accessibilityHidden(true)
                 Text(titre)
                     .font(.dsLegendeMoyenne)
-                    .minimumScaleFactor(0.85)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             .foregroundStyle(Color.dsTexte)
-            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 64)
+            .verreClair(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.dsPress)
@@ -1138,10 +820,10 @@ struct FaceBoutonDicter: View {
 
     private var titre: String {
         switch creneau {
-        case .breakfast: return "Dicter le petit-déj"
-        case .lunch: return "Dicter le déjeuner"
-        case .snack: return "Dicter la collation"
-        case .dinner: return "Dicter le dîner"
+        case .breakfast: return "Dicter mon petit-déj"
+        case .lunch: return "Dicter mon déjeuner"
+        case .snack: return "Dicter ma collation"
+        case .dinner: return "Dicter mon dîner"
         }
     }
 
@@ -1178,92 +860,6 @@ struct FaceBoutonDicter: View {
         .padding(.trailing, DS.marge)
         .padding(.vertical, DS.interCarte)
         .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-    }
-}
-
-// MARK: - Aujourd'hui, en mosaïque (les quatre repas)
-
-/// Quatre cartes de verre, deux par deux. Un repas renseigné prend la teinte
-/// de son moment dans son coin haut gauche ; un repas vide reste en verre nu,
-/// avec « Rien pour l'instant », et reste touchable pour qu'on puisse y
-/// ajouter. Le toucher ouvre le repas. Les cartes arrivent en cascade quand
-/// l'entrée de la page se joue.
-struct JournalRepasMosaique: View {
-
-    struct Repas: Identifiable {
-        let slot: MealJournalService.MealSlot
-        let kcal: Int
-        let vide: Bool
-        var id: MealJournalService.MealSlot { slot }
-    }
-
-    let repas: [Repas]
-    /// L'entrée de la page est jouée : les cartes montent une à une.
-    var entree: Bool = true
-    let onOuvrir: (MealJournalService.MealSlot) -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private let colonnes = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
-
-    var body: some View {
-        LazyVGrid(columns: colonnes, spacing: 10) {
-            ForEach(Array(repas.enumerated()), id: \.element.id) { index, item in
-                tuile(item)
-                    .verreCascade(entree, delai: 0.08 + Double(index) * 0.05, decalage: 10)
-            }
-        }
-    }
-
-    private func tuile(_ item: Repas) -> some View {
-        let forme = RoundedRectangle(cornerRadius: DS.rayonCarte, style: .continuous)
-        let teinte = item.slot.teinteJournal
-        return Button {
-            HapticService.shared.tap()
-            onOuvrir(item.slot)
-        } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top) {
-                    // Une seule teinte, à plat, comme la maquette.
-                    Image(systemName: item.slot.symboleJournal)
-                        .font(.system(size: 24, weight: .medium))
-                        .symbolRenderingMode(.monochrome)
-                        .foregroundStyle(teinte)
-                    Spacer(minLength: 0)
-                    DSChevron()
-                }
-                .accessibilityHidden(true)
-                Text(item.slot.label)
-                    .font(.dsSousTitreFort)
-                    .tracking(DSTracking.sousTitre)
-                    .foregroundStyle(Color.dsTexte)
-                    .padding(.top, 8)
-                Text(item.vide ? "Rien pour l'instant" : "\(DS.entier(item.kcal)) kcal")
-                    .font(.dsValeurLigne)
-                    .foregroundStyle(Color.dsSecondaire)
-                    .opacity(item.vide ? 0.67 : 1)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    // Le total du repas compte quand un aliment y entre.
-                    .contentTransition(.numericText())
-                    .animation(reduceMotion ? nil : Animation.kiwiCompteur, value: item.kcal)
-                    .padding(.top, 1)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .clipShape(forme)
-            // La même carte que `.verreCarte(teinte:)` et `.verreCarte()`,
-            // choisie sans changer d'identité : le chiffre peut compter quand
-            // le repas se remplit.
-            .verre(item.vide ? VerreMatiere.carte : VerreMatiere.carteTeintee(teinte), forme: forme)
-            .contentShape(forme)
-        }
-        .buttonStyle(.dsPress)
-        .accessibilityLabel(item.vide
-            ? "\(item.slot.label), rien pour l'instant"
-            : "\(item.slot.label), \(item.kcal) kilocalories")
-        .accessibilityHint("Ouvre le journal du jour")
     }
 }
 

@@ -108,7 +108,7 @@ private enum OuiNon {
 
 // MARK: - Accueil
 
-/// Le kiwi se présente, puis le chemin des quatre étapes, en zigzag.
+/// Un titre, puis le chemin des quatre étapes, en zigzag.
 private struct BilanAccueil: View {
     @EnvironmentObject var viewModel: QuestionnaireViewModel
     @Environment(\.dynamicTypeSize) private var tailleDeTexte
@@ -126,28 +126,16 @@ private struct BilanAccueil: View {
         ScrollView {
             VStack(spacing: 0) {
                 KiwiMascotte(animee: true)
-                    .frame(width: 92, height: 92)
-                    .padding(.top, 8)
+                    .frame(width: 80, height: 80)
                     .bilanCascade(0)
 
-                VStack(spacing: 4) {
-                    Text("Salut ! Quatre petites étapes, environ \(minutes) minutes, et je te dis ce que ton assiette t'apporte vraiment.")
-                        .font(.dsSousTitreFort)
-                        .tracking(DSTracking.sousTitre)
-                        .foregroundStyle(Color.dsTexte)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Tes réponses sont gardées à chaque pas.")
-                        .font(.dsLegende)
-                        .tracking(DSTracking.legende)
-                        .foregroundStyle(Color.dsSecondaire)
-                }
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .verre(.carte, forme: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .padding(.top, 10)
-                .padding(.bottom, 22)
+                BilanTitre(
+                    titre: "Parle-moi de toi",
+                    pourquoi: "Environ \(minutes) minutes. Tes réponses sont gardées à chaque pas : tu peux t'arrêter et reprendre.",
+                    centre: true
+                )
+                .padding(.top, 8)
+                .padding(.bottom, 24)
                 .bilanCascade(1)
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -213,6 +201,7 @@ private struct BilanPrenom: View {
     @EnvironmentObject var viewModel: QuestionnaireViewModel
     @Environment(\.teinteBilan) private var teinte
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.bilanEcranPose) private var ecranPose
     @FocusState private var saisie: Bool
 
     private var prenom: String { Prenom.affichable(viewModel.profile.firstName) }
@@ -256,10 +245,9 @@ private struct BilanPrenom: View {
             // Sous « Réduire les animations », la ligne apparaît sans fondu.
             .animation(reduceMotion ? nil : .kiwiSoft, value: prenom.isEmpty)
         }
-        .task {
-            // Le clavier monte une fois l'écran en place, pas pendant qu'il glisse.
-            try? await Task.sleep(for: .milliseconds(450))
-            saisie = true
+        // Le clavier monte une fois l'écran en place, pas pendant qu'il glisse.
+        .onChange(of: ecranPose, initial: true) { _, pose in
+            if pose { saisie = true }
         }
     }
 }
@@ -382,7 +370,7 @@ private struct BilanFinDEtape: View {
                 .padding(.bottom, 8)
 
                 BilanTitre(
-                    titre: "\(etape.titre) : fait ✓",
+                    titre: "\(etape.titre) : c'est fait",
                     pourquoi: phraseDuKiwi(pistes: pistes.count, prenom: prenom),
                     centre: true
                 )
@@ -638,7 +626,7 @@ private struct BilanRessenti: View {
     var body: some View {
         let p = viewModel.profile
         BilanPage(
-            pourquoi: "Sous stress, le corps consomme plus de magnésium.",
+            pourquoi: "Pour adapter ton plan à ton rythme.",
             carte: viewModel.carte(pour: .ressenti)
         ) {
             BilanQuestions(questions: [
@@ -838,7 +826,7 @@ private struct BilanCaseApport: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(apport.label)
-                    .font(BilanTypo.tuile)
+                    .font(BilanTypo.echelle)
                     .foregroundStyle(etat == .enAttente ? Color.dsSecondaire : Color.dsTexte)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)

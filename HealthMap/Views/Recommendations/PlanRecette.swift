@@ -1,15 +1,82 @@
 import SwiftUI
 
-/// La même assiette sur le Plan, dans Progrès et dans la fiche.
+// MARK: - La photo d'un plat, pleine largeur
+
+/// Le cadre décide, jamais l'image : une photo carrée ne pousse pas la carte.
+struct PlanPhotoRepas: View {
+    let idee: IdeeJournal
+    let hauteur: CGFloat
+
+    var body: some View {
+        Color.dsAccentPale
+            .frame(height: hauteur)
+            .overlay { Image(idee.imagePlan).resizable().scaledToFill() }
+            .clipped()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - L'idée de repas du Plan
+
+/// La photo, le plat, et le détail qui compte. Toucher ouvre la recette.
+struct PlanCarteRepas: View {
+    let idee: IdeeJournal
+    let prevu: Bool
+    let hauteur: CGFloat
+    let ouvrir: () -> Void
+
+    private var texte: String { prevu ? "Prévu pour ton prochain repas." : idee.explicationPlan }
+
+    var body: some View {
+        Button {
+            HapticService.shared.selection()
+            ouvrir()
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                PlanPhotoRepas(idee: idee, hauteur: hauteur)
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(idee.occasionPlan)
+                            .font(.dsSousTitreFort)
+                            .tracking(DSTracking.sousTitre)
+                            .foregroundStyle(Color.dsAccent)
+                        Text(idee.titrePlan)
+                            .dsPolice(24, .bold)
+                            .tracking(DSTracking.valeur24)
+                            .foregroundStyle(Color.dsTexte)
+                        Text(texte)
+                            .font(.dsSousTitre)
+                            .tracking(DSTracking.sousTitre)
+                            .foregroundStyle(Color.dsSecondaire)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    DSChevron()
+                }
+                .padding(.horizontal, DS.marge)
+                .padding(.vertical, DS.paddingCarte)
+            }
+            .verreCarte(rayon: Verre.rayonCarteFlottante)
+            .contentShape(RoundedRectangle(cornerRadius: Verre.rayonCarteFlottante, style: .continuous))
+        }
+        .buttonStyle(.dsPress)
+        .accessibilityLabel("\(idee.occasionPlan). \(idee.titrePlan). \(texte) Voir la recette")
+        .accessibilityIdentifier("plan.recette.\(idee.id)")
+    }
+}
+
+// MARK: - L'assiette ronde (Progrès)
+
 struct PlanCarteRecette: View {
     let idee: IdeeJournal
     let rubrique: String
     let texte: String
-    var aube = false
+    /// Gardé pour Progrès, qui le passe encore : la carte est toujours aux
+    /// teintes de la DA Aube.
+    var aube = true
     var ouvrir: (() -> Void)? = nil
-
-    private var accent: Color { aube ? .dsAccent : .teinteOmega3Texte }
-    private var halo: Color { aube ? .dsAccentPale : .sectionTintBlue }
 
     @Environment(\.dynamicTypeSize) private var taille
     @Environment(\.accessibilityReduceMotion) private var reduire
@@ -63,7 +130,7 @@ struct PlanCarteRecette: View {
         }
         .background {
             RoundedRectangle(cornerRadius: DS.rayonCarte, style: .continuous)
-                .fill(LinearGradient(colors: [.dsCarte, .dsCarte, halo.opacity(0.7)],
+                .fill(LinearGradient(colors: [.dsCarte, .dsCarte, Color.dsAccentPale.opacity(0.7)],
                                      startPoint: .topLeading, endPoint: .bottomTrailing))
                 .shadow(color: Color.dsTexte.opacity(0.07), radius: 11, y: 7)
         }
@@ -73,7 +140,7 @@ struct PlanCarteRecette: View {
     private var contenu: some View {
         VStack(alignment: .leading, spacing: 9) {
             Label(rubrique, systemImage: "leaf")
-                .font(.dsLegendeMoyenne).foregroundStyle(accent)
+                .font(.dsLegendeMoyenne).foregroundStyle(Color.dsAccent)
             Text(idee.titrePlan).dsPolice(25, .bold)
                 .tracking(DSTracking.valeur24).foregroundStyle(Color.dsTexte)
             Text(texte).font(.dsLegendeMoyenne).foregroundStyle(Color.dsSecondaire)
@@ -83,7 +150,7 @@ struct PlanCarteRecette: View {
                     Image(systemName: "chevron.right").accessibilityHidden(true)
                 }
                 .font(.dsSousTitreFort)
-                .foregroundStyle(accent)
+                .foregroundStyle(Color.dsAccent)
                 .frame(minHeight: DS.cibleTactile)
             }
         }
@@ -120,49 +187,77 @@ struct PlanFicheRecette: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Dans ton assiette")
-                    .font(.dsHeadline)
-                    .foregroundStyle(Color.dsTexte)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                DSCloseButton { fermer() }
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.interCarte) {
+                enTete
+                if disponible {
+                    plat
+                    detail("En cuisine", idee.recettePlan)
+                    detail("Le détail qui compte", idee.detailPlan)
+                } else {
+                    DSEtatVide(icone: "leaf", titre: "Cette idée ne correspond plus à ton profil",
+                               texte: "Retrouve celles qui te vont dans ton plan.")
+                }
+                Button {
+                    fermer()
+                    NotificationCenter.default.post(name: .healthmapNavigateToTab,
+                                                    object: NavCardDestination.plan.rawValue)
+                } label: {
+                    Text("Voir mon plan")
+                        .font(.dsSousTitreFort)
+                        .foregroundStyle(Color.dsAccent)
+                        .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.dsPress)
             }
             .padding(.horizontal, DS.marge)
             .padding(.top, DS.paddingCarte)
-            ScrollView {
-                VStack(alignment: .leading, spacing: DS.interCarte) {
-                    if disponible {
-                        PlanCarteRecette(idee: idee, rubrique: "Idée de repas", texte: idee.compositionPlan)
-                            .padding(.top, 24)
-                        detail("En cuisine", idee.recettePlan)
-                        detail("Le détail qui compte", idee.detailPlan)
-                        PlanBoutonRepas(idee: idee, compte: compte, choix: $choix, dansFiche: true)
-                    } else {
-                        Text("Cette idée ne correspond plus à ton profil. Retrouve les options disponibles dans ton plan.")
-                            .font(.dsSousTitre)
-                            .padding(.vertical, DS.paddingCarte)
-                    }
-                    Button {
-                        fermer()
-                        NotificationCenter.default.post(name: .healthmapNavigateToTab,
-                                                        object: NavCardDestination.plan.rawValue)
-                    } label: {
-                        Text("Voir mon plan")
-                            .font(.dsSousTitreFort)
-                            .foregroundStyle(Color.teinteOmega3Texte)
-                            .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.dsPress)
-                }
-                .padding(.horizontal, DS.marge)
-                .padding(.bottom, DS.paddingCarte)
-                .containerRelativeFrame(.horizontal, alignment: .leading)
+            .padding(.bottom, DS.paddingCarte)
+            .containerRelativeFrame(.horizontal, alignment: .leading)
+        }
+        .safeAreaInset(edge: .bottom) {
+            if disponible {
+                PlanBoutonRepas(idee: idee, compte: compte, choix: $choix, dansFiche: true)
+                    .padding(.horizontal, DS.marge)
+                    .padding(.vertical, DS.interCarte)
+                    .background { VerreFeuilleFond() }
             }
         }
         .verreFeuille()
+    }
+
+    private var enTete: some View {
+        HStack {
+            Text("Idée de repas")
+                .font(.dsHeadline)
+                .foregroundStyle(Color.dsTexte)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            DSCloseButton { fermer() }
+        }
+    }
+
+    private var plat: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PlanPhotoRepas(idee: idee, hauteur: 224)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(idee.titrePlan)
+                    .dsPolice(24, .bold)
+                    .tracking(DSTracking.valeur24)
+                    .foregroundStyle(Color.dsTexte)
+                Text(idee.compositionPlan)
+                    .font(.dsSousTitre)
+                    .tracking(DSTracking.sousTitre)
+                    .foregroundStyle(Color.dsSecondaire)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, DS.marge)
+            .padding(.vertical, DS.paddingCarte)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .verreCarte(rayon: Verre.rayonCarteFlottante)
+        .kiwiEntrance()
     }
 
     private var disponible: Bool {
@@ -197,6 +292,19 @@ struct PlanBoutonRepas: View {
         return dansFiche ? "Garder dans mon plan" : "Prévoir ce repas"
     }
 
+    /// L'action d'un onglet est à l'encre, celle d'une feuille en verre orange ;
+    /// vert : c'est prévu.
+    @ViewBuilder
+    private var fond: some View {
+        if prevu {
+            Capsule(style: .continuous).fill(Color.dsCouvertTexte)
+        } else if dansFiche {
+            Color.clear.verrePrincipal()
+        } else {
+            Capsule(style: .continuous).fill(Color.dsEncre)
+        }
+    }
+
     var body: some View {
         Button {
             guard !compte.isEmpty, compte == AuthService.shared.cachedCurrentUserIdString else { return }
@@ -218,8 +326,7 @@ struct PlanBoutonRepas: View {
             .padding(.vertical, 10)
             .padding(.horizontal, DS.paddingCarte)
             .frame(maxWidth: .infinity, minHeight: DS.hauteurBouton)
-            .background(prevu ? Color.dsCouvertTexte : Color.dsEncre,
-                        in: RoundedRectangle(cornerRadius: Theme.pillCornerRadius, style: .continuous))
+            .background { fond }
         }
         .buttonStyle(.dsPress)
         .accessibilityIdentifier("plan.prevoir")

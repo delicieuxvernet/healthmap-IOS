@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Le questionnaire en quatre étapes (refonte du 1er octobre 2026)
 //
-// Remplace `QuestionnaireContainerView` (une question par écran). Ce que la
+// Remplace l'ancien parcours (une question par écran, retiré en 2.2.0). Ce que la
 // refonte change, d'après les retours d'Arthur :
 //
 //   • on sait où on en est : quatre segments qui ne repartent jamais de zéro,
@@ -35,8 +35,9 @@ struct BilanParcoursView: View {
     /// avançant, par la gauche en reculant.
     @State private var versLAvant = true
     @State private var confirmeFermeture = false
-    @State private var afficheErreurDEnvoi = false
     @State private var debutTrace = false
+    /// L'écran courant a fini d'arriver : c'est là que le clavier peut monter.
+    @State private var ecranPose = true
 
     private var ecran: EcranBilan { viewModel.ecran }
     private var teinte: TeinteBilan { ecran.teinte }
@@ -45,8 +46,8 @@ struct BilanParcoursView: View {
         ZStack {
             fond
 
-            if viewModel.isSubmitting {
-                envoi
+            if viewModel.isSubmitting || viewModel.suiteEnPreparation {
+                BilanEnvoiView(enregistre: viewModel.suiteEnPreparation, plusTard: fermer)
             } else {
                 VStack(spacing: 0) {
                     enTete
@@ -58,6 +59,7 @@ struct BilanParcoursView: View {
         .environment(\.teinteBilan, teinte)
         // La teinte du fond suit l'étape, pour tout ce que la feuille contient.
         .environment(\.verreTeinte, ecran.teinteVerre)
+        .environment(\.bilanEcranPose, ecranPose)
         .onAppear {
             // Le prénom que le compte connaît déjà (inscription par e-mail ou
             // Sign in with Apple) est repris tel quel : son écran ne se montre
@@ -68,8 +70,19 @@ struct BilanParcoursView: View {
             }
             if !debutTrace {
                 debutTrace = true
+                // Un envoi arrivé pendant que la feuille était fermée est fini.
+                if !viewModel.isSubmitting { viewModel.suiteEnPreparation = false }
                 AnalyticsService.shared.track(.questionnaireStarted, properties: nil)
             }
+        }
+        // Le film se fond par-dessus la feuille : pas de glissement, il ouvre
+        // sur le noir.
+        .fullScreenCover(item: $viewModel.filmPret) { film in
+            FilmBilanView(film: film, bouton: boutonDuFilm(film)) { auBout in
+                sortirDuFilm(film, auBout: auBout)
+            }
+            .onDisappear(perform: filmSorti)
+            .presentationBackground(.clear)
         }
         .confirmationDialog(
             "Quitter le bilan ?",
@@ -80,12 +93,6 @@ struct BilanParcoursView: View {
             Button("Continuer mon bilan", role: .cancel) { }
         } message: {
             Text(messageDeFermeture)
-        }
-        .alert("Erreur", isPresented: $afficheErreurDEnvoi) {
-            Button("Réessayer") { envoyer() }
-            Button("Annuler", role: .cancel) { }
-        } message: {
-            Text(viewModel.errorMessage ?? "La sauvegarde a échoué. Réessaie dans un instant.")
         }
     }
 
@@ -233,6 +240,10 @@ struct BilanParcoursView: View {
 
     private var pied: some View {
         VStack(spacing: 0) {
+            if ecran == .fin, let erreur = viewModel.errorMessage {
+                echecDEnvoi(erreur)
+            }
+
             Button {
                 avancer()
             } label: {
@@ -273,6 +284,34 @@ struct BilanParcoursView: View {
         .padding(.bottom, 8)
     }
 
+    /// L'envoi n'est pas passé : dit ici, au-dessus du bouton qui réessaie,
+    /// sans fenêtre à fermer.
+    private func echecDEnvoi(_ message: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "wifi.exclamationmark")
+                .foregroundStyle(Color.dsAccent)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(message)
+                    .font(.dsSousTitreFort)
+                    .foregroundStyle(Color.dsTexte)
+                if !viewModel.sousAgeMinimum {
+                    Text("Tes réponses sont gardées sur ton téléphone.")
+                        .font(.dsLegende)
+                        .foregroundStyle(Color.dsSecondaire)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .verreCarte()
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .combine)
+        .transition(.opacity)
+    }
+
     private func lien(_ titre: String, indication: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(titre)
@@ -300,17 +339,6 @@ struct BilanParcoursView: View {
         }
     }
 
-    // MARK: - Envoi
-
-    private var envoi: some View {
-        VStack(spacing: Theme.spacingLG) {
-            KiwiLoader(size: 72)
-            Text("Sauvegarde en cours…")
-                .font(.dsHeadline)
-                .foregroundStyle(Color.dsTexte)
-        }
-    }
-
     // MARK: - Navigation
 
     private func avancer() {
@@ -323,9 +351,7 @@ struct BilanParcoursView: View {
 
         versLAvant = true
         var avance = false
-        withAnimation(animationDEcran) {
-            avance = viewModel.ecranSuivant()
-        }
+        glisser { avance = viewModel.ecranSuivant() }
         guard avance else { return }
         // Une étape qui se ferme se fête ; le reste se contente d'un appui.
         if viewModel.ecran.estFinDEtape || viewModel.ecran == .fin {
@@ -338,16 +364,22 @@ struct BilanParcoursView: View {
     private func reculer() {
         HapticService.shared.tap()
         versLAvant = false
-        withAnimation(animationDEcran) {
-            viewModel.ecranPrecedent()
-        }
+        glisser { viewModel.ecranPrecedent() }
     }
 
     private func affiner() {
         HapticService.shared.primary()
         versLAvant = true
-        withAnimation(animationDEcran) {
-            viewModel.affiner()
+        glisser { viewModel.affiner() }
+    }
+
+    /// Change d'écran, et dit quand le nouveau a fini d'arriver.
+    private func glisser(_ changement: () -> Void) {
+        ecranPose = false
+        withAnimation(animationDEcran, completionCriteria: .logicallyComplete) {
+            changement()
+        } completion: {
+            ecranPose = true
         }
     }
 
@@ -379,26 +411,72 @@ struct BilanParcoursView: View {
 
     // MARK: - Envoi du bilan
 
-    /// Même séquence qu'avant la refonte : sauvegarde confirmée par le
-    /// serveur, scores locaux calculés AVANT de basculer, puis l'analyse part
-    /// en parallèle et la feuille se referme.
+    /// Sauvegarde confirmée par le serveur, scores locaux calculés AVANT de
+    /// basculer, puis l'analyse part en parallèle. Pendant qu'elle travaille,
+    /// le film raconte ce qu'on vient d'apprendre ; la feuille se referme à sa
+    /// fin (ou tout de suite s'il n'est pas là).
+    ///
+    /// Sur une connexion lente, la feuille peut se refermer pendant l'envoi :
+    /// tout passe donc par les deux modèles, jamais par l'état de cette vue.
     private func envoyer() {
+        guard !viewModel.isSubmitting, !viewModel.suiteEnPreparation else { return }
+        let questionnaire = viewModel, tableau = dashboardVM
         Task {
-            await viewModel.submitQuestionnaire()
-            if viewModel.profile.completed {
-                HapticService.shared.success()
-                dashboardVM.adopterQuestionnaire(viewModel.profile)
-                dashboardVM.computeLocalScores()
-                dashboardVM.hasCompletedQuestionnaire = true
-                // Le récap animé se jouera dès que le bilan arrivera.
-                dashboardVM.recapArme = true
-                dashboardVM.questionnaireOuvert = false
-                Task { await dashboardVM.triggerAnalysis() }
-            } else if viewModel.errorMessage != nil {
+            guard await questionnaire.submitQuestionnaire() else {
                 HapticService.shared.error()
-                afficheErreurDEnvoi = true
+                return
             }
+            HapticService.shared.success()
+            tableau.adopterQuestionnaire(questionnaire.profile)
+            tableau.computeLocalScores()
+            tableau.hasCompletedQuestionnaire = true
+            // Le récap animé se jouera dès que le bilan arrivera.
+            tableau.recapArme = true
+            // Feuille refermée pendant l'envoi : le bilan suit son cours, et
+            // aucun film ne se lance sur un écran qui n'est plus là (il
+            // retiendrait le résultat sans jamais finir).
+            guard tableau.questionnaireOuvert else {
+                await tableau.triggerAnalysis()
+                return
+            }
+            tableau.filmCommence()
+            Task { await tableau.triggerAnalysis() }
+            guard let pret = await tableau.filmDeFin(), tableau.questionnaireOuvert else {
+                tableau.filmTermine()
+                return
+            }
+            var sansGlisser = Transaction()
+            sansGlisser.disablesAnimations = true
+            withTransaction(sansGlisser) { questionnaire.filmPret = pret }
         }
+    }
+
+    // MARK: - Le film
+
+    /// Noter un repas n'est possible que si rien n'attend : au tout premier
+    /// bilan, l'écran qui suit est le bilan.
+    private func meneAuRepas(_ film: FilmBilan) -> Bool {
+        dashboardVM.bilanDejaRecu && film.scenes.last?.bouton == "Noter un repas"
+    }
+
+    private func boutonDuFilm(_ film: FilmBilan) -> String {
+        meneAuRepas(film) ? "Noter un repas" : "Voir mon bilan"
+    }
+
+    private func sortirDuFilm(_ film: FilmBilan, auBout: Bool) {
+        if auBout {
+            viewModel.destinationApresLeFilm = meneAuRepas(film) ? .scanner : .bilan
+        }
+        dashboardVM.filmTermine()
+    }
+
+    /// Le film et la feuille ont quitté l'écran : c'est là qu'on change
+    /// d'onglet, pas au bout d'un délai deviné.
+    private func filmSorti() {
+        viewModel.filmPret = nil
+        guard let destination = viewModel.destinationApresLeFilm else { return }
+        viewModel.destinationApresLeFilm = nil
+        NotificationCenter.default.post(name: .healthmapNavigateToTab, object: destination.rawValue)
     }
 }
 

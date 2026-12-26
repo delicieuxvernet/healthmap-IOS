@@ -91,6 +91,8 @@ struct ApportV2DetailSheet: View {
     @State private var surligne: String?
     @State private var causeOuverte: CauseOuverte?
     @State private var enSavoirPlus = false
+    /// Les gestes cochés de l'étude : une simulation, rien n'est enregistré.
+    @State private var gestesCoches: Set<String> = []
     /// La fiche est arrivée : les lignes entrent en cascade, les barres de
     /// poids se remplissent, les pastilles d'aliments surgissent.
     @State private var rempli = false
@@ -127,7 +129,7 @@ struct ApportV2DetailSheet: View {
 
     private var couleurStatut: Color {
         switch statut {
-        case .couvre: return .dsAccent
+        case .couvre: return .dsCouvert
         case .aRenforcer: return .dsARenforcer
         case .aCombler: return .dsACombler
         case .neutre: return Color.dsStatut(pct)
@@ -195,8 +197,14 @@ struct ApportV2DetailSheet: View {
         let detail = self.detail
         let causes = LectureApport.causesPrincipales(detail)
         let gestes = LectureApport.gestes(detail)
-        let aDesGestes = !gestes.isEmpty || hasTip
-        let estGate = aDesGestes || !aliments.isEmpty
+        // L'étude du profil (23 déc. 2026) : ses gestes chiffrés, ou le renvoi
+        // vers un soignant, remplacent le conseil rédigé et « Où le trouver ».
+        let etude = apport.etude
+        let gestesEtude = pct >= 100 ? [] : LectureEtude.montrables(etude?.gestes)
+        let avis = etude == nil ? nil : dashboardVM.analysisV2?.etude?.avis
+        let parEtude = !gestesEtude.isEmpty || avis != nil
+        let aDesGestes = parEtude ? (avis == nil) : (!gestes.isEmpty || hasTip)
+        let estGate = aDesGestes || (!parEtude && !aliments.isEmpty)
         let premium = subscriptionService.isPremium
 
         return ScrollView {
@@ -206,69 +214,33 @@ struct ApportV2DetailSheet: View {
                     DSCloseButton { dismiss() }
                 }
 
-                verdictCarte(detail)
-                    .kiwiEntrance(0)
+                if let etude {
+                    verdictEtude(etude, detail: detail, gestes: gestesEtude)
+                        .kiwiEntrance(0)
+                    blocsEtude(etude, gestes: gestesEtude, avis: avis, premium: premium)
+                } else {
+                    verdictCarte(detail)
+                        .kiwiEntrance(0)
+                }
 
-                if let estimation {
-                    Text(LectureEstimation.provenance(estimation))
-                        .font(.dsLegende)
-                        .tracking(DSTracking.legende)
-                        .foregroundStyle(Color.dsSecondaire)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 6)
-                        .padding(.top, 10)
-                        .kiwiEntrance(1)
-
-                    let sources = sourcesEstimees
-                    if !sources.isEmpty {
-                        FicheBloc(titre: "D'où vient cet apport", rang: 1) {
-                            sourcesCarte(sources)
-                        }
-                    }
-
-                    if let restant = LectureEstimation.journeesAvantFiabilite(estimation) {
-                        FicheBloc(titre: "Pour une estimation fiable", rang: 1) {
-                            fiabiliteCarte(notees: restant.notees, conseillees: restant.conseillees)
-                        }
-                    } else if !estimation.alerteOuverte,
-                              let resultat = dashboardVM.estimation,
-                              let caddie = LectureEstimation.alimentsACocher(resultat) {
-                        FicheBloc(titre: "Pour une estimation fiable", rang: 1) {
-                            caddieCarte(coches: caddie.coches, minimum: caddie.minimum)
-                        }
-                    }
-
-                    if let id = apport.id, let note = LectureEstimation.notePriseDeSang(id) {
-                        FicheBloc(titre: "Et ta prise de sang ?", rang: 2) {
-                            FicheTexteCarte(texte: note)
-                        }
-                    }
+                if etude != nil {
+                    // Sa provenance et ses sources sont déjà posées par l'étude.
+                    EmptyView()
+                } else if let estimation {
+                    provenanceLigne(estimation)
+                    sourcesBloc
+                    fiabiliteBloc(estimation)
+                    priseDeSangBloc
                 } else if !causes.isEmpty {
                     FicheBloc(titre: "Ce qui pèse le plus", note: "touche pour comprendre", rang: 1) {
                         causesCarte(causes)
                     }
                 }
 
-                if aDesGestes {
-                    FicheBloc(titre: "Ce que tu peux faire, dès aujourd'hui", rang: 2) {
-                        if premium {
-                            gestesCarte(gestes)
-                        } else {
-                            // Gratuit : les causes restent en clair, les gestes sont
-                            // floutés ; la porte est épinglée en bas de la feuille.
-                            GatedOverlay(intensity: .teaser) { gestesCarte(gestes) }
-                        }
-                    }
-                }
+                if etude == nil { reponsesBloc }
 
-                if !aliments.isEmpty {
-                    FicheBloc(titre: "Où le trouver", rang: 3) {
-                        if premium {
-                            alimentsPastilles
-                        } else {
-                            GatedOverlay(intensity: .teaser) { alimentsPastilles }
-                        }
-                    }
+                if !parEtude {
+                    conseilsSansEtude(gestes, aDesGestes: aDesGestes, premium: premium)
                 }
 
                 enSavoirPlusBloc(detail)
@@ -281,7 +253,7 @@ struct ApportV2DetailSheet: View {
         .safeAreaInset(edge: .bottom) {
             if !premium, estGate {
                 UnlockDoor(icon: "lock",
-                           title: titreDeLaPorte(gestes: gestes.count + (hasTip ? 1 : 0)),
+                           title: titreDeLaPorte(gestes: parEtude ? gestesEtude.count : gestes.count + (hasTip ? 1 : 0)),
                            subtitle: sousTitreDeLaPorte(aDesGestes: aDesGestes),
                            zone: "fiche_apport_bilan")
                     .padding(.horizontal, DS.marge)
@@ -305,6 +277,149 @@ struct ApportV2DetailSheet: View {
             // bascule sans transaction, les modificateurs font le reste.
             guard !rempli else { return }
             rempli = true
+        }
+    }
+
+    /// Les gestes et les aliments du bilan, quand l'étude n'en a pas.
+    @ViewBuilder
+    private func conseilsSansEtude(_ gestes: [LectureApport.Geste], aDesGestes: Bool, premium: Bool) -> some View {
+        if aDesGestes {
+            FicheBloc(titre: "Ce que tu peux faire, dès aujourd'hui", rang: 2) {
+                if premium {
+                    gestesCarte(gestes)
+                } else {
+                    // Gratuit : les causes restent en clair, les gestes sont
+                    // floutés ; la porte est épinglée en bas de la feuille.
+                    GatedOverlay(intensity: .teaser) { gestesCarte(gestes) }
+                }
+            }
+        }
+
+        if !aliments.isEmpty {
+            FicheBloc(titre: "Où le trouver", rang: 3) {
+                if premium {
+                    alimentsPastilles
+                } else {
+                    GatedOverlay(intensity: .teaser) { alimentsPastilles }
+                }
+            }
+        }
+    }
+
+    // MARK: L'étude du profil (maquette validée le 23 déc. 2026)
+
+    private func verdictEtude(_ etude: EtudeApport, detail: DetailApport, gestes: [GesteEtude]) -> some View {
+        let phrase = estimation.map { LectureEstimation.verdict(nom: nom, estimation: $0, statut: statutLocal) }
+            ?? LectureApport.verdict(id: apport.id ?? "", nom: nom, detail: detail)
+        return VerdictEtudeCarte(
+            verdict: phrase.hasSuffix(".") ? String(phrase.dropLast()) : phrase,
+            quantite: quantite,
+            besoin: etude.besoin,
+            avant: pct,
+            apres: LectureEtude.apres(depart: pct, gestes: gestes, coches: gestesCoches, pour: apport.id ?? ""),
+            rempli: rempli
+        )
+    }
+
+    /// Les causes et leur preuve, les gestes chiffrés, la limite, puis ce que
+    /// la fiche disait déjà de la fiabilité et des sources.
+    @ViewBuilder
+    private func blocsEtude(_ etude: EtudeApport, gestes: [GesteEtude], avis: String?, premium: Bool) -> some View {
+        if let estimation { provenanceLigne(estimation) }
+
+        // Les causes de l'étude, puis les réponses qui ont compté en plus.
+        let facteurs = LectureEtude.causes(etude, preuves: apport.preuves)
+        if !facteurs.isEmpty {
+            FicheBloc(titre: "Ce qui joue chez toi", rang: 1) {
+                CausesEtudeCarte(facteurs: facteurs, visible: rempli)
+            }
+        }
+
+        if let avis {
+            FicheBloc(titre: "Ce que tu peux faire", rang: 2) { FicheTexteCarte(texte: avis) }
+        } else if !gestes.isEmpty {
+            FicheBloc(titre: "Ce que tu peux faire", rang: 2) {
+                if premium {
+                    gestesEtudeCarte(gestes)
+                } else {
+                    GatedOverlay(intensity: .teaser) { gestesEtudeCarte(gestes) }
+                }
+            }
+        }
+
+        // Jamais floutée : elle dit quand voir un médecin.
+        if let limite = etude.limite, !limite.isEmpty {
+            FicheTexteCarte(texte: limite)
+                .padding(.top, 12)
+                .kiwiEntrance(2)
+        }
+
+        if let estimation { fiabiliteBloc(estimation) }
+        priseDeSangBloc
+        sourcesBloc
+    }
+
+    /// Sans étude, les réponses du questionnaire qui ont compté et leur source.
+    /// Rien tant que le bilan n'en envoie pas.
+    @ViewBuilder
+    private var reponsesBloc: some View {
+        let reponses = LectureEtude.causes(nil, preuves: apport.preuves)
+        if !reponses.isEmpty {
+            let aLire = reponses.contains { LectureEtude.aLire($0) }
+            FicheBloc(titre: "Tes réponses qui ont compté", note: aLire ? "touche pour comprendre" : nil, rang: 1) {
+                CausesEtudeCarte(facteurs: reponses, visible: rempli)
+            }
+        }
+    }
+
+    private func gestesEtudeCarte(_ gestes: [GesteEtude]) -> some View {
+        GestesEtudeCarte(gestes: gestes, coches: $gestesCoches, apport: apport.id, visible: rempli)
+    }
+
+    // MARK: Les blocs de l'estimation
+
+    private func provenanceLigne(_ estimation: EstimationApport) -> some View {
+        Text(LectureEstimation.provenance(estimation))
+            .font(.dsLegende)
+            .tracking(DSTracking.legende)
+            .foregroundStyle(Color.dsSecondaire)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 6)
+            .padding(.top, 10)
+            .kiwiEntrance(1)
+    }
+
+    @ViewBuilder
+    private var sourcesBloc: some View {
+        let sources = sourcesEstimees
+        if !sources.isEmpty {
+            FicheBloc(titre: "D'où vient cet apport", rang: 1) {
+                sourcesCarte(sources)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func fiabiliteBloc(_ estimation: EstimationApport) -> some View {
+        if let restant = LectureEstimation.journeesAvantFiabilite(estimation) {
+            FicheBloc(titre: "Pour une estimation fiable", rang: 1) {
+                fiabiliteCarte(notees: restant.notees, conseillees: restant.conseillees)
+            }
+        } else if !estimation.alerteOuverte,
+                  let resultat = dashboardVM.estimation,
+                  let caddie = LectureEstimation.alimentsACocher(resultat) {
+            FicheBloc(titre: "Pour une estimation fiable", rang: 1) {
+                caddieCarte(coches: caddie.coches, minimum: caddie.minimum)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var priseDeSangBloc: some View {
+        if let id = apport.id, let note = LectureEstimation.notePriseDeSang(id) {
+            FicheBloc(titre: "Et ta prise de sang ?", rang: 2) {
+                FicheTexteCarte(texte: note)
+            }
         }
     }
 

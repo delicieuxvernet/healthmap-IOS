@@ -33,10 +33,47 @@ final class MealJournalViewModel: ObservableObject {
     /// rechargement suivant.
     @Published private(set) var jourLePlusRecentCharge: Date = Calendar.current.startOfDay(for: Date())
     @Published private(set) var chargeLArchive = false
+    /// La dernière lecture des repas a échoué : la page le dit et propose de
+    /// réessayer, au lieu de montrer un jour vide comme si rien n'était noté.
+    @Published private(set) var lectureEchouee = false
 
     /// Composition pour 100 g des aliments du journal (`CompositionsStore`) :
     /// ce qui permet de lire tous les micronutriments d'un repas déjà noté.
     @Published private(set) var compositions: Compositions = [:] { didSet { invaliderJour() } }
+
+    // MARK: Ce qui est à l'écran avant d'être enregistré
+
+    /// Repas ajoutés et déjà visibles, le temps que le serveur les confirme.
+    @Published private(set) var enAttente: [MealJournalService.MealRecord] = [] { didSet { invaliderJour() } }
+    /// Repas que le serveur n'a pas pris : retirés de la journée, gardés pour
+    /// que la personne puisse les renvoyer d'un toucher.
+    @Published private(set) var nonEnregistres: [MealJournalService.MealRecord] = []
+    /// Suppressions et quantités déjà appliquées à l'écran, pas encore au
+    /// serveur. `repas` nil : le repas entier est parti.
+    @Published private var retouches: [String: Retouche] = [:] { didSet { invaliderJour() } }
+
+    private struct Retouche {
+        var repas: MealJournalService.MealRecord?
+        var gestesEnCours: Int
+    }
+
+    /// Les repas en attente que le serveur a bien reçus : la prochaine lecture
+    /// réussie les rend, sous leur vrai identifiant.
+    private var enregistres: Set<String> = []
+    /// Identifiant provisoire vers identifiant du serveur.
+    private var identifiants: [String: String] = [:]
+
+    struct NouvelAjout {
+        let repas: MealJournalService.MealRecord
+        /// Remis d'un toucher (favori, « comme hier ») : la page propose
+        /// d'annuler au lieu de fêter.
+        let annulable: Bool
+    }
+
+    /// Un repas vient d'entrer dans la journée, tout de suite.
+    let ajouts = PassthroughSubject<NouvelAjout, Never>()
+    /// Son enregistrement a échoué : il est ressorti.
+    let ajoutsRates = PassthroughSubject<String, Never>()
 
     private let service = MealJournalService.shared
 
@@ -66,7 +103,7 @@ final class MealJournalViewModel: ObservableObject {
 
     /// La quinzaine a-t-elle été chargée au moins une fois ? Tant que non, les
     /// bornes ci-dessus valent « aujourd'hui » sans que rien ne soit en main.
-    private var quinzaineChargee = false
+    private(set) var quinzaineChargee = false
 
     /// Quinzaine + archives, chaque repas UNE SEULE fois. Une archive partie
     /// avant le premier `load()` (brief « Ajouter mes repas d'hier » au
@@ -79,7 +116,19 @@ final class MealJournalViewModel: ObservableObject {
         return quinzaine + archives.filter { vus.insert($0.id).inserted }
     }
 
-    private var repasCharges: [MealJournalService.MealRecord] { Self.fusion(fortnight, archives) }
+    /// Ce que le serveur a rendu.
+    private var repasDuServeur: [MealJournalService.MealRecord] { Self.fusion(fortnight, archives) }
+
+    /// Ce que l'écran montre : le serveur, les ajouts en route, les retouches
+    /// en route.
+    private var repasCharges: [MealJournalService.MealRecord] {
+        let tous = repasDuServeur + enAttente
+        guard !retouches.isEmpty else { return tous }
+        return tous.compactMap { repas -> MealJournalService.MealRecord? in
+            guard let retouche = retouches[repas.id] else { return repas }
+            return retouche.repas
+        }
+    }
 
     // MARK: - Mémoïsation du jour affiché
     //
@@ -92,6 +141,8 @@ final class MealJournalViewModel: ObservableObject {
     // tombe dès que `fortnight`, `archives` ou `selectedDay` bougent.
     private let cal = Calendar.autoupdatingCurrent
     private var cacheDayMeals: [MealJournalService.MealRecord]?
+    private var cacheDayRepas: [RepasDuCreneau]?
+    private var cacheVeille: [RepasDuCreneau]?
     private var cacheDayTotaux: (kcal: Int, prot: Double, carb: Double, fat: Double, fiber: Double)?
     private var cacheDayNutrientIds: [String]?
     private var cacheDayMicroPct: [String: Int] = [:]
@@ -119,6 +170,8 @@ final class MealJournalViewModel: ObservableObject {
         cacheIdee = nil
         cachePersonnel = nil
         cacheDayMeals = nil
+        cacheDayRepas = nil
+        cacheVeille = nil
         cacheDayTotaux = nil
         cacheDayNutrientIds = nil
         cacheDayMicroPct = [:]
@@ -195,12 +248,13 @@ final class MealJournalViewModel: ObservableObject {
 
     func load() async {
         guard let userId = AuthService.shared.cachedCurrentUserIdString else {
-            meals = []
-            fortnight = []
+            oublier()
             return
         }
         isLoading = true
         afficherLaCopie(userId: userId)
+        // Déjà au serveur AVANT cette lecture : elle les contient forcément.
+        let confirmes = enregistres
         do {
             let cal = Calendar.current
             let week = WeekScoreEngine.currentWeekInterval(containing: Date())
@@ -230,6 +284,7 @@ final class MealJournalViewModel: ObservableObject {
             archives.removeAll { ids.contains($0.id) || ($0.consumedAt >= from && $0.consumedAt < to) }
             fortnight = all
             quinzaineChargee = true
+            if lectureEchouee { lectureEchouee = false }
             CopieDeDemarrage.memoriser(repas: all, userId: userId)
             // Le brief du jour se calcule sur cette même quinzaine : on la garde
             // sur le téléphone pour qu'il s'affiche demain matin SANS attendre
@@ -248,13 +303,60 @@ final class MealJournalViewModel: ObservableObject {
             // On regarde un jour plus ancien que la quinzaine : il se relit
             // aussi, sinon un ajout ou un retrait n'y apparaissait pas.
             if selectedDay < from { await relireLArchive(du: selectedDay) }
+            confirmer(confirmes)
         } catch {
+            if !Self.estUneAnnulation(error) { lectureEchouee = true }
             AppLogger.database.warning("Journal load failed: \(error.localizedDescription, privacy: .public)")
         }
         isLoading = false
         // Après l'affichage des repas : les micronutriments arrivent ensuite,
         // sans retarder le Journal.
         await chargerCompositions()
+    }
+
+    /// Une lecture qu'on a soi-même arrêtée n'est pas une panne.
+    nonisolated private static func estUneAnnulation(_ erreur: Error) -> Bool {
+        erreur is CancellationError || (erreur as? URLError)?.code == .cancelled
+    }
+
+    /// Plus de compte : rien de l'ancien ne doit rester à l'écran, ni dans les
+    /// bornes de ce qui est chargé.
+    private func oublier() {
+        meals = []
+        fortnight = []
+        archives = []
+        enAttente = []
+        nonEnregistres = []
+        retouches = [:]
+        enregistres = []
+        identifiants = [:]
+        compositions = [:]
+        quinzaineChargee = false
+        lectureEchouee = false
+        jourLePlusAncienCharge = cal.startOfDay(for: Date())
+        jourLePlusRecentCharge = cal.startOfDay(for: Date())
+    }
+
+    /// La lecture vient de rendre ces repas sous leur vrai identifiant : la
+    /// version provisoire s'en va, ses retouches en cours la suivent.
+    private func confirmer(_ provisoires: Set<String>) {
+        guard !provisoires.isEmpty else { return }
+        for repas in enAttente where provisoires.contains(repas.id) {
+            guard let jumeau = jumeauAuServeur(de: repas) else { continue }
+            identifiants[repas.id] = jumeau.id
+            if let retouche = retouches[repas.id] { retouches[jumeau.id] = retouche }
+        }
+        enAttente.removeAll { provisoires.contains($0.id) }
+        enregistres.subtract(provisoires)
+    }
+
+    /// Même moment, mêmes aliments, à deux minutes près : c'est le même repas.
+    private func jumeauAuServeur(de repas: MealJournalService.MealRecord) -> MealJournalService.MealRecord? {
+        let pris = Set(identifiants.values)
+        return repasDuServeur.first {
+            !pris.contains($0.id) && $0.slot == repas.slot && $0.foods == repas.foods
+                && abs($0.consumedAt.timeIntervalSince(repas.consumedAt)) < 120
+        }
     }
 
     /// Relit UN jour d'archive au serveur, et remplace ce qu'on en avait.
@@ -278,26 +380,6 @@ final class MealJournalViewModel: ObservableObject {
         MealJournalService.horodatage(jour: selectedDay, slot: slot)
     }
 
-    func addManual(name: String, calories: Int, slot: MealJournalService.MealSlot) async {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let userId = AuthService.shared.cachedCurrentUserIdString else { return }
-        do {
-            try await service.insertManual(
-                userId: userId,
-                name: trimmed,
-                calories: max(0, calories),
-                slot: slot,
-                consumedAt: horodatageDeSaisie(slot: slot)
-            )
-            Self.signalerEcriture()
-            await load()
-            Self.postJournalChanged()
-        } catch {
-            ToastService.shared.confirmer("Repas non enregistré. Vérifie ta connexion et réessaie.")
-            AppLogger.database.warning("Journal add failed: \(error.localizedDescription, privacy: .public)")
-        }
-    }
-
     /// Les ÉCRITURES du journal (suppression, quantité, ajout) passent une par
     /// une, dans l'ordre des gestes : deux mutations simultanées sur des données
     /// périmées écriraient des états incohérents (revue P1). Avant le 29 nov.
@@ -315,6 +397,15 @@ final class MealJournalViewModel: ObservableObject {
         return await tache.value
     }
 
+    /// Le même tour de passage, sans attendre : le geste est déjà à l'écran.
+    private func enFile(_ ecriture: @escaping @MainActor () async -> Void) {
+        let precedente = derniereEcriture
+        derniereEcriture = Task { @MainActor in
+            await precedente?.value
+            await ecriture()
+        }
+    }
+
     /// L'aliment tel qu'il est MAINTENANT : un geste qui a attendu son tour a
     /// été fait sur une ligne que le précédent a pu changer (deux réglages de
     /// quantité de suite). Pure — testable sans I/O.
@@ -330,26 +421,108 @@ final class MealJournalViewModel: ObservableObject {
         return vu
     }
 
-    /// Lignes dont la suppression est demandée et pas encore faite : un second
-    /// toucher sur la même ne retire pas un autre aliment du même nom.
+    /// Suppressions demandées et pas encore faites : un double toucher sur le
+    /// même bouton ne retire pas un second aliment du même nom.
     private var suppressionsEnCours: Set<String> = []
 
-    /// Supprime une LIGNE du journal : l'aliment seul quand le repas porte le
-    /// détail par aliment (la ligne `meal_scans` est relue puis réécrite,
-    /// agrégats recomposés), le repas entier sinon (soft delete).
+    /// Ce que devient le repas sans cette ligne. nil : il n'en reste rien. Pur.
+    nonisolated static func sans(_ row: MealJournalRow) -> MealJournalService.MealRecord? {
+        guard !row.deletesWholeRecord, let index = row.itemIndex,
+              row.record.items.indices.contains(index) else { return nil }
+        var items = row.record.items
+        items.remove(at: index)
+        return recompose(row.record, items: items)
+    }
+
+    /// Ce que devient le repas avec cette nouvelle quantité. nil : la ligne
+    /// n'a pas de portion de base, on ne l'invente pas. Pur.
+    nonisolated static func avec(_ row: MealJournalRow, grammes: Double) -> MealJournalService.MealRecord? {
+        guard let index = row.itemIndex, row.record.items.indices.contains(index),
+              let aliment = row.record.items[index].rescaled(to: grammes) else { return nil }
+        var items = row.record.items
+        items[index] = aliment
+        return recompose(row.record, items: items)
+    }
+
+    /// Les totaux du repas, refaits comme le fait l'enregistrement.
+    nonisolated private static func recompose(
+        _ repas: MealJournalService.MealRecord,
+        items: [MealJournalService.FoodEntry]
+    ) -> MealJournalService.MealRecord {
+        guard items.allSatisfy({ $0.macros != nil }) else { return repas }
+        let totaux = MealJournalService.aggregatesFromItems(items)
+        return MealJournalService.MealRecord(id: repas.id, consumedAt: repas.consumedAt, slot: repas.slot,
+                                             items: items, macros: totaux.macros, micros: totaux.micros)
+    }
+
+    /// Applique un geste à l'écran avant de l'envoyer.
+    private func retoucher(_ id: String, par repas: MealJournalService.MealRecord?) {
+        // Un repas confirmé entre-temps s'affiche sous son vrai identifiant.
+        let cle = identifiants[id] ?? id
+        let deja = retouches[cle]?.gestesEnCours ?? 0
+        retouches[cle] = Retouche(repas: repas, gestesEnCours: deja + 1)
+    }
+
+    /// Le geste est enregistré, ou il a échoué : l'écran relit le serveur.
+    private func relacher(_ id: String) {
+        for cle in [id, identifiants[id]].compactMap({ $0 }) {
+            guard var retouche = retouches[cle] else { continue }
+            retouche.gestesEnCours -= 1
+            retouches[cle] = retouche.gestesEnCours > 0 ? retouche : nil
+        }
+    }
+
+    /// L'identifiant du serveur. Un geste sur un repas ajouté à l'instant a
+    /// attendu son tour : l'ajout est passé, son vrai identifiant est connu.
+    private func identifiantAuServeur(_ id: String) -> String? {
+        id.hasPrefix(Self.prefixeProvisoire) ? identifiants[id] : id
+    }
+
+    /// L'aliment visé, tel que le serveur le connaît. Un repas ajouté à
+    /// l'instant n'a pas la même écriture ici et là-bas : on le retrouve par
+    /// sa place et son nom.
+    private func alimentAuServeur(_ row: MealJournalRow, recordId: String) -> MealJournalService.FoodEntry? {
+        guard recordId != row.record.id else { return Self.alimentActuel(row, dans: repasDuServeur) }
+        guard let index = row.itemIndex,
+              let items = repasDuServeur.first(where: { $0.id == recordId })?.items else { return nil }
+        if items.indices.contains(index), items[index].name == row.name { return items[index] }
+        return items.first { $0.name == row.name }
+    }
+
+    /// Retire une LIGNE du journal : l'aliment seul quand le repas porte le
+    /// détail par aliment, le repas entier sinon (soft delete). Elle disparaît
+    /// tout de suite ; si l'envoi échoue, elle revient et l'app le dit.
     func delete(_ row: MealJournalRow) async {
-        guard suppressionsEnCours.insert(row.id).inserted else { return }
+        let geste = "\(row.id)|\(row.name)|\(row.record.items.count)"
+        guard suppressionsEnCours.insert(geste).inserted else { return }
+        let id = row.record.id
+        retoucher(id, par: Self.sans(row))
         await aSonTour { @MainActor [self] () async -> Void in
-            defer { suppressionsEnCours.remove(row.id) }
+            defer {
+                suppressionsEnCours.remove(geste)
+                relacher(id)
+            }
+            // Son ajout a échoué entre-temps : il n'y a rien à retirer au serveur.
+            if nonEnregistres.contains(where: { $0.id == id }) {
+                nonEnregistres.removeAll { $0.id == id }
+                return
+            }
+            guard let recordId = identifiantAuServeur(id) else {
+                ToastService.shared.confirmer("Suppression non enregistrée. Vérifie ta connexion et réessaie.")
+                return
+            }
+            // « Dernier aliment » à l'écran, mais peut-être pas au serveur : le
+            // retrait d'avant a pu échouer. On ne retire alors que celui-ci.
+            let encoreLa = repasDuServeur.first { $0.id == recordId }?.items.count ?? 1
             do {
-                if row.deletesWholeRecord {
-                    try await service.softDelete(id: row.record.id)
+                if row.itemIndex == nil || (row.deletesWholeRecord && encoreLa <= 1) {
+                    try await service.softDelete(id: recordId)
                     Self.signalerEcriture()
-                    meals.removeAll { $0.id == row.record.id }
-                    fortnight.removeAll { $0.id == row.record.id }
-                    archives.removeAll { $0.id == row.record.id }
-                } else if let aliment = Self.alimentActuel(row, dans: repasCharges) {
-                    let removed = try await service.deleteItem(recordId: row.record.id, item: aliment)
+                    meals.removeAll { $0.id == recordId }
+                    fortnight.removeAll { $0.id == recordId }
+                    archives.removeAll { $0.id == recordId }
+                } else if let aliment = alimentAuServeur(row, recordId: recordId) {
+                    let removed = try await service.deleteItem(recordId: recordId, item: aliment)
                     if !removed {
                         AppLogger.database.info("Journal deleteItem: item introuvable (état périmé), rien écrit")
                     }
@@ -364,15 +537,22 @@ final class MealJournalViewModel: ObservableObject {
         }
     }
 
-    /// Change la quantité (grammes) d'une ligne aliment — re-scaling linéaire
-    /// persisté, agrégats recomposés. Ne fait rien si la ligne n'est pas
-    /// éditable (pas de portion de base) ou si l'état a changé entre-temps.
+    /// Change la quantité (grammes) d'une ligne : l'écran suit tout de suite,
+    /// l'enregistrement derrière. Ne fait rien si la ligne n'a pas de portion
+    /// de base.
     func updateQuantity(_ row: MealJournalRow, grams: Double) async {
-        guard grams > 0, row.itemIndex != nil else { return }
+        guard grams > 0, let nouveau = Self.avec(row, grammes: grams) else { return }
+        let id = row.record.id
+        retoucher(id, par: nouveau)
         await aSonTour { @MainActor [self] () async -> Void in
-            guard let aliment = Self.alimentActuel(row, dans: repasCharges) else { return }
+            defer { relacher(id) }
+            guard let recordId = identifiantAuServeur(id),
+                  let aliment = alimentAuServeur(row, recordId: recordId) else {
+                ToastService.shared.confirmer("Quantité non enregistrée. Vérifie ta connexion et réessaie.")
+                return
+            }
             do {
-                let updated = try await service.updateItemQuantity(recordId: row.record.id,
+                let updated = try await service.updateItemQuantity(recordId: recordId,
                                                                    item: aliment,
                                                                    newGrams: grams)
                 if !updated {
@@ -388,36 +568,141 @@ final class MealJournalViewModel: ObservableObject {
         }
     }
 
-    /// Ajoute un aliment de la recherche au créneau donné (ligne mono-aliment
-    /// riche → éditable ensuite). `false` si la fiche est incomptable (OFF
-    /// sans kcal) — l'UI désactive le CTA en amont, ceinture et bretelles.
+    // MARK: - Ajouter un repas
+
+    nonisolated static let prefixeProvisoire = "ajout-"
+
+    /// Ajoute un aliment de la recherche au créneau donné. `false` si la fiche
+    /// est incomptable (produit sans calories connues) : rien n'est ajouté.
     @discardableResult
     func addFood(detail: MealJournalService.FoodDetail,
                  grams: Double,
                  slot: MealJournalService.MealSlot) async -> Bool {
-        guard let userId = AuthService.shared.cachedCurrentUserIdString,
-              let entry = MealJournalService.entry(for: detail, grams: grams) else { return false }
+        guard let entry = MealJournalService.entry(for: detail, grams: grams) else { return false }
+        return ajouterRepas([entry], slot: slot) != nil
+    }
+
+    /// Le repas entre dans la journée affichée à l'instant du geste ; il
+    /// s'enregistre derrière. nil : personne n'est connecté, ou rien à ajouter.
+    @discardableResult
+    func ajouterRepas(_ aliments: [MealJournalService.FoodEntry],
+                      slot: MealJournalService.MealSlot,
+                      annulable: Bool = false) -> MealJournalService.MealRecord? {
+        guard let userId = AuthService.shared.cachedCurrentUserIdString, !aliments.isEmpty else { return nil }
         // Le jour et l'heure du geste, pas ceux de son tour.
-        let quand = horodatageDeSaisie(slot: slot)
-        return await aSonTour { @MainActor [self] () async -> Bool in
-            do {
-                try await TacheProtegee.executer("Ajout d'un aliment") {
-                    try await service.insertFood(
-                        userId: userId,
-                        entry: entry,
-                        slot: slot,
-                        consumedAt: quand
-                    )
-                }
-                Self.signalerEcriture()
-                await load()
-                Self.postJournalChanged()
-                return true
-            } catch {
-                AppLogger.database.report(error, context: "Journal addFood")
-                return false
-            }
+        let repas = Self.provisoire(aliments, slot: slot, quand: horodatageDeSaisie(slot: slot))
+        poser(repas, userId: userId, annulable: annulable)
+        return repas
+    }
+
+    nonisolated static func provisoire(_ aliments: [MealJournalService.FoodEntry],
+                                       slot: MealJournalService.MealSlot,
+                                       quand: Date) -> MealJournalService.MealRecord {
+        let totaux = MealJournalService.aggregatesFromItems(aliments)
+        // Un aliment seul s'enregistre avec ses propres chiffres (`insertFood`).
+        let seul = aliments.count == 1 ? aliments.first : nil
+        return MealJournalService.MealRecord(
+            id: prefixeProvisoire + UUID().uuidString,
+            consumedAt: quand,
+            slot: slot,
+            items: aliments,
+            macros: seul?.macros ?? totaux.macros,
+            micros: seul?.micros ?? totaux.micros
+        )
+    }
+
+    private func poser(_ repas: MealJournalService.MealRecord, userId: String,
+                       annulable: Bool = false, renvoi: Bool = false) {
+        enAttente.append(repas)
+        ajouts.send(NouvelAjout(repas: repas, annulable: annulable))
+        enFile { [self] in
+            if renvoi, await dejaAuServeur(repas) { return }
+            await enregistrer(repas, userId: userId)
         }
+    }
+
+    private func enregistrer(_ repas: MealJournalService.MealRecord, userId: String) async {
+        // Annulé avant d'être parti.
+        guard enAttente.contains(where: { $0.id == repas.id }) else { return }
+        envois.insert(repas.id)
+        defer { envois.remove(repas.id) }
+        do {
+            try await TacheProtegee.executer("Ajout d'un repas") {
+                try await envoyer(repas, userId: userId)
+            }
+            Self.signalerEcriture()
+            enregistres.insert(repas.id)
+            // Un repas cherché compte dans la série comme un repas dicté ou
+            // photographié (il n'y comptait pas avant la 2.2.0).
+            if Calendar.current.isDateInToday(repas.consumedAt) {
+                GamificationService.shared.recordCheckin()
+            }
+            await load()
+            Self.postJournalChanged()
+        } catch {
+            AppLogger.database.report(error, context: "Journal ajout d'un repas")
+            enAttente.removeAll { $0.id == repas.id }
+            nonEnregistres.append(repas)
+            ajoutsRates.send(repas.id)
+            HapticService.shared.warning()
+        }
+    }
+
+    /// Le premier envoi a pu arriver malgré l'erreur (réponse perdue en route) :
+    /// on relit avant de renvoyer, sinon le repas compterait double.
+    private func dejaAuServeur(_ repas: MealJournalService.MealRecord) async -> Bool {
+        Self.signalerEcriture()
+        await load()
+        guard jumeauAuServeur(de: repas) != nil else { return false }
+        confirmer([repas.id])
+        Self.postJournalChanged()
+        return true
+    }
+
+    private func envoyer(_ repas: MealJournalService.MealRecord, userId: String) async throws {
+        guard repas.items.count == 1, let seul = repas.items.first else {
+            _ = try await service.insertFoods(userId: userId, entries: repas.items,
+                                              slot: repas.slot, consumedAt: repas.consumedAt)
+            return
+        }
+        try await service.insertFood(userId: userId, entry: seul,
+                                     slot: repas.slot, consumedAt: repas.consumedAt)
+    }
+
+    /// Renvoie les repas que le serveur n'avait pas pris.
+    func renvoyerLesRepas() {
+        guard let userId = AuthService.shared.cachedCurrentUserIdString else { return }
+        let aRenvoyer = nonEnregistres
+        nonEnregistres = []
+        for repas in aRenvoyer { poser(repas, userId: userId, renvoi: true) }
+    }
+
+    func oublierLesRepasNonEnregistres() {
+        nonEnregistres = []
+    }
+
+    /// Annule un repas ajouté à l'instant : il quitte l'écran tout de suite, et
+    /// le serveur s'il y était déjà.
+    func annuler(_ repas: MealJournalService.MealRecord) {
+        if enAttente.contains(where: { $0.id == repas.id }),
+           !enregistres.contains(repas.id), !envois.contains(repas.id) {
+            enAttente.removeAll { $0.id == repas.id }
+            return
+        }
+        Task { await delete(MealJournalRow(record: repas, itemIndex: nil)) }
+    }
+
+    /// Les repas partis vers le serveur : on ne peut plus les retenir, il faut
+    /// les retirer après.
+    private var envois: Set<String> = []
+
+    /// Un repas dicté est déjà enregistré quand sa feuille redescend : il
+    /// s'affiche sans attendre la relecture, qui le remplacera.
+    func accueillir(_ repas: MealJournalService.MealRecord) {
+        enAttente.append(repas)
+        enregistres.insert(repas.id)
+        // La prochaine lecture doit le contenir : jamais une réponse d'avant.
+        Self.signalerEcriture()
     }
 
     /// Le journal a changé (ajout/suppression) → mêmes écouteurs que la fin
@@ -472,6 +757,32 @@ final class MealJournalViewModel: ObservableObject {
             .sorted { $0.consumedAt < $1.consumedAt }
         cacheDayMeals = jour
         return jour
+    }
+
+    /// Les moments du jour où quelque chose est noté, dans l'ordre de lecture :
+    /// une ligne par moment. Calculé une fois par état, comme `dayMeals`.
+    var dayRepas: [RepasDuCreneau] {
+        if let cacheDayRepas { return cacheDayRepas }
+        let lignes = RepasDuCreneau.lignes(dayMeals)
+        cacheDayRepas = lignes
+        return lignes
+    }
+
+    /// Le même moment, la veille du jour affiché. nil : rien n'y est noté.
+    func laVeille(_ slot: MealJournalService.MealSlot) -> RepasDuCreneau? {
+        let lignes: [RepasDuCreneau]
+        if let cacheVeille {
+            lignes = cacheVeille
+        } else {
+            let veille = cal.date(byAdding: .day, value: -1, to: selectedDay) ?? selectedDay
+            lignes = RepasDuCreneau.lignes(
+                repasCharges
+                    .filter { cal.isDate($0.consumedAt, inSameDayAs: veille) }
+                    .sorted { $0.consumedAt < $1.consumedAt }
+            )
+            cacheVeille = lignes
+        }
+        return lignes.first { $0.slot == slot }
     }
 
     /// Les cinq totaux du jour en UNE passe. Ils étaient calculés chacun de leur
@@ -610,6 +921,7 @@ final class MealJournalViewModel: ObservableObject {
             let horsFenetre = try await service.loadRange(userId: userId, from: from, to: to)
             let dejaLa = Set(repasCharges.map(\.id))
             archives.append(contentsOf: horsFenetre.filter { !dejaLa.contains($0.id) })
+            if lectureEchouee { lectureEchouee = false }
             await chargerCompositions()
             if versLePasse {
                 jourLePlusAncienCharge = min(jourLePlusAncienCharge, debutMois)
@@ -617,6 +929,7 @@ final class MealJournalViewModel: ObservableObject {
                 jourLePlusRecentCharge = max(jourLePlusRecentCharge, finMois)
             }
         } catch {
+            if !Self.estUneAnnulation(error) { lectureEchouee = true }
             AppLogger.database.warning("Archive journal indisponible: \(error.localizedDescription, privacy: .public)")
         }
     }
@@ -710,6 +1023,33 @@ final class MealJournalViewModel: ObservableObject {
         return isToday
             ? "Vise \(g) g de \(worst.name) de plus aujourd'hui."
             : "Il manquait \(g) g de \(worst.name) ce jour-là."
+    }
+}
+
+// MARK: - Un moment du jour (la liste « Tes repas »)
+
+/// Tout ce qui a été noté pour UN moment de la journée. Pur et testable.
+struct RepasDuCreneau: Identifiable, Equatable {
+    let slot: MealJournalService.MealSlot
+    /// « Poulet rôti, riz, haricots et 2 autres », sinon le nom du moment.
+    let nom: String
+    let kcal: Int
+    let saisies: [MealJournalService.MealRecord]
+
+    var id: MealJournalService.MealSlot { slot }
+
+    static func lignes(_ repas: [MealJournalService.MealRecord]) -> [RepasDuCreneau] {
+        MealJournalService.MealSlot.ordreJournal.compactMap { slot in
+            let saisies = repas.filter { $0.slot == slot }
+            guard !saisies.isEmpty else { return nil }
+            let resume = FicheRepas.resume(saisies.flatMap(\.foods))
+            return RepasDuCreneau(
+                slot: slot,
+                nom: resume.isEmpty ? slot.titreJournal : resume,
+                kcal: saisies.reduce(0) { $0 + $1.macros.calories },
+                saisies: saisies
+            )
+        }
     }
 }
 

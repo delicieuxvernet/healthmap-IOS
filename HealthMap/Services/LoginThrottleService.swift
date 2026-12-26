@@ -76,6 +76,9 @@ final class LoginThrottleService {
     /// Records a failed login attempt. Increments the counter and updates
     /// the last-failure timestamp.
     func recordFailure() {
+        // Hors ligne, aucun mot de passe n'a été essayé : un réseau coupé ne
+        // bloque pas la personne trente secondes au troisième essai.
+        guard ConnectivityService.shared.isOnline else { return }
         let current = loadFailureCount()
         let newCount = current + 1
         saveFailureCount(newCount)

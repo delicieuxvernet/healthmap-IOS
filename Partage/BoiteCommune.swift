@@ -649,8 +649,8 @@ extension InstantaneJour {
         ),
         conseils: [
             ConseilW(id: "vitD-soleil",
-                     texte: "Un quart d'heure dehors, bras découverts, en milieu de journée quand c'est possible.",
-                     court: "15 min dehors, bras découverts",
+                     texte: "15 à 20 minutes dehors d'avril à septembre ; le reste de l'année, œufs et poisson gras.",
+                     court: "Soleil l'été, poisson gras l'hiver",
                      apport: "vitD", apportNom: "Vitamine D", apportCourt: "Vit. D", points: 5),
         ],
         conseilFait: nil,

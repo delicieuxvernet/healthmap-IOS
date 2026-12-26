@@ -10,10 +10,10 @@ import UIKit
 //      orchidée, neutre) en fondu de 0,9 s. → `VerreFond`.
 //   2. Les SURFACES sont du verre : cartes en verre dépoli (blanc 80 → 58 %,
 //      liseré blanc intérieur, rayon 24), boutons en verre clair plus léger
-//      (reflet haut et bas, capsule), action principale en verre teinté vert.
+//      (reflet haut et bas, capsule), action principale en verre orange.
 //      → `VerreMatiere` + `.verreCarte()`, `.verreClair()`, `.verrePrincipal()`.
 //   3. Les COULEURS sont resserrées : une teinte par catégorie, une version
-//      foncée pour le texte. Le vert kiwi reste réservé à ce qui se touche.
+//      foncée pour le texte. L'orange reste réservé à ce qui se touche.
 //      → `Color.teinte…`.
 //
 // Le flou d'arrière-plan vivant (`Material`) coûte cher : il est réservé à ce
@@ -55,16 +55,20 @@ enum Verre {
     /// Ombre portée du verre Aube : un brun chaud `rgb(140, 60, 10)`, jamais
     /// un noir pur (l'opacité se règle à l'usage : 0,22 sous une carte).
     static let encreOmbre = Color(red: 140 / 255, green: 60 / 255, blue: 10 / 255)
-    /// Voile posé sous une feuille ou la dictée.
-    static let encreVoile = Color(red: 16 / 255, green: 30 / 255, blue: 10 / 255)
-    /// Piste d'une jauge, pastille d'icône neutre : `rgba(120,120,128,.12)`.
-    static let remplissage = Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255).opacity(0.12)
-    /// Piste d'un anneau : `rgba(120,120,128,.14)`.
-    static let pisteAnneau = Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255).opacity(0.14)
-    /// Tuile inactive : `rgba(120,120,128,.08)`.
-    static let tuileInactive = Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255).opacity(0.08)
-    /// Icône neutre dans une pastille : `rgba(60,60,67,.75)`.
-    static let iconeNeutre = Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255).opacity(0.75)
+    /// Voile posé sous une feuille ou la dictée : l'encre brune de l'app
+    /// (`#2B1D16`). Il était vert-noir, et verdissait tout l'écran.
+    static let encreVoile = Color(hex: "2B1D16")
+    /// Le brun doux des neutres (`#8C7567`), au lieu du gris bleuté du système :
+    /// sur la crème, un gris froid paraissait sale.
+    private static let brunNeutre = Color(hex: "8C7567")
+    /// Piste d'une jauge, pastille d'icône neutre.
+    static let remplissage = brunNeutre.opacity(0.15)
+    /// Piste d'un anneau.
+    static let pisteAnneau = brunNeutre.opacity(0.18)
+    /// Tuile inactive.
+    static let tuileInactive = brunNeutre.opacity(0.10)
+    /// Icône neutre dans une pastille (5,5:1 sur le fond).
+    static let iconeNeutre = Color(hex: "4A372D").opacity(0.78)
 }
 
 // MARK: - Palette par catégorie
@@ -134,8 +138,8 @@ extension Color {
     static let teinteOmega3Texte = Color(hex: "00579A")
     static let teinteZinc = Color(hex: "DB5FA1")
     static let teinteZincTexte = Color(hex: "87305F")
-    static let teinteCalcium = Color(hex: "8E8E93")
-    static let teinteCalciumTexte = Color(hex: "636366")
+    static let teinteCalcium = Color(hex: "93857B")
+    static let teinteCalciumTexte = Color(hex: "665B54")
 
     /// Version foncée d'une teinte d'apport, pour un libellé posé sur fond
     /// clair (`id` = identifiant canonique : `vitD`, `iron`, `fiber`…).
@@ -515,8 +519,8 @@ struct VerreMatiere {
     /// Verre clair « activé » (le bouton Autres déplié) : orange pâle.
     static let clairActif = VerreMatiere(
         arrets: [
-            Gradient.Stop(color: Color(red: 255 / 255, green: 236 / 255, blue: 218 / 255).opacity(0.92), location: 0),
-            Gradient.Stop(color: Color(red: 255 / 255, green: 218 / 255, blue: 188 / 255).opacity(0.72), location: 1),
+            Gradient.Stop(color: Color(hex: "FFECDA").opacity(0.92), location: 0),
+            Gradient.Stop(color: Color(hex: "FFDABC").opacity(0.72), location: 1),
         ],
         refletHaut: 1,
         refletBas: 0.45,
@@ -545,6 +549,19 @@ struct VerreMatiere {
         ombre: VerreOmbre(couleur: Verre.encreOmbre.opacity(0.12), rayon: 6, y: 3)
     )
 
+    /// Pastille de l'onglet actif dans la barre du bas : pêche, icône et
+    /// libellé orange dessus (5:1). Blanche, elle se perdait dans le verre.
+    static let pastilleOnglet = VerreMatiere(
+        arrets: [
+            Gradient.Stop(color: Color(hex: "FFECDA"), location: 0),
+            Gradient.Stop(color: Color.dsAccentPale, location: 1),
+        ],
+        refletHaut: 0.9,
+        lisere: 0.9,
+        ombre: VerreOmbre(couleur: Verre.encreOmbre.opacity(0.12), rayon: 6, y: 3),
+        opaque: Color.dsAccentPale
+    )
+
     /// Curseur d'une bascule : blanc 100 → 78 %.
     static let curseur = VerreMatiere(
         arrets: blanc(1, 0.78),
@@ -558,7 +575,7 @@ struct VerreMatiere {
     static let piste = VerreMatiere(
         arrets: blanc(0.34, 0.34),
         lisere: 0.75,
-        opaque: Color(uiColor: .systemGray5)
+        opaque: Color.dsBoutonNeutre
     )
 
     /// Verre posé sur le voile (bouton « Annuler » de la dictée) : blanc
@@ -569,9 +586,9 @@ struct VerreMatiere {
         refletHaut: 0.7,
         lisere: 0.5,
         flouVivant: true,
-        // Sous « Réduire la transparence » : un gris très clair, l'encre y
-        // tient 15:1 (le gris système moyen la portait à 5:1).
-        opaque: Color(uiColor: .systemGray5)
+        // Sous « Réduire la transparence » : un beige très clair, l'encre y
+        // tient 13:1.
+        opaque: Color.dsBoutonNeutre
     )
 
     /// Action principale Aube : verre orange, même reflet, libellé blanc.
@@ -589,7 +606,7 @@ struct VerreMatiere {
         ],
         refletHaut: 0.75,
         refletBas: 0.28,
-        refletBasCouleur: Color(red: 120 / 255, green: 40 / 255, blue: 0),
+        refletBasCouleur: Color(hex: "782800"),
         lisere: 0.3,
         ombre: VerreOmbre(couleur: Verre.encreOmbre.opacity(0.36), rayon: 12, y: 9),
         opaque: orange("D9640F", eleve: "C2540A")
@@ -607,7 +624,7 @@ struct VerreMatiere {
         fin: UnitPoint(x: 0.7, y: 1),
         refletHaut: 0.8,
         refletBas: 0.3,
-        refletBasCouleur: Color(red: 120 / 255, green: 40 / 255, blue: 0),
+        refletBasCouleur: Color(hex: "782800"),
         lisere: 0.35,
         eclat: 0.38,
         ombre: VerreOmbre(couleur: Verre.encreOmbre.opacity(0.4), rayon: 13, y: 11),
@@ -931,12 +948,12 @@ extension View {
         verre(.clair, forme: forme)
     }
 
-    /// Verre teinté vert en capsule : l'action principale.
+    /// Verre orange en capsule : l'action principale.
     func verrePrincipal() -> some View {
         verre(.principal, forme: Capsule(style: .continuous))
     }
 
-    /// Verre teinté vert dans une forme donnée.
+    /// Verre orange dans une forme donnée.
     func verrePrincipal<Forme: InsettableShape>(_ forme: Forme) -> some View {
         verre(.principal, forme: forme)
     }
@@ -945,7 +962,7 @@ extension View {
 // MARK: - Feuilles
 
 /// Fond d'une feuille : verre épais, presque blanc, flou vivant.
-/// `rgba(250,252,248,.84) → rgba(243,247,241,.76)` sur un flou de 40.
+/// Crème de la DA Aube, 84 → 76 %, sur un flou de 40.
 struct VerreFeuilleFond: View {
     @Environment(\.accessibilityReduceTransparency) private var reduireTransparence
 
@@ -960,13 +977,13 @@ struct VerreFeuilleFond: View {
     var body: some View {
         ZStack {
             if reduireTransparence {
-                Color(red: 247 / 255, green: 250 / 255, blue: 245 / 255)
+                Color.dsFond
             } else {
                 Rectangle().fill(.regularMaterial)
                 LinearGradient(
                     colors: [
-                        Color(red: 250 / 255, green: 252 / 255, blue: 248 / 255).opacity(0.84),
-                        Color(red: 243 / 255, green: 247 / 255, blue: 241 / 255).opacity(0.76),
+                        Color.dsFond.opacity(0.84),
+                        Color.dsFeuilleOpaque.opacity(0.76),
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -996,15 +1013,15 @@ struct VerreFeuilleFond: View {
 
 /// Fond d'une page poussée ou d'une couverture plein écran hors onglets :
 /// le fond de l'app, sous un voile de verre presque opaque
-/// (`rgba(247,250,245,.9) → rgba(240,245,238,.84)`).
+/// (crème de la DA Aube, 90 → 84 %).
 struct VerrePageFond: View {
     var body: some View {
         ZStack {
             VerreFond()
             LinearGradient(
                 colors: [
-                    Color(red: 247 / 255, green: 250 / 255, blue: 245 / 255).opacity(0.9),
-                    Color(red: 240 / 255, green: 245 / 255, blue: 238 / 255).opacity(0.84),
+                    Color.dsFond.opacity(0.9),
+                    Color.dsFeuilleOpaque.opacity(0.84),
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -1045,29 +1062,27 @@ struct VerreVoile: View {
     }
 }
 
-/// Le bord haut flouté : sous la barre d'état, le contenu qui défile se fond
-/// dans un flou blanc au lieu de passer net sous l'heure.
+/// Le bord haut : sous la barre d'état, le contenu qui défile se fond dans la
+/// crème de la page au lieu de passer net sous l'heure. Le fondu tient sur toute
+/// la hauteur de la barre d'état, puis se lève en quelques points.
 struct VerreBordHaut: View {
     @Environment(\.accessibilityReduceTransparency) private var reduireTransparence
 
     var body: some View {
         GeometryReader { geo in
-            let hauteur = geo.safeAreaInsets.top + 6
+            let heure = geo.safeAreaInsets.top
+            let hauteur = heure + 12
             ZStack {
                 if !reduireTransparence {
                     Rectangle().fill(.ultraThinMaterial)
                 }
-                LinearGradient(
-                    colors: [Color.white.opacity(reduireTransparence ? 0.9 : 0.5), Color.white.opacity(0)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                Color.dsFond.opacity(reduireTransparence ? 1 : 0.62)
             }
             .mask {
                 LinearGradient(
                     stops: [
                         Gradient.Stop(color: .black, location: 0),
-                        Gradient.Stop(color: .black, location: 0.5),
+                        Gradient.Stop(color: .black, location: max(0, heure - 6) / hauteur),
                         Gradient.Stop(color: .black.opacity(0), location: 1),
                     ],
                     startPoint: .top,
@@ -1077,6 +1092,32 @@ struct VerreBordHaut: View {
             .frame(height: hauteur)
             .frame(maxHeight: .infinity, alignment: .top)
             .ignoresSafeArea(edges: .top)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Le bord bas : sous la barre d'onglets flottante, le contenu qui défile
+/// s'éteint dans la crème. Sans lui, une carte passait nette de part et d'autre
+/// de la capsule, et ses lignes se lisaient à travers le verre.
+struct VerreBordBas: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduireTransparence
+
+    var body: some View {
+        GeometryReader { geo in
+            LinearGradient(
+                stops: [
+                    Gradient.Stop(color: Color.dsFond.opacity(0), location: 0),
+                    Gradient.Stop(color: Color.dsFond.opacity(reduireTransparence ? 1 : 0.86), location: 0.55),
+                    Gradient.Stop(color: Color.dsFond.opacity(reduireTransparence ? 1 : 0.94), location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: geo.safeAreaInsets.bottom + KiwiFloatingTabBar.insetBas + KiwiFloatingTabBar.airAuDessus)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .ignoresSafeArea(edges: .bottom)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

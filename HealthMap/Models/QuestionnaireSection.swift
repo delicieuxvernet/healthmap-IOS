@@ -121,7 +121,7 @@ enum QuestionType {
     case numericInput(placeholder: String, suffix: String?)
     /// Flux "Faites vos courses" : ouvre le caddie (8 rayons à cocher + page
     /// quantités). Remplace les 10 anciennes questions de quantités. La réponse
-    /// est stockée dans `profile.groceries` (voir GroceryShoppingView).
+    /// est stockée dans `profile.groceries` (voir BilanRepasView).
     case groceries
 }
 
