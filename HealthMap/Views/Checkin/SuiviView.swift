@@ -136,7 +136,17 @@ struct SuiviView: View {
             // L'historique se lit dès qu'il a le droit de l'être (bilan fait,
             // Premium), et se relit si l'un des deux change.
             .task(id: historiquePermis) { await lireHistorique() }
-            .onChange(of: clesSymptomes, initial: true) { _, _ in relireLesReponses() }
+            .onChange(of: clesSymptomes, initial: true) { _, _ in
+                relireLesReponses()
+                honorerLeRappel()
+            }
+            .onChange(of: estOngletActif) { _, actif in
+                if actif { honorerLeRappel() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .kiwioOuvrirPointDuJour)) { _ in
+                honorerLeRappel()
+            }
+            .signaleSesFeuilles("progres", ouverte: feuille != nil)
             // Un repas ajouté dans le Journal ne relance pas `.task` (l'onglet
             // reste vivant) : on recharge pour que la page l'intègre.
             .onReceive(NotificationCenter.default.publisher(for: .healthmapMealScanned)) { _ in
@@ -433,6 +443,14 @@ struct SuiviView: View {
     private func ouvrirLePoint() {
         guard !symptomes.isEmpty else { return }
         feuille = .checkin(jour: Date())
+    }
+
+    /// La personne vient de toucher le rappel du soir : la question s'ouvre dès
+    /// que l'onglet est là et que les symptômes sont lus, une seule fois.
+    private func honorerLeRappel() {
+        guard DemandeDePoint.attend(), estOngletActif, feuille == nil, !symptomes.isEmpty else { return }
+        DemandeDePoint.oublier()
+        if !pointFait { ouvrirLePoint() }
     }
 
     private func ouvrirLaFiche(_ id: String) {

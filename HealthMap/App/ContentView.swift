@@ -872,7 +872,8 @@ struct MainTabView: View {
             surLeJournal: selectedTab == .journal,
             saisieEnCours: activiteJournal.saisieEnCours,
             feuilleOuverte: !feuillesRacine.isEmpty || dashboardVM.questionnaireOuvert
-                || showPaywallFromDeepLink || attenteDuBilan,
+                || showPaywallFromDeepLink || attenteDuBilan
+                || !activiteJournal.feuillesDesOnglets.isEmpty,
             auPremierPlan: scenePhase == .active,
             tutorielAMontrer: tutoriel.etape?.seMontreALaRacine ?? tutorielArmable,
             captures: estModeCaptures
@@ -1327,7 +1328,12 @@ struct MainTabView: View {
                 if file.ecran.estLibre { ouvrirLeBrief() } else { demander(.propositionBrief) }
             }
         case .checkin:
+            // Le rappel du soir pose une question : elle s'ouvre, sauf si autre
+            // chose tient déjà l'écran.
+            rafraichirLaFile()
+            if file.ecran.estLibre { DemandeDePoint.poser() }
             selectedTab = .progres
+            NotificationCenter.default.post(name: .kiwioOuvrirPointDuJour, object: nil)
         case .mealScan:
             selectedTab = .journal
             NotificationCenter.default.post(name: .healthmapOuvrirAjout, object: nil)

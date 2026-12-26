@@ -232,4 +232,25 @@ final class Progres220Tests: XCTestCase {
         XCTAssertEqual(lignes.map(\.id), ["calcium", "fer"])
         XCTAssertTrue(ProgresDepuisLeDepart.lignes(apports: apports, depart: nil).isEmpty)
     }
+
+    // MARK: - Le rappel du soir
+
+    func testLeRappelDuSoirNAttendQuUnMoment() {
+        let touche = date(26, 19, 30)
+        DemandeDePoint.poser(a: touche)
+        XCTAssertTrue(DemandeDePoint.attend(a: touche.addingTimeInterval(5)))
+        // Une minute plus tard, la question ne surgit plus sous le doigt.
+        XCTAssertFalse(DemandeDePoint.attend(a: touche.addingTimeInterval(60)))
+        DemandeDePoint.oublier()
+        XCTAssertFalse(DemandeDePoint.attend(a: touche))
+    }
+
+    func testUneFeuilleOuverteGardeLesAutresFenetresPourApres() {
+        var ecran = EcranCourant()
+        ecran.surLeJournal = false
+        XCTAssertTrue(ecran.accepte(.brief))
+        ecran.feuilleOuverte = true
+        XCTAssertFalse(ecran.accepte(.brief))
+        XCTAssertFalse(ecran.accepte(.recapBilan))
+    }
 }

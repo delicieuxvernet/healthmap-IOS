@@ -11,6 +11,9 @@ final class ActiviteJournal {
     /// voile du tutoriel couvrait « Analyser ce repas », et une offre pouvait
     /// prendre la place du repas qu'on venait de dicter.
     var saisieEnCours = false
+    /// Les autres onglets dont une feuille est ouverte. Rien d'automatique ne se
+    /// présente par-dessus : deux présentations à la fois figent l'écran.
+    var feuillesDesOnglets: Set<String> = []
 }
 
 struct DefilementJournal: ViewModifier {
