@@ -1,12 +1,11 @@
 import SwiftUI
 
-// MARK: - Progrès : les cartes de « Ce qui a changé » (maquette « Verre liquide », 2 octobre 2026)
+// MARK: - Progrès : les tracés d'un symptôme et les mouvements d'apports
 //
-// La toile d'abord (`ProgresComponents.swift`), puis une carte de verre par
-// symptôme suivi — en courbe (énergie : le symptôme et l'apport qui lui est
-// relié) ou en barres par semaine (ongles : les jours qui vont mieux) — et ce
-// qui bouge en coulisses depuis le premier jour. Les calculs vivent dans
-// `ProgresVerdict` et `SuiviEngineV4` : ici, on ne fait que dessiner.
+// La fiche d'un symptôme (`ProgresSymptomeDetail`) se dessine en courbe
+// (énergie : le symptôme et l'apport qui lui est relié) ou en barres par
+// semaine (ongles : les jours qui vont mieux). Les calculs vivent dans
+// `ProgresReponses` et `SuiviEngineV4` : ici, on ne fait que dessiner.
 
 // MARK: - Outils
 
@@ -15,6 +14,8 @@ enum ProgresDates {
     private static let formatJour: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "fr_FR")
+        // Suit le téléphone en voyage, même si l'app reste ouverte.
+        f.timeZone = .autoupdatingCurrent
         f.dateFormat = "d MMM"
         return f
     }()
@@ -43,104 +44,6 @@ enum ProgresTeintes {
         }
         return Paire(trait: Color.teinteSymptomes, courbe: Color.teinteSymptomes,
                      texte: Color.teinteSymptomesTexte)
-    }
-
-    /// « tes ongles » → « Ongles » : le sujet seul, pour une puce d'en-tête.
-    static func sujetCourt(_ trend: SymptomTrend) -> String {
-        let mots = trend.noun.split(separator: " ", maxSplits: 1)
-        let sujet = mots.count == 2 ? String(mots[1]) : trend.noun
-        return ProgresVerdict.majuscule(sujet)
-    }
-}
-
-// MARK: - En-tête d'une carte : l'icône dans la teinte, le libellé dans sa version foncée
-
-struct ProgresCarteEntete: View {
-    let symbole: String
-    let titre: String
-    let teinte: Color
-    let teinteTexte: Color
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: symbole)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(teinte)
-                .accessibilityHidden(true)
-            Text(titre)
-                .font(.dsSousTitreFort)
-                .foregroundStyle(teinteTexte)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-    }
-}
-
-// MARK: - En-tête d'une carte de symptôme (le nom, puis le verdict)
-
-/// Le libellé de catégorie (icône dans la teinte, nom dans sa version foncée),
-/// puis le verdict en 22 / 700, à 4 pt dessous — comme les deux cartes de la
-/// maquette. Une carte par symptôme : plus de menu pour en changer.
-struct ProgresSymptomeEntete: View {
-    /// Le symptôme tel que déclaré (« Ongles cassants »).
-    let nom: String
-    let symbole: String
-    let teinte: Color
-    let teinteTexte: Color
-    /// Le verdict écrit (« Ta tendance » quand elle est gatée, « Ton suivi
-    /// démarre » avant la première réponse).
-    let verdict: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ProgresCarteEntete(symbole: symbole, titre: nom, teinte: teinte, teinteTexte: teinteTexte)
-            Text(verdict)
-                .font(.dsSection)
-                .tracking(DSTracking.section)
-                .foregroundStyle(Color.dsTexte)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-}
-
-// MARK: - Un chiffre de la semaine (tiret de teinte, libellé, valeur, précision)
-
-struct ProgresChiffreSemaine: View {
-    let teinte: Color
-    let teinteTexte: Color
-    let libelle: String
-    let valeur: String
-    let legende: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(teinte)
-                    .frame(width: 12, height: 4)
-                    .accessibilityHidden(true)
-                Text(libelle)
-                    .font(.dsLegende.weight(.semibold))
-                    .foregroundStyle(teinteTexte)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            Text(valeur)
-                .font(.system(.title3, design: .default).weight(.bold).monospacedDigit())
-                .tracking(-0.5)
-                .foregroundStyle(Color.dsTexte)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 3)
-            Text(legende)
-                .font(.system(.caption, design: .default))
-                .foregroundStyle(Color.dsSecondaire)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -584,36 +487,7 @@ struct ProgresBarresCheckin: View {
     }
 }
 
-// MARK: - La porte, en bouton de verre vert (« Voir ta courbe »)
-
-struct ProgresBoutonOffre: View {
-    let titre: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: "lock")
-                    .font(.system(size: 15, weight: .semibold))
-                    .accessibilityHidden(true)
-                Text(titre)
-                    .font(.dsSousTitreFort)
-                    .lineLimit(1)
-            }
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 36)
-            .verrePrincipal()
-            // 36 pt de haut : la cible tactile monte à 44.
-            .frame(minHeight: DS.cibleTactile)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.dsPress)
-        .accessibilityLabel("\(titre), réservé à Kiwio Premium")
-    }
-}
-
-// MARK: - Encart vert (le lien entre un symptôme et un apport, la promesse du check-in)
+// MARK: - Encart : une précision sous un graphique
 
 struct ProgresEncart: View {
     let symbole: String
@@ -638,72 +512,13 @@ struct ProgresEncart: View {
     }
 }
 
-// MARK: - La semaine d'une mesure (apports, calories) : verdict, puis les sept jours
+// MARK: - Depuis le premier bilan
 
-/// Plus posée sur la page Progrès depuis le 3 octobre 2026 : ces deux cartes
-/// ne sont pas dans la maquette « Verre liquide » (retour d'Arthur sur le
-/// build 714). Gardée telle quelle.
-struct ProgresSemaineCard: View {
-    let symbole: String
-    let titre: String
-    let teinte: Color
-    let teinteTexte: Color
-    let verdict: String
-    /// La précision sous le verdict ; `nil` = rien à ajouter.
-    let phrase: String?
-    let points: [ProgresBarPoint]
-    let besoin: Double?
-    /// Les barres montent quand `trace` passe à vrai.
-    let trace: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ProgresCarteEntete(symbole: symbole, titre: titre, teinte: teinte, teinteTexte: teinteTexte)
-
-            Text(verdict)
-                .font(.dsSection)
-                .tracking(DSTracking.section)
-                .foregroundStyle(Color.dsTexte)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 4)
-
-            if let phrase {
-                Text(phrase)
-                    .font(.dsSousTitre)
-                    .tracking(DSTracking.sousTitre)
-                    .foregroundStyle(Color.dsSecondaire)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
-            }
-
-            // Le point du dernier jour dépasse la plus haute barre : on lui
-            // laisse sa place au-dessus du graphe.
-            ProgresBarChart(points: points, besoin: besoin, teinte: teinte, dessine: trace)
-                .frame(height: 122)
-                .padding(.top, 24)
-
-            HStack(spacing: 16) {
-                Text("Barres : tes apports")
-                Text("Pointillé : tes besoins")
-            }
-            .font(.system(.caption, design: .default))
-            .foregroundStyle(Color.dsSecondaire)
-            .padding(.top, 8)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .dsCard()
-    }
-}
-
-// MARK: - « En coulisses » : tes apports depuis ton premier jour
-
-/// Ce qui bouge avant de se sentir : chaque apport qui a bougé, de son score
-/// du premier bilan à celui d'aujourd'hui. En gratuit, la carte nomme les
-/// apports, jamais leur tendance : la vignette est floutée et la ligne ouvre
-/// l'offre.
-struct ProgresDepuisLeDebutCard: View {
-    struct Ligne: Identifiable {
+/// Les apports qui ont vraiment bougé depuis le départ : le score figé au
+/// premier bilan, celui d'aujourd'hui, et l'écart. La même mesure des deux
+/// côtés. Premium seulement : en gratuit la carte n'apparaît pas.
+struct ProgresDepuisLeDepart: View {
+    struct Ligne: Identifiable, Equatable {
         let id: String
         let nom: String
         let avant: Int
@@ -712,420 +527,65 @@ struct ProgresDepuisLeDebutCard: View {
     }
 
     let lignes: [Ligne]
-    var verrouille: Bool = false
     let onLigne: (Ligne) -> Void
 
-    /// « Progresse » ne s'écrit que si un apport a vraiment monté, et jamais en
-    /// gratuit (la tendance est ce que vend la porte).
-    private var titre: String {
-        let progresse = lignes.contains(where: { $0.ecart >= ProgresVerdict.ecartMinimum })
-        return (!verrouille && progresse)
-            ? "Ce qui progresse avant que tu le sentes."
-            : "Ce qui bouge avant que tu le sentes."
+    /// Les plus gros mouvements d'abord, quatre au plus ; sous l'écart
+    /// minimum, c'est du bruit : on n'en parle pas.
+    static func lignes(apports: [ProgresToileApport], depart: [String: Int]?) -> [Ligne] {
+        guard let depart else { return [] }
+        let toutes = apports.compactMap { apport -> Ligne? in
+            guard let avant = depart[apport.id].map({ max(0, min(100, $0)) }),
+                  abs(apport.pct - avant) >= ProgresVerdict.ecartMinimum else { return nil }
+            return Ligne(id: apport.id, nom: apport.nom, avant: avant, apres: apport.pct)
+        }
+        let tries = toutes.sorted {
+            abs($0.ecart) == abs($1.ecart) ? $0.nom < $1.nom : abs($0.ecart) > abs($1.ecart)
+        }
+        return Array(tries.prefix(4))
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ProgresCarteEntete(symbole: "hourglass", titre: "En coulisses",
-                               teinte: Color.teinteFer, teinteTexte: Color.teinteFerTexte)
-
-            Text(titre)
-                .font(.dsHeadline)
-                .tracking(DSTracking.corps)
-                .foregroundStyle(Color.dsTexte)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
-
-            ForEach(Array(lignes.enumerated()), id: \.element.id) { position, ligne in
-                if position > 0 {
-                    DSSeparator(retrait: 0)
-                }
+        VStack(spacing: 0) {
+            ForEach(lignes) { ligne in
                 Button {
+                    HapticService.shared.tap()
                     onLigne(ligne)
                 } label: {
                     rangee(ligne)
                 }
                 .buttonStyle(.dsPress)
+                if ligne.id != lignes.last?.id { DSSeparator() }
             }
         }
-        .padding(.horizontal, DS.paddingCarte)
-        .padding(.top, DS.paddingCarte)
-        .padding(.bottom, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .dsCard()
     }
 
-    private func symbole(_ ligne: Ligne) -> String {
-        if verrouille { return "lock" }
-        if ligne.ecart >= ProgresVerdict.ecartMinimum { return "arrow.up.right" }
-        if ligne.ecart <= -ProgresVerdict.ecartMinimum { return "arrow.down.right" }
-        return "equal"
-    }
-
-    /// Sous l'écart minimum, un mouvement est du bruit : on dit « stable ».
-    private func verdict(_ ligne: Ligne) -> String {
-        if verrouille { return "Ta tendance" }
-        if ligne.ecart >= ProgresVerdict.ecartMinimum { return "En hausse" }
-        if ligne.ecart <= -ProgresVerdict.ecartMinimum { return "En baisse" }
-        return "Stable"
-    }
-
-    private func detail(_ ligne: Ligne) -> String {
-        if verrouille { return "Elle se mesure, repas après repas." }
-        if ligne.ecart == 0 { return "Toujours \(DS.pourcent(ligne.apres)) de ton besoin." }
-        return "De \(ligne.avant) à \(DS.pourcent(ligne.apres)) de ton besoin."
-    }
-
     private func rangee(_ ligne: Ligne) -> some View {
-        let couleur = Color.nutrientColor(for: ligne.id)
-        let encre = Color.teinteApportTexte(for: ligne.id)
-        return HStack(alignment: .center, spacing: 12) {
+        HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 5) {
-                    Image(systemName: symbole(ligne))
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(couleur)
-                        .accessibilityHidden(true)
-                    Text(ligne.nom)
-                        .font(.dsSousTitreFort)
-                        .foregroundStyle(encre)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(encre)
-                        .accessibilityHidden(true)
-                }
-                Text(verdict(ligne))
-                    .font(.system(.headline, design: .default).weight(.bold))
-                    .tracking(-0.3)
+                Text(ligne.nom)
+                    .font(.dsHeadline)
+                    .tracking(DSTracking.corps)
                     .foregroundStyle(Color.dsTexte)
-                    .padding(.top, 3)
-                Text(detail(ligne))
-                    .font(.dsLegende)
+                Text("De \(ligne.avant) à \(DS.pourcent(ligne.apres)) de ton besoin")
+                    .font(.dsSousTitre)
+                    .tracking(DSTracking.sousTitre)
                     .foregroundStyle(Color.dsSecondaire)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
             }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            vignette(ligne, couleur: couleur)
+            Text((ligne.ecart > 0 ? "+" : "\u{2212}") + "\(abs(ligne.ecart))")
+                .font(.dsValeurLigneForte)
+                .foregroundStyle(ligne.ecart > 0 ? Color.dsAccent : Color.dsSecondaire)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(ligne.ecart > 0 ? Color.dsAccentPale : Color.dsRemplissage, in: Capsule())
         }
-        .padding(.top, 14)
-        .padding(.bottom, 12)
-        .frame(minHeight: DS.cibleTactile)
+        .padding(DS.paddingCarte)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(verrouille
-            ? "\(ligne.nom), tendance réservée à Kiwio Premium"
-            : "\(ligne.nom), de \(ligne.avant) à \(ligne.apres) pour cent")
-        .accessibilityHint(verrouille ? "Ouvre l'offre Premium" : "Ouvre la fiche de cet apport")
-    }
-
-    /// Ordonnée d'un score dans la vignette (46 pt de haut).
-    private static func ordonnee(_ pct: Int) -> CGFloat {
-        37 - CGFloat(min(100, max(0, pct))) / 100 * 28
-    }
-
-    /// Du score de départ (point creux) à celui d'aujourd'hui (point plein),
-    /// posés aux places du premier et du cinquième point de la maquette
-    /// (x 12,5 et 84,5), sans trait, comme elle. L'app ne connaît que ces
-    /// deux scores : les trois points du milieu ne sont pas inventés.
-    private func vignette(_ ligne: Ligne, couleur: Color) -> some View {
-        let depart = CGPoint(x: 12.5, y: Self.ordonnee(ligne.avant))
-        let arrivee = CGPoint(x: 84.5, y: Self.ordonnee(ligne.apres))
-        return ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(couleur.opacity(0.12))
-            Circle()
-                .fill(Color.white)
-                .frame(width: 9, height: 9)
-                .overlay(Circle().strokeBorder(couleur, lineWidth: 2))
-                .position(depart)
-            Circle()
-                .fill(couleur)
-                .frame(width: 9, height: 9)
-                .position(arrivee)
-        }
-        .frame(width: 96, height: 46)
-        .blur(radius: verrouille ? 8 : 0)
-        .opacity(verrouille ? 0.5 : 1)
-        .accessibilityHidden(true)
-    }
-}
-
-// MARK: - Une ligne d'action en verre (check-in du jour, récap du jour)
-
-struct ProgresLigneAction: View {
-    let symbole: String
-    let titre: String
-    let sousTitre: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: symbole)
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(Color.teinteKiwi)
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(Color.teinteKiwiPale))
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(titre)
-                        .font(.dsSousTitreFort)
-                        .tracking(DSTracking.sousTitre)
-                        .foregroundStyle(Color.dsTexte)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(sousTitre)
-                        .font(.dsLegende)
-                        .foregroundStyle(Color.dsSecondaire)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
-                DSChevron(couleur: .dsAccent)
-            }
-            .padding(.horizontal, DS.paddingCarte)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .dsCard()
-        }
-        .buttonStyle(.dsPress)
-    }
-}
-
-/// « Comment tu te sens aujourd'hui ? » : ouvre le check-in du jour.
-struct ProgresCheckinRow: View {
-    /// Nombre de symptômes suivis, donc de questions.
-    let questions: Int
-    let action: () -> Void
-
-    var body: some View {
-        ProgresLigneAction(
-            symbole: "face.smiling",
-            titre: "Comment tu te sens aujourd'hui\(DS.fine)?",
-            sousTitre: "\(questions) question\(questions > 1 ? "s" : "") · nourrit tes graphiques",
-            action: action
-        )
-    }
-}
-
-// MARK: - « Voir mon récap du jour »
-
-/// Plus posée sur la page Progrès depuis le 3 octobre 2026 (absente de la
-/// maquette « Verre liquide »). Elle publiait `.healthmapRevoirBrief`, que
-/// `ContentView` écoute toujours : à reposer ailleurs pour rejouer le brief.
-struct ProgresRecapRow: View {
-    let action: () -> Void
-
-    var body: some View {
-        ProgresLigneAction(
-            symbole: "sunrise",
-            titre: "Voir mon récap du jour",
-            sousTitre: "Celui de ce matin, à nouveau",
-            action: action
-        )
-    }
-}
-
-// MARK: - Check-in : un symptôme par écran, trois réponses, un tap
-
-/// La question est formulée DANS LE SENS DU MIEUX (« Plus solides qu'avant ? »),
-/// jamais neutre. Toucher une réponse la sélectionne ET fait avancer : pas de
-/// bouton « Suivant ». Feuille fermée en cours de route : ce qui a été répondu
-/// est gardé ; rien de répondu = reporté à demain.
-struct CheckinSymptomesSheet: View {
-    let symptomes: [(id: String, nom: String, trend: SymptomTrend)]
-    /// Ressenti par symptôme : 0 = mieux, 1 = pareil, 2 = moins bien.
-    let onTerminer: ([String: Int]) -> Void
-    let onPasser: () -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var index = 0
-    @State private var reponses: [String: Int] = [:]
-    @State private var rendu = false
-
-    /// Le temps de VOIR sa réponse sélectionnée avant que l'écran change.
-    private static let delaiAvance: Duration = .milliseconds(350)
-
-    private var courant: (id: String, nom: String, trend: SymptomTrend)? {
-        symptomes.indices.contains(index) ? symptomes[index] : nil
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            progression
-                .padding(.top, 22)
-
-            if let courant {
-                question(courant)
-                    .id(courant.id)
-                    .transition(reduceMotion ? .opacity
-                                : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
-                                              removal: .move(edge: .leading).combined(with: .opacity)))
-            }
-
-            ProgresEncart(symbole: "chart.dots.scatter",
-                          texte: "Ta réponse ajoute un point à ta courbe. Trois réponses et la tendance apparaît.")
-                .padding(.top, 16)
-
-            Button {
-                HapticService.shared.selection()
-                rendre()
-            } label: {
-                Text(reponses.isEmpty ? "Passer pour aujourd'hui" : "Terminer")
-                    .font(.system(.subheadline, design: .default).weight(.medium))
-                    .foregroundStyle(Color.dsSecondaire)
-                    .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 6)
-
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, DS.marge)
-        .presentationDetents([.fraction(0.74), .large])
-        .presentationDragIndicator(.visible)
-        // Fond de verre et coins de 38 : la feuille ne peint plus d'aplat.
-        .verreFeuille()
-        .onDisappear { rendre(fermer: false) }
-    }
-
-    private var progression: some View {
-        HStack {
-            HStack(spacing: 6) {
-                ForEach(symptomes.indices, id: \.self) { position in
-                    Capsule()
-                        .fill(position == index ? Color.dsAccent : Color.dsTertiaire.opacity(0.5))
-                        .frame(width: position == index ? 18 : 6, height: 6)
-                }
-            }
-            .accessibilityHidden(true)
-            Spacer(minLength: 8)
-            Text("\(min(index + 1, symptomes.count)) sur \(symptomes.count)")
-                .font(.dsSousTitre)
-                .tracking(DSTracking.sousTitre)
-                .foregroundStyle(Color.dsSecondaire)
-        }
-    }
-
-    private func question(_ symptome: (id: String, nom: String, trend: SymptomTrend)) -> some View {
-        let teintes = ProgresTeintes.symptome(symptome.trend)
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(teintes.trait.opacity(0.12))
-                    Image(systemName: symptome.trend.symbole)
-                        .font(.system(size: 24, weight: .medium))
-                        .foregroundStyle(teintes.trait)
-                }
-                .frame(width: 56, height: 56)
-                .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(ProgresVerdict.majuscule(symptome.trend.noun)), aujourd'hui")
-                        .font(.dsLegende.weight(.semibold))
-                        .foregroundStyle(teintes.texte)
-                    Text(symptome.trend.questionVersLeMieux)
-                        .font(.system(.title2, design: .default).weight(.bold))
-                        .tracking(-0.7)
-                        .foregroundStyle(Color.dsTexte)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.top, 22)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-
-            VStack(spacing: 10) {
-                reponse(0, symbole: "arrow.up.right", titre: "Oui, mieux",
-                        detail: symptome.trend.betterLabel.lowercased(), pour: symptome.id)
-                reponse(1, symbole: "arrow.left.and.right", titre: "Pareil",
-                        detail: "pas de changement", pour: symptome.id)
-                reponse(2, symbole: "arrow.down.right", titre: "Moins bien",
-                        detail: symptome.trend.worseLabel.lowercased(), pour: symptome.id)
-            }
-            .padding(.top, 22)
-        }
-    }
-
-    private func reponse(_ valeur: Int, symbole: String, titre: String, detail: String, pour id: String) -> some View {
-        let choisie = reponses[id] == valeur
-        return Button {
-            choisir(valeur, pour: id)
-        } label: {
-            HStack(spacing: 14) {
-                ZStack {
-                    Circle().fill(choisie ? Color.white.opacity(0.22) : Verre.remplissage)
-                    Image(systemName: symbole)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(choisie ? Color.white : Verre.iconeNeutre)
-                }
-                .frame(width: 40, height: 40)
-                .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(titre)
-                        .font(.dsHeadline)
-                        .tracking(DSTracking.corps)
-                        .foregroundStyle(choisie ? Color.white : Color.dsTexte)
-                    Text(detail)
-                        .font(.dsSousTitre)
-                        .tracking(DSTracking.sousTitre)
-                        .foregroundStyle(choisie ? Color.white.opacity(0.85) : Color.dsSecondaire)
-                }
-                Spacer(minLength: 8)
-                if choisie {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(Color.white)
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-            // Verre clair au repos, verre vert une fois choisie.
-            .verre(choisie ? VerreMatiere.principal : VerreMatiere.clair,
-                   forme: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.dsPress)
-        .accessibilityLabel("\(titre), \(detail)")
-        .accessibilityAddTraits(choisie ? [.isButton, .isSelected] : .isButton)
-    }
-
-    private func choisir(_ valeur: Int, pour id: String) {
-        guard reponses[id] == nil || symptomes.indices.contains(index) else { return }
-        HapticService.shared.selection()
-        reponses[id] = valeur
-        let position = index
-        Task {
-            try? await Task.sleep(for: Self.delaiAvance)
-            // Une seconde touche pendant le délai ne fait pas sauter un écran.
-            guard position == index else { return }
-            if index + 1 < symptomes.count {
-                if reduceMotion { index += 1 }
-                else { withAnimation(.kiwiSnap) { index += 1 } }
-            } else {
-                rendre()
-            }
-        }
-    }
-
-    /// Rend les réponses UNE fois — fin du parcours, « Passer », ou feuille
-    /// balayée vers le bas.
-    private func rendre(fermer: Bool = true) {
-        guard !rendu else { return }
-        rendu = true
-        if reponses.isEmpty { onPasser() } else { onTerminer(reponses) }
-        if fermer { dismiss() }
+        .accessibilityLabel("\(ligne.nom), de \(ligne.avant) à \(ligne.apres) pour cent de ton besoin")
+        .accessibilityHint("Ouvre la fiche de cet apport")
     }
 }

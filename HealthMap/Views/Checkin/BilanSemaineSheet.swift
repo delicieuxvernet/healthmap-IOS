@@ -150,7 +150,7 @@ struct BilanSemaineSheet: View {
         let sousTitre: String = {
             if estMacro {
                 let atteints = max(0, manque.joursMesures - manque.joursBas)
-                return atteints == 0 ? "jamais à ton objectif cette semaine" : "à ton objectif \(atteints) jours sur \(manque.joursMesures)"
+                return atteints == 0 ? "jamais à ton objectif cette semaine" : "à ton objectif \(atteints) jour\(atteints > 1 ? "s" : "") sur \(manque.joursMesures)"
             }
             return manque.joursBas > 1 ? "bas \(manque.joursBas) jours sur \(manque.joursMesures)" : "à suivre cette semaine"
         }()
