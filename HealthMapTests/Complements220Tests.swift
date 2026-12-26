@@ -121,6 +121,15 @@ final class Complements220Tests: XCTestCase {
                        "Sans réseau, on n'accuse pas la photo")
     }
 
+    /// Sans réseau, « Réessayer » renvoie le même document ; une photo qui
+    /// n'est pas une analyse, elle, se remplace.
+    func testOnNeRefaitPasLaPhotoPourUnePanneDeReseau() {
+        XCTAssertFalse(PriseDeSangService.Erreur.horsLigne.tientAuDocument)
+        XCTAssertFalse(PriseDeSangService.Erreur.indisponible.tientAuDocument)
+        XCTAssertTrue(PriseDeSangService.Erreur.pasUneAnalyse.tientAuDocument)
+        XCTAssertTrue(PriseDeSangService.Erreur.fichierIllisible.tientAuDocument)
+    }
+
     // MARK: Produits gardés
 
     func testCompteDesProduitsGardes() {

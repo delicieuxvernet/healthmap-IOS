@@ -61,6 +61,14 @@ final class PriseDeSangService {
         case sessionExpiree
         case indisponible
 
+        /// Le document est en cause : le renvoyer tel quel ne servirait à rien.
+        var tientAuDocument: Bool {
+            switch self {
+            case .pasUneAnalyse, .aucuneValeur, .tropLourd, .fichierIllisible: return true
+            default: return false
+            }
+        }
+
         var errorDescription: String? {
             switch self {
             case .premiumRequis:

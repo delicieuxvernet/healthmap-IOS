@@ -187,6 +187,7 @@ struct AbonnementReglagesView: View {
         .navigationTitle("Mon abonnement")
         .navigationBarTitleDisplayMode(.inline)
         .kiwiNavigationBarBackground()
+        .signaleSesFeuilles("reglages.abonnement", ouverte: showPaywall)
         .sheet(isPresented: $showPaywall) {
             PaywallView(source: "reglages_abonnement")
         }
@@ -356,6 +357,7 @@ struct CompteReglagesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .kiwiNavigationBarBackground()
         .task { fournisseur = await AuthService.shared.fournisseurDuCompte() }
+        .signaleSesFeuilles("reglages.compte", ouverte: montreMotDePasse || champ != nil)
         .sheet(isPresented: $montreMotDePasse) {
             MotDePasseSheet()
         }
@@ -667,6 +669,7 @@ struct SuppressionCompteView: View {
         .manageSubscriptionsSheet(isPresented: $montreAbonnement)
         // On sort quand la feuille est vraiment refermée : basculer plus tôt
         // fondait l'écran de connexion par-dessus elle.
+        .signaleSesFeuilles("reglages.suppression", ouverte: montreConfirmation)
         .sheet(isPresented: $montreConfirmation, onDismiss: sortirSiSupprime) {
             feuilleConfirmation
                 .healthMapFullSheet()

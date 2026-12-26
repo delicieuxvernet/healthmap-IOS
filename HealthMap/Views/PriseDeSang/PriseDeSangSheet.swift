@@ -48,6 +48,9 @@ struct PriseDeSangSheet: View {
     @State private var confirmeSuppression = false
     @State private var suppressionEnCours = false
     @State private var suppressionRatee = false
+    /// Le document dont la lecture a échoué sans qu'il soit en cause (réseau,
+    /// serveur) : « Réessayer » le renvoie, sans refaire la photo.
+    @State private var aRelire: PriseDeSangService.Fichier?
     /// Le document importé est plus ancien que celui déjà gardé.
     @State private var plusAncienne = false
     @State private var lectureEnCours: Task<Void, Never>?
@@ -428,12 +431,15 @@ struct PriseDeSangSheet: View {
             etape = .resultat
         } catch {
             guard !Task.isCancelled else { return }
-            echouer(error)
+            let cause = (error as? PriseDeSangService.Erreur) ?? .indisponible
+            echouer(cause)
+            aRelire = cause.tientAuDocument ? nil : fichier
         }
     }
 
     private func echouer(_ error: Error) {
         HapticService.shared.error()
+        aRelire = nil
         etape = .erreur(error.localizedDescription)
     }
 
@@ -456,7 +462,12 @@ struct PriseDeSangSheet: View {
             .dsCard()
             .padding(.top, 12)
 
-            DSCapsuleButton(titre: "Réessayer", hauteur: Verre.hauteurAction) { etape = .depot }
+            if let aRelire {
+                DSCapsuleButton(titre: "Réessayer", hauteur: Verre.hauteurAction) { lire(aRelire) }
+                lien("Choisir un autre document") { etape = .depot }
+            } else {
+                DSCapsuleButton(titre: "Choisir un autre document", hauteur: Verre.hauteurAction) { etape = .depot }
+            }
             if dashboardVM.priseDeSang != nil {
                 lien("Revenir à mes valeurs") { etape = .resultat }
             }

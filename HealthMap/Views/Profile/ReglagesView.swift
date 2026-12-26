@@ -80,6 +80,7 @@ struct ReglagesView: View {
             // sous-pages, qui gardent leur propre barre.
             .navigationTitle("Réglages")
             .toolbar(.hidden, for: .navigationBar)
+            .signaleSesFeuilles("reglages", ouverte: montreRappel || montreMarques || showPaywall)
             .sheet(isPresented: $montreRappel) { RappelRituelSheet() }
             .sheet(isPresented: $montreMarques) { MethodeMarques() }
             .sheet(isPresented: $showPaywall) {

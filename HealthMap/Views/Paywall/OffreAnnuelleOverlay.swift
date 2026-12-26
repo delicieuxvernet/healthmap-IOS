@@ -39,8 +39,9 @@ struct OffreAnnuelleOverlay: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom))
             }
         }
-        .animation(reduceMotion ? nil : Animation.kiwiFluide, value: montee)
-        .onAppear { montee = true }
+        .onAppear {
+            withAnimation(reduceMotion ? nil : Animation.kiwiFluide) { montee = true }
+        }
         .accessibilityAddTraits(.isModal)
     }
 
@@ -154,9 +155,11 @@ struct OffreAnnuelleOverlay: View {
         ferme = true
         HapticService.shared.selection()
         guard !reduceMotion else { suite(); return }
-        montee = false
-        Task {
-            try? await Task.sleep(for: .milliseconds(320))
+        // La suite (le paywall, l'onglet) part quand la carte est vraiment
+        // redescendue, pas après un délai deviné.
+        withAnimation(.kiwiFluide, completionCriteria: .logicallyComplete) {
+            montee = false
+        } completion: {
             suite()
         }
     }

@@ -263,6 +263,7 @@ struct GuideMarquesView: View {
             Text("Emballages illustratifs. Liens directs sans commission. Vérifie la composition et les précautions sur la fiche du fabricant.")
                 .dsPolice(12).foregroundStyle(Color.dsSecondaire)
         }
+        .signaleSesFeuilles("complements.marques", ouverte: methode)
         .sheet(isPresented: $methode) { MethodeMarques() }
         .onAppear { choix.actualiser() }
     }
@@ -326,6 +327,7 @@ struct FicheMarque: View {
         }
         .navigationTitle("Fiche produit").navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .signaleSesFeuilles("complements.fiche", ouverte: methode)
         .sheet(isPresented: $methode) { MethodeMarques() }
         .onAppear { choix.actualiser() }
     }

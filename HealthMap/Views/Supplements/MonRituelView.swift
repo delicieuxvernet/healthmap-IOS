@@ -44,6 +44,7 @@ struct MonRituelView: View {
                 rituel(prises)
             }
         }
+        .signaleSesFeuilles("complements.rituel", ouverte: feuille != nil)
         .sheet(item: $feuille) { feuilleVue($0) }
         .onAppear {
             choix.actualiser()

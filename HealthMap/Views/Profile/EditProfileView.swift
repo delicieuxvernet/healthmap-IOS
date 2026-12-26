@@ -94,6 +94,7 @@ struct EditProfileView: View {
         .navigationTitle("Mon questionnaire")
         .navigationBarTitleDisplayMode(.inline)
         .kiwiNavigationBarBackground()
+        .signaleSesFeuilles("reglages.profil", ouverte: editingField != nil)
         .sheet(item: $editingField) { field in
             // La feuille pose elle-même son fond de verre (`.verreFeuille()`).
             EditFieldSheet(

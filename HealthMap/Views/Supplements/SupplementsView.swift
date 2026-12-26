@@ -195,6 +195,7 @@ struct SupplementsView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $toutesLesMarques) { ToutesLesMarquesView() }
             .navigationDestination(isPresented: $produitsGardes) { FavorisMarquesView() }
+            .signaleSesFeuilles("complements", ouverte: fiche != nil || recette != nil || showSelection)
             .sheet(item: $fiche) { contexte in
                 FicheApportSheet(
                     contexte: contexte,
