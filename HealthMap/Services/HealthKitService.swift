@@ -19,6 +19,9 @@ import HealthKit
 final class HealthKitService {
 
     static let shared = HealthKitService()
+
+    /// Posée quand la personne relie Apple Santé, retirée à la déconnexion.
+    static let cleLiaison = "healthkit_linked"
     private init() {}
 
     private let store = HKHealthStore()
@@ -86,8 +89,10 @@ final class HealthKitService {
     /// à l'énergie active) puis somme depuis minuit. `nil` si Santé non lié /
     /// indisponible / rien partagé → la jauge masque alors la colonne dépensées
     /// (jamais un « 0 » trompeur).
+    /// Rien ne se lit, et aucune autorisation ne se demande, tant que CE compte
+    /// n'a pas relié Apple Santé : le Journal passait outre (27 décembre 2026).
     func todayActiveEnergyKcal() async -> Int? {
-        guard isAvailable else { return nil }
+        guard isAvailable, UserDefaults.standard.bool(forKey: Self.cleLiaison) else { return nil }
         _ = await requestAuthorization()
         let kcal = await sumToday(activeEnergyType, unit: .kilocalorie())
         return kcal.map { Int($0.rounded()) }

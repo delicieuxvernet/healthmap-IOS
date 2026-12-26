@@ -79,4 +79,16 @@ final class HealthKitMappingTests: XCTestCase {
         XCTAssertEqual(HealthKitService.secondesSansDoublon(avecReveil), 7 * 3600)
         XCTAssertEqual(HealthKitService.secondesSansDoublon([]), 0)
     }
+
+    /// Sans liaison, aucune lecture : ni données du propriétaire du téléphone
+    /// chez un autre compte, ni feuille d'autorisation que personne n'a demandée.
+    @MainActor
+    func testRienNeSeLitSansLiaison() async {
+        let defaults = UserDefaults.standard
+        let avant = defaults.object(forKey: HealthKitService.cleLiaison)
+        defer { defaults.set(avant, forKey: HealthKitService.cleLiaison) }
+        defaults.removeObject(forKey: HealthKitService.cleLiaison)
+        let lue = await HealthKitService.shared.todayActiveEnergyKcal()
+        XCTAssertNil(lue)
+    }
 }
