@@ -161,6 +161,9 @@ struct AuthView: View {
                 }
             )
             .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+            // Le bouton d'Apple ne relit pas son libellé : on le recrée quand
+            // on passe de la connexion à l'inscription.
+            .id(isSignUp)
             .frame(height: DS.hauteurBouton)
             .clipShape(Capsule())
             .disabled(occupe)
@@ -426,7 +429,7 @@ struct AuthView: View {
         voie = nouvelle
         Task {
             await connexion()
-            if authViewModel.errorMessage == nil, !authViewModel.isAuthenticated {
+            if authViewModel.errorMessage == nil, !authViewModel.isAuthenticated, SessionConnexion.ouverte {
                 attendLaSession = true
             } else {
                 voie = nil

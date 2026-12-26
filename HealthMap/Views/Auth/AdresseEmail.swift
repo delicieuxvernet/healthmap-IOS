@@ -54,7 +54,8 @@ enum SuiteDuRefus: Equatable {
     case aucune
 
     init(apres message: String) {
-        if message.contains("existe déjà") || message.contains("déjà utilisé") {
+        if message.contains("existe déjà") || message.contains("déjà utilisé")
+            || message.contains("mail de confirmation") {
             self = .seConnecter
         } else if message.contains("mot de passe incorrect") {
             self = .motDePasseOublie

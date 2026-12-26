@@ -179,6 +179,7 @@ final class Accueil220ConnexionTests: XCTestCase {
     func testUnRefusProposeSaSuite() {
         XCTAssertEqual(SuiteDuRefus(apres: "Un compte existe déjà avec cet email."), .seConnecter)
         XCTAssertEqual(SuiteDuRefus(apres: "Email ou mot de passe incorrect."), .motDePasseOublie)
+        XCTAssertEqual(SuiteDuRefus(apres: "On t'a envoyé un mail de confirmation."), .seConnecter)
         XCTAssertEqual(SuiteDuRefus(apres: "Erreur réseau. Vérifie ta connexion et réessaie."), .aucune)
     }
 }
