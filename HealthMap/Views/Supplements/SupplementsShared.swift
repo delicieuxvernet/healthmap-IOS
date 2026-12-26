@@ -23,6 +23,10 @@ struct SupplementPrecaution: Identifiable {
     let critique: Bool
     let title: String
     let note: String
+    /// Décaler la prise suffit (deux nutriments à ne pas prendre ensemble).
+    /// `false` pour un traitement, une grossesse ou une contre-indication : là,
+    /// c'est à un professionnel de santé de répondre.
+    var decalable = false
 }
 
 // MARK: - Helpers de mapping (markup → données réelles)
@@ -54,7 +58,8 @@ enum SupplementsV4 {
                 icon: critical ? "exclamationmark.octagon.fill" : "arrow.left.arrow.right",
                 critique: critical,
                 title: precautionTitle(w, nutrientID: rec.nutrientID),
-                note: w.message
+                note: w.message,
+                decalable: !critical && w.nutrients.allSatisfy { NutrientID(rawValue: $0) != nil }
             ))
         }
 
@@ -68,7 +73,8 @@ enum SupplementsV4 {
                         icon: "clock.fill",
                         critique: false,
                         title: "Pas en même temps que \(NomApport.avecArticle(id: anti, repli: antiLabel))",
-                        note: "Sépare les prises de 2 h pour ne pas gêner l'absorption."
+                        note: "Sépare les prises de 2 h pour ne pas gêner l'absorption.",
+                        decalable: true
                     ))
                 }
             }
@@ -102,10 +108,17 @@ enum SupplementsV4 {
         }
     }
 
+    /// Le mot de la fin des précautions. « Décale les prises, c'est suffisant »
+    /// ne se dit que si TOUTES les précautions sont des prises à décaler : cette
+    /// phrase suivait aussi « Déconseillé en cas d'hypercalcémie » ou
+    /// « Grossesse », où elle est fausse (26 décembre 2026).
     static func tip(for items: [SupplementPrecaution]) -> String {
         if items.contains(where: \.critique) {
             return "Parles-en à ton médecin avant de commencer cette cure."
         }
-        return "Décale simplement les prises dans la journée, c'est suffisant."
+        if items.allSatisfy(\.decalable) {
+            return "Décale simplement les prises dans la journée, c'est suffisant."
+        }
+        return "Si l'un de ces points te concerne, parles-en à ton médecin ou à ton pharmacien avant d'en prendre."
     }
 }

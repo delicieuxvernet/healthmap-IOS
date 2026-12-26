@@ -1,38 +1,31 @@
 import SwiftUI
 
-// MARK: - Supplements View (onglet « Compléments » — l'anneau de cause)
+// MARK: - Supplements View (onglet « Compléments »)
 //
-// Maquette « Compléments anneau de cause » (20 septembre 2026). L'écran part
-// des APPORTS DU BILAN : une tuile par apport, jamais une liste de produits
-// figée — si un apport disparaît du bilan, sa tuile disparaît.
+// Refonte 2.2.0 (26 décembre 2026). La page se lit de haut en bas, sans
+// sélecteur : une seule réponse par section.
 //
-//   • le rituel du jour en tête : c'est l'action quotidienne ;
-//   • la bascule Compléments / Par l'assiette, qui pilote toute la page ;
-//   • la mosaïque : un héros pleine largeur (l'anneau et ses freins nommés),
-//     puis des tuiles deux par deux. Ni dose, ni prix, ni marque sur une tuile ;
-//   • la fiche, au toucher : la tête, ce qui pèse, ce que tu peux faire,
-//     puis la prise, les précautions, l'autre voie et le calcul replié.
+//   1. mon rituel du jour (`MonRituelView`) : ce que je prends, à cocher d'un
+//      toucher, ou sa création guidée ;
+//   2. suggéré par ton bilan : une tuile par apport à renforcer, avec sa raison ;
+//   3. côté assiette : les aliments des mêmes apports, et une idée de repas ;
+//   4. le guide des marques et les produits gardés.
+//
+// Les tuiles partent des APPORTS DU BILAN, jamais d'une liste de produits figée :
+// si un apport disparaît du bilan, sa tuile disparaît. Toute la profondeur
+// (calcul, prise, précautions, l'autre voie) vit dans la fiche.
 //
 // Le chiffre affiché est le SCORE DÉTERMINISTE du registre
 // (`HealthCalculator.registreApports`) : le seul dont les parts de l'anneau
 // ferment à 100 et dont on sait montrer le calcul ligne à ligne. Le pourcentage
-// rédigé par le bilan (`ApportV2.pctBesoin`) n'est plus affiché ici — il ne
-// sert que de dernier repli quand aucun score local n'existe.
+// rédigé par le bilan (`ApportV2.pctBesoin`) n'est qu'un dernier repli.
 //
-// Sources INCHANGÉES : `SupplementEngine` (produits, prix, interactions) et le
-// bilan v2 déjà chargé (`AIAnalysisV2`). Aucun nouvel appel.
-//
-// Verre liquide (2 octobre 2026) : le titre devient une ligne de 17 / 600 qui
-// défile avec la page (la barre de navigation est masquée, le bord haut flouté
-// de la racine fait le reste), la bascule est en verre, la voie assiette une
-// seule carte de lignes. À chaque arrivée sur l'onglet et à chaque bascule,
-// les anneaux se retracent et les causes reviennent en cascade.
+// Sources : `SupplementEngine` (produits, prix, interactions) et le bilan v2
+// déjà chargé (`AIAnalysisV2`). Aucun appel réseau ici.
 struct SupplementsView: View {
     @EnvironmentObject var dashboardVM: DashboardViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Voie affichée — pilote TOUTE la page (mosaïque + fiche + note de pied).
-    @State private var voie: ComplementsVoie = .complements
     /// Qualité des produits chiffrés dans le budget mensuel.
     @State private var premium = true
     /// Compléments mis au panier (ids de nutriment).
@@ -41,30 +34,15 @@ struct SupplementsView: View {
     /// Fiche ouverte au toucher d'une tuile.
     @State private var fiche: FicheApportContexte?
 
-    /// Rituel du jour — dérivé du bilan v2 de façon déterministe, coche
-    /// persistée localement. Aucun appel réseau / IA.
-    @State private var rituel: SuiviEngineV4.ComplementsRituel?
-
     /// Feuille « Ma sélection » (qualité des formes + cases à cocher).
     @State private var showSelection = false
     /// Amorçage fait une seule fois quand les chaînes arrivent : panier
     /// pré-rempli avec le plan proposé (la recommandation EST le plan par défaut).
     @State private var defaultsSeeded = false
-    /// Rythme du retracé des anneaux : la maquette ne le joue pas à la même
-    /// vitesse à l'arrivée sur l'onglet (1,1 s) et au retour par la bascule
-    /// (0,9 s). Posé AVANT le changement qui reconstruit la mosaïque.
-    @State private var cadenceAnneaux: AnneauDeCause.Cadence = .ongletArrivee
-
-    private var complementsV2: ComplementsV2? { dashboardVM.analysisV2?.complements }
-
-    private var complementsSignature: String {
-        (complementsV2?.complements ?? []).compactMap { $0.id }.joined(separator: "|")
-    }
-
-    /// Détecte l'arrivée (asynchrone) des chaînes pour amorcer les défauts.
-    private var chainsSignature: String {
-        chains.map(\.id).joined(separator: "|")
-    }
+    /// Idée de repas ouverte depuis « Côté assiette ».
+    @State private var recette: IdeeJournal?
+    @State private var toutesLesMarques = false
+    @State private var produitsGardes = false
 
     // Moteur (scores + profil) — source des produits, prix et interactions.
     private var engineResult: SupplementEngineResult? {
@@ -84,8 +62,6 @@ struct SupplementsView: View {
             || !(schedule.afternoon ?? []).isEmpty
             || !(schedule.evening ?? []).isEmpty
     }
-
-    private var hasContent: Bool { !chains.isEmpty || hasAISchedule }
 
     // MARK: - Les chaînes (bilan → recommandation)
 
@@ -136,7 +112,7 @@ struct SupplementsView: View {
     /// (profil hors bornes), on garde le score connu, sans facteur nommé :
     /// l'anneau se réduit à « couvert » + « autres facteurs ». Sans aucun
     /// score, pas de tuile — on n'affiche pas un zéro inventé.
-    private var tuiles: [Tuile] {
+    private func tuiles(_ chains: [ComplementChain]) -> [Tuile] {
         let registre = dashboardVM.registre
         let statuts = dashboardVM.statuts
         return chains.compactMap { chain -> Tuile? in
@@ -156,27 +132,23 @@ struct SupplementsView: View {
 
     // MARK: - Panier
 
-    /// Chaînes avec un produit chiffrable — le panier en dérive.
-    private var chiffrableChains: [ComplementChain] {
+    /// Chaînes avec un produit chiffrable : le panier en dérive.
+    private func chiffrables(_ chains: [ComplementChain]) -> [ComplementChain] {
         chains.filter { chain in
             guard let rec = chain.rec else { return false }
             return product(for: rec) != nil
         }
     }
 
-    /// Chaînes chiffrables ET cochées.
-    private var takenChains: [ComplementChain] {
-        chiffrableChains.filter { taken.contains($0.id) }
-    }
-
-    private var cartTotal: Double {
-        takenChains.reduce(0) { total, chain in
-            guard let rec = chain.rec else { return total }
-            return total + SupplementsV4.monthlyPrice(rec, premium: premium)
+    /// Ce qui est coché dans « Ma sélection » : le nombre et le total du mois.
+    private func panier(_ chiffrables: [ComplementChain]) -> (nombre: Int, total: String) {
+        let pris = chiffrables.filter { taken.contains($0.id) }
+        let total = pris.reduce(0.0) { somme, chain in
+            guard let rec = chain.rec else { return somme }
+            return somme + SupplementsV4.monthlyPrice(rec, premium: premium)
         }
+        return (pris.count, String(format: "%.0f", total) + "\(DS.fine)€")
     }
-
-    private var cartTotalLabel: String { String(format: "%.0f", cartTotal) }
 
     private func product(for rec: SupplementRecommendation) -> SupplementProduct? {
         SupplementsV4.product(rec, premium: premium)
@@ -192,88 +164,81 @@ struct SupplementsView: View {
     /// chemin vidé n'y suffisait pas : les fiches s'ouvrent par des liens
     /// directs, que le chemin ne connaît pas, et la fiche restait devant.
     @State private var racine = 0
-    @State private var marques = false
     @ObservedObject private var choix = ChoixRituel.partage
-    @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        NavigationStack {
+        // Le moteur de compléments tourne une fois par rendu, pas une fois par
+        // section.
+        let enChaine = dashboardVM.bilanComplete ? chains : []
+        let signature = enChaine.map(\.id).joined(separator: "|")
+        return NavigationStack {
             ZStack {
                 DSPageBackground()
-
-                contenuOnglet
+                contenuOnglet(enChaine)
             }
             .kiwiTabBarBottomInset()
             .onAppear {
                 choix.actualiser()
-                refreshRituel()
-                seedDefaults()
+                seedDefaults(enChaine)
             }
             .onReceive(NotificationCenter.default.publisher(for: .kiwioAfficherRituel)) { _ in
                 racine += 1
-                marques = false
+                toutesLesMarques = false
+                produitsGardes = false
                 fiche = nil
+                recette = nil
                 showSelection = false
             }
-            .onChange(of: complementsSignature) { _, _ in refreshRituel() }
-            // Le rituel a été coché depuis un widget : les coches se relisent.
-            // La bande du rituel, elle, vient déjà de se mettre à jour.
-            .onReceive(NotificationCenter.default.publisher(for: .healthmapRituelModifie)) { avis in
-                if avis.object as? String != Self.bandeDuRituel { refreshRituel() }
-            }
-            .onChange(of: chainsSignature) { _, _ in seedDefaults() }
-            .onChange(of: phase) { _, etat in
-                if etat == .active { refreshRituel() }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-                refreshRituel()
-            }
+            .onChange(of: signature) { _, _ in seedDefaults(enChaine) }
             .navigationTitle("Compléments")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(isPresented: $toutesLesMarques) { ToutesLesMarquesView() }
+            .navigationDestination(isPresented: $produitsGardes) { FavorisMarquesView() }
             .sheet(item: $fiche) { contexte in
                 FicheApportSheet(
                     contexte: contexte,
                     nutrimentDetail: nutrientDetail(for: contexte.id),
-                    surAlternative: { basculerVoie() }
+                    surAlternative: { changerDeVoie(contexte) }
                 )
+                // L'autre voie repart du haut, avec ses propres animations.
+                .id(contexte.voie)
             }
+            .sheet(item: $recette) { PlanFicheRecette(idee: $0) }
+            .sheet(isPresented: $showSelection) { feuilleSelection(chiffrables(enChaine)) }
         }
         .id(racine)
     }
 
-    private static let bandeDuRituel = "bande"
-
-    private var contenuOnglet: some View {
-        ScrollViewReader { lecteur in
-            ScrollView {
-                VStack(alignment: .leading, spacing: DS.interCarte) {
-                    enteteGuide.id("debut").kiwiEntrance(0)
-                    Picker("Compléments", selection: $marques) {
-                        Text("Mon rituel").tag(false)
-                        Text("Les marques").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(minHeight: DS.cibleTactile)
-                    if marques {
-                        GuideMarquesView().kiwiEntrance(1)
-                    } else {
-                        MonRituelView(marques: $marques).kiwiEntrance(1)
-                        bilanPersonnel
-                    }
+    private func contenuOnglet(_ enChaine: [ComplementChain]) -> some View {
+        let items = tuiles(enChaine)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                DSLargeTitle(titre: "Compléments")
+                    .kiwiEntrance(0)
+                MonRituelView()
+                    .padding(.top, 16)
+                    .kiwiEntrance(1)
+                VStack(alignment: .leading, spacing: 0) {
+                    suggestions(enChaine, items: items)
                 }
-                .padding(.horizontal, DS.marge)
-                .padding(.top, DS.hautTitreOnglet)
-                .padding(.bottom, DS.paddingCarte)
-                .containerRelativeFrame(.horizontal, alignment: .leading)
+                .kiwiEntrance(2)
+                VStack(alignment: .leading, spacing: 0) {
+                    coteAssiette(items)
+                }
+                .kiwiEntrance(3)
+                VStack(alignment: .leading, spacing: 0) {
+                    guideDesMarques
+                }
+                .kiwiEntrance(4)
+                mentions
             }
-            .scrollIndicators(.hidden)
-            .scrollDismissesKeyboard(.interactively)
-            .onChange(of: marques) { _, _ in
-                HapticService.shared.selection()
-                lecteur.scrollTo("debut", anchor: .top)
-            }
+            .padding(.horizontal, DS.marge)
+            .padding(.top, DS.hautTitreOnglet)
+            .padding(.bottom, DS.paddingCarte)
+            .containerRelativeFrame(.horizontal, alignment: .leading)
         }
+        .scrollIndicators(.hidden)
         .background(alignment: .topTrailing) {
             RadialGradient(colors: [Color.teinteIode.opacity(0.23), .clear], center: .topTrailing,
                            startRadius: 0, endRadius: 395)
@@ -281,175 +246,175 @@ struct SupplementsView: View {
         }
     }
 
-    private var enteteGuide: some View {
-        HStack {
-            DSLargeTitle(titre: "Compléments")
-            Spacer(minLength: 4)
-            NavigationLink {
-                FavorisMarquesView()
-            } label: {
-                Image(systemName: choix.gardes.isEmpty ? "heart" : "heart.fill")
-                    .foregroundStyle(Color.dsTexte)
-                    .frame(width: DS.cibleTactile, height: DS.cibleTactile)
-                    .verreClair(Circle())
-            }
-            .buttonStyle(.dsPress)
-            .accessibilityLabel("Mes produits gardés")
-        }
-    }
+    // MARK: - Suggéré par ton bilan
 
-    @ViewBuilder private var bilanPersonnel: some View {
+    @ViewBuilder
+    private func suggestions(_ enChaine: [ComplementChain], items: [Tuile]) -> some View {
+        DSSectionHeader(titre: "Suggéré par ton bilan")
         if !dashboardVM.bilanComplete {
-            chainHeader.padding(.top, DS.interCarte)
             ComplementsTeaserCard { dashboardVM.demarrerBilan() }
-            infoCard
-        } else if hasContent {
-            mainContent
+        } else if !items.isEmpty {
+            mosaique(items)
+            piedDesSuggestions(enChaine)
         } else if dashboardVM.isLoadingAnalysis {
             squeletteMosaique
+        } else if dashboardVM.statuts.isEmpty && hasAISchedule {
+            aiFallbackSection
         } else {
-            emptyState(actualisable: true).padding(.vertical, DS.paddingCarte)
+            rienASuggerer(actualisable: enChaine.isEmpty)
         }
     }
 
-    private var mainContent: some View {
-        let items = tuiles
-        return VStack(alignment: .leading, spacing: 0) {
-            if let rituel, !rituel.isEmpty {
-                ComplementsRituelStrip(rituel: rituel) { toggleRituel($0) }
-                    .padding(.top, DS.interCarte)
+    /// Sous les tuiles : ce qu'on y trouve en les touchant, puis le budget.
+    @ViewBuilder
+    private func piedDesSuggestions(_ enChaine: [ComplementChain]) -> some View {
+        Text("Touche un apport pour voir pourquoi, et comment le renforcer.")
+            .font(.dsLegende)
+            .tracking(DSTracking.legende)
+            .foregroundStyle(Color.dsSecondaire)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 12)
+        let chiffrees = chiffrables(enChaine)
+        if !chiffrees.isEmpty {
+            let budget = panier(chiffrees)
+            ComplementsSelectionLine(nombre: budget.nombre, totalLabel: budget.total) {
+                HapticService.shared.tap()
+                showSelection = true
             }
-            if items.isEmpty {
-                if dashboardVM.statuts.isEmpty && hasAISchedule {
-                    aiFallbackSection.padding(.top, 18)
-                } else if dashboardVM.isLoadingAnalysis {
-                    ProgressView("Mise à jour de ton bilan")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, DS.paddingCarte)
-                } else {
-                    emptyState(actualisable: false)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, DS.paddingCarte)
-                }
-            } else {
-                ComplementsVoieSwitch(voie: voieParLaBascule)
-                    .padding(.top, 16)
-                enTeteMosaique(nombre: items.count)
-
-                // Conserver les anneaux au retour. Seule la bascule
-                // entre l’assiette et les compléments change de contenu.
-                corps(items)
-                    .id(voie.rawValue)
-                    .modifier(EchangeDuCorps(cle: voie))
-                    .padding(.top, 12)
-
-                Text(noteMosaique(items))
-                    .font(.dsLegende)
-                    .tracking(DSTracking.legende)
-                    .foregroundStyle(Color.dsSecondaire)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 10)
-                    .padding(.horizontal, 2)
-
-                // Le panier, derrière : une ligne discrète vers la sélection.
-                if voie == .complements, !chiffrableChains.isEmpty {
-                    ComplementsSelectionLine(
-                        nombre: takenChains.count,
-                        totalLabel: "\(cartTotalLabel)\(DS.fine)€"
-                    ) {
-                        HapticService.shared.tap()
-                        showSelection = true
-                    }
-                    .padding(.top, 6)
-                }
-            }
-
-            infoCard.padding(.top, 18)
-        }
-        .sheet(isPresented: $showSelection) {
-            ComplementsSelectionSheet(
-                premium: $premium,
-                produits: chiffrableChains.compactMap { chain in
-                    guard let rec = chain.rec, let prod = product(for: rec) else { return nil }
-                    return ComplementsSelectionSheet.Produit(
-                        id: chain.id,
-                        nom: prod.name,
-                        apport: "\(chain.nom) · \(precisionLabel(for: prod))",
-                        prixLabel: priceLabel(for: rec),
-                        pris: taken.contains(chain.id)
-                    )
-                },
-                totalLabel: "\(cartTotalLabel)\(DS.fine)€",
-                onToggle: { toggleCart($0) }
-            )
         }
     }
 
-    /// La bascule passe par ici : le rythme du retracé est posé avant que
-    /// la voie change (et donc avant que la mosaïque se reconstruise).
-    private var voieParLaBascule: Binding<ComplementsVoie> {
-        Binding(
-            get: { voie },
-            set: { nouvelle in
-                cadenceAnneaux = .bascule
-                voie = nouvelle
-            }
+    private func feuilleSelection(_ chiffrees: [ComplementChain]) -> some View {
+        ComplementsSelectionSheet(
+            premium: $premium,
+            produits: chiffrees.compactMap { chain in
+                guard let rec = chain.rec, let prod = product(for: rec) else { return nil }
+                return ComplementsSelectionSheet.Produit(
+                    id: chain.id,
+                    nom: prod.name,
+                    apport: "\(chain.nom) · \(precisionLabel(for: prod))",
+                    prixLabel: priceLabel(for: rec),
+                    pris: taken.contains(chain.id)
+                )
+            },
+            totalLabel: panier(chiffrees).total,
+            onToggle: { toggleCart($0) }
         )
     }
 
-    // MARK: - En-têtes
-
-    private var chainHeader: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "arrow.triangle.branch")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color.dsTexte)
-                .accessibilityHidden(true)
-            Text("Tes apports → tes compléments")
-                .font(Theme.sectionLabelFont)
-                .foregroundStyle(Color.dsTexte)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 2)
-    }
-
-    /// Le même dans les deux voies : la maquette le pose hors du corps qui
-    /// bascule. `nombre` compte des apports, quelle que soit la voie.
-    private func enTeteMosaique(nombre: Int) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("Recommandés pour toi")
-                .font(.dsSection)
-                .tracking(DSTracking.section)
-                .foregroundStyle(Color.dsTexte)
+    /// Le bilan ne suggère rien : une phrase calme, qui ne contredit ni le
+    /// rituel au-dessus ni le guide des marques en dessous.
+    private func rienASuggerer(actualisable: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                DSTuileIcone(icone: "leaf")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Aucun complément suggéré")
+                        .font(.dsHeadline)
+                        .tracking(DSTracking.corps)
+                        .foregroundStyle(Color.dsTexte)
+                    Text(actualisable
+                         ? "Si tu viens de répondre au questionnaire, actualise ton bilan."
+                         : "Ton bilan n'en propose pas en ce moment. Ceux que tu prends déjà se notent plus haut, dans ton rituel.")
+                        .font(.dsSousTitre)
+                        .tracking(DSTracking.sousTitre)
+                        .foregroundStyle(Color.dsSecondaire)
+                }
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Text("\(nombre) apport\(nombre > 1 ? "s" : "")")
-                .font(.dsSousTitre)
-                .tracking(DSTracking.sousTitre)
-                .foregroundStyle(Color.dsSecondaire)
-                .contentTransition(.numericText())
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            if actualisable {
+                Button {
+                    HapticService.shared.tap()
+                    Task { await dashboardVM.triggerAnalysis() }
+                } label: {
+                    Text("Actualiser mon bilan")
+                        .font(.dsSousTitreFort)
+                        .foregroundStyle(Color.dsAccent)
+                        .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
+                        .background(Color.dsAccentPale, in: Capsule(style: .continuous))
+                }
+                .buttonStyle(.dsPress)
+            }
         }
-        .padding(.top, 22)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        .padding(DS.paddingCarte)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dsCard()
     }
 
-    // MARK: - Le corps (mosaïque d'anneaux, ou lignes de l'assiette)
+    // MARK: - Côté assiette
 
-    /// Voie compléments : la mosaïque. Voie assiette : une seule carte, une
-    /// ligne par apport.
+    private var idee: IdeeJournal? {
+        guard dashboardVM.hasCompletedQuestionnaire else { return nil }
+        return PlanRepas.idees(profil: dashboardVM.profile, repas: [], maintenant: Date()).first
+    }
+
     @ViewBuilder
-    private func corps(_ items: [Tuile]) -> some View {
-        if voie == .complements {
-            mosaique(items)
-        } else {
-            ComplementsAssietteCarte(lignes: lignesAssiette(items)) { id in
-                guard let item = items.first(where: { $0.id == id }) else { return }
-                ouvrir(item)
+    private func coteAssiette(_ items: [Tuile]) -> some View {
+        DSSectionHeader(titre: "Côté assiette", lien: "Mon plan", action: allerAuPlan)
+        VStack(spacing: DS.interCarte) {
+            if !items.isEmpty {
+                ComplementsAssietteCarte(lignes: lignesAssiette(items)) { id in
+                    guard let item = items.first(where: { $0.id == id }) else { return }
+                    ouvrir(item, parAssiette: true)
+                }
+            }
+            if let idee {
+                Button { recette = idee } label: {
+                    LigneRituel(titre: idee.titrePlan,
+                                precision: idee.plat == .lentilles ? "Pourquoi les associer ?" : idee.plat.repere,
+                                image: idee.imagePlan)
+                        .dsCard()
+                }
+                .buttonStyle(.dsPress)
+            } else {
+                Button(action: allerAuPlan) {
+                    LigneRituel(titre: "Mes pistes alimentaires", precision: "Ouvrir mon plan", symbole: "leaf")
+                        .dsCard()
+                }
+                .buttonStyle(.dsPress)
             }
         }
     }
+
+    private func allerAuPlan() {
+        NotificationCenter.default.post(name: .healthmapNavigateToTab, object: NavCardDestination.plan.rawValue)
+    }
+
+    // MARK: - Guide des marques
+
+    @ViewBuilder
+    private var guideDesMarques: some View {
+        DSSectionHeader(titre: "Guide des marques", lien: "Tout voir") { toutesLesMarques = true }
+        RayonMarques()
+        Button { produitsGardes = true } label: {
+            LigneRituel(titre: "Mes produits gardés",
+                        precision: choix.gardes.isEmpty ? "Touche le cœur d'une fiche pour la garder"
+                                                        : Self.compteGardes(choix.gardes.count),
+                        symbole: choix.gardes.isEmpty ? "heart" : "heart.fill")
+                .dsCard()
+        }
+        .buttonStyle(.dsPress)
+        .padding(.top, DS.interCarte)
+    }
+
+    nonisolated static func compteGardes(_ nombre: Int) -> String {
+        nombre > 1 ? "\(nombre) produits" : "\(nombre) produit"
+    }
+
+    /// Les mentions qui valent pour toute la page, une seule fois.
+    private var mentions: some View {
+        Text("Les suggestions viennent de ton bilan et ne remplacent pas l'avis d'un médecin. Visuels illustratifs. Liens directs, sans commission.")
+            .font(.dsLegende)
+            .tracking(DSTracking.legende)
+            .foregroundStyle(Color.dsSecondaire)
+            .lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 20)
+    }
+
+    // MARK: - Les tuiles
 
     /// Trois apports : un héros et une rangée de deux. Deux apports : un héros
     /// et une tuile pleine largeur, en ligne. Un seul : le héros. Jamais de trou.
@@ -486,11 +451,11 @@ struct SupplementsView: View {
                 : "ou " + autres.joined(separator: ", ")
             return LigneAssiette(
                 id: item.id,
-                symbole: symbole(item),
+                symbole: item.chain.symbol,
                 iconeAliment: iconeAliment(for: item.chain),
                 teinte: item.chain.tint,
                 teinteTexte: Color.teinteApportTexte(for: item.chain.id),
-                titre: titre(item),
+                titre: titreAliment(item),
                 sousTitre: precision,
                 apport: item.chain.nom
             )
@@ -499,44 +464,43 @@ struct SupplementsView: View {
 
     private func heros(_ item: Tuile) -> some View {
         TuileApportHero(
-            nom: titre(item),
-            symbole: symbole(item),
+            nom: item.chain.nom,
+            symbole: item.chain.symbol,
             couleur: item.chain.tint,
-            statutLigne: statutLigne(item, complet: true),
+            // La raison en une phrase, la même que dans la fiche.
+            statutLigne: LectureApport.verdict(id: item.id, nom: item.chain.nom, detail: item.detail),
             parts: item.detail.parts,
             score: item.detail.score,
             lignes: lignesHeros(item),
-            cta: ctaHeros(item),
-            cadence: cadenceAnneaux
+            cta: item.detail.contributions.isEmpty ? "Voir la fiche" : "Voir le calcul",
+            cadence: .ongletArrivee
         ) { ouvrir(item) }
     }
 
     private func tuile(_ item: Tuile, enLigne: Bool = false) -> some View {
         TuileApport(
-            nom: titre(item),
-            symbole: symbole(item),
+            nom: item.chain.nom,
+            symbole: item.chain.symbol,
             couleur: item.chain.tint,
-            statutLigne: statutLigne(item, complet: false),
+            statutLigne: raisonCourte(item),
             parts: item.detail.parts,
             score: item.detail.score,
             enLigne: enLigne,
             statutMot: FicheApportContexte.statutMot(detail: item.detail),
-            cadence: cadenceAnneaux
+            cadence: .ongletArrivee
         ) { ouvrir(item) }
     }
 
-    /// Voie compléments : l'apport. Voie assiette : le premier aliment qui le couvre.
-    private func titre(_ item: Tuile) -> String {
-        guard voie == .assiette, let aliment = aliments(for: item.chain).first else {
-            return item.chain.nom
-        }
-        return aliment.capitalizedFirstLetter
+    /// Sur une petite tuile : la quantité estimée, sinon la première cause.
+    /// « 2 sources » ou « 3 causes » ne disaient pas pourquoi.
+    private func raisonCourte(_ item: Tuile) -> String {
+        if let quantite = quantite(item.id, score: item.detail.score) { return quantite }
+        return item.detail.freins.first?.libelle ?? FicheApportContexte.statutMot(detail: item.detail)
     }
 
-    /// Le symbole de l'apport, dans les deux voies : en voie assiette, il
-    /// n'est plus que le repli d'une ligne dont l'aliment n'a pas d'illustration.
-    private func symbole(_ item: Tuile) -> String {
-        item.chain.symbol
+    /// Le premier aliment qui couvre l'apport ; sans aliment connu, l'apport.
+    private func titreAliment(_ item: Tuile) -> String {
+        aliments(for: item.chain).first?.capitalizedFirstLetter ?? item.chain.nom
     }
 
     /// L'illustration du premier aliment (celui qui donne son titre à la
@@ -554,33 +518,6 @@ struct SupplementsView: View {
         guard let nom = brute, !nom.isEmpty else { return nil }
         let asset = nom.hasPrefix("fluent_") ? nom : "fluent_\(nom)"
         return UIImage(named: asset) == nil ? nil : asset
-    }
-
-    /// « à combler · 3 causes nommées » sur le héros ; « 3 causes » seul sur
-    /// une tuile, comme la maquette (le mot du statut passe à VoiceOver par
-    /// `TuileApport.statutMot`). En voie assiette, l'apport que l'aliment sert.
-    private func statutLigne(_ item: Tuile, complet: Bool) -> String {
-        guard voie == .complements else { return "pour \(item.chain.avecArticle)" }
-        // Apport estimé : ses contributions sont des sources, pas des causes.
-        if item.detail.estimation != nil {
-            let n = item.detail.appuis.count
-            let sources = n == 1 ? "1 source" : "\(n) sources"
-            return complet ? "\(FicheApportContexte.statutMot(detail: item.detail)) · \(sources)" : sources
-        }
-        let causes = item.detail.freins.count
-        guard complet else {
-            switch causes {
-            case 0: return "sans cause nommée"
-            case 1: return "1 cause"
-            default: return "\(causes) causes"
-            }
-        }
-        let mot = FicheApportContexte.statutMot(detail: item.detail)
-        switch causes {
-        case 0: return "\(mot) · sans cause nommée"
-        case 1: return "\(mot) · 1 cause nommée"
-        default: return "\(mot) · \(causes) causes nommées"
-        }
     }
 
     /// Les trois freins les plus lourds, puis le premier appui : au-delà, la
@@ -604,30 +541,17 @@ struct SupplementsView: View {
         return freins + appuis
     }
 
-    private func ctaHeros(_ item: Tuile) -> String {
-        if voie == .assiette { return "Comment l'intégrer" }
-        return item.detail.contributions.isEmpty ? "Voir la fiche" : "Voir le calcul"
-    }
-
-    /// La même dans les deux voies : la maquette la pose hors du corps qui bascule.
-    private func noteMosaique(_ items: [Tuile]) -> String {
-        items.contains { !$0.detail.freins.isEmpty }
-            ? "Le creux de l'anneau, ce sont tes réponses. Touche un apport pour voir le calcul."
-            : "Touche un apport pour voir comment le renforcer."
-    }
-
     // MARK: - La fiche (contexte assemblé depuis les sources existantes)
 
-    private func ouvrir(_ item: Tuile) {
+    private func ouvrir(_ item: Tuile, parAssiette: Bool = false) {
         HapticService.shared.selection()
-        fiche = contexte(for: item)
+        fiche = contexte(for: item, enAssiette: parAssiette)
     }
 
-    private func contexte(for item: Tuile) -> FicheApportContexte {
+    private func contexte(for item: Tuile, enAssiette: Bool) -> FicheApportContexte {
         let chain = item.chain
         let produit = chain.rec.flatMap { product(for: $0) }
         let aliments = aliments(for: chain)
-        let enAssiette = voie == .assiette
 
         let specs: [FicheApportContexte.Spec]
         let note: String?
@@ -691,9 +615,9 @@ struct SupplementsView: View {
         return FicheApportContexte(
             id: chain.id,
             voie: enAssiette ? .assiette : .complements,
-            titre: titre(item),
+            titre: enAssiette ? titreAliment(item) : chain.nom,
             apportAvecArticle: chain.avecArticle,
-            symbole: symbole(item),
+            symbole: chain.symbol,
             couleur: chain.tint,
             statutMot: FicheApportContexte.statutMot(detail: item.detail),
             detail: item.detail,
@@ -804,31 +728,13 @@ struct SupplementsView: View {
 
     // MARK: - Actions
 
-    private func refreshRituel() {
-        rituel = SuiviEngineV4.complementsRituel(complements: complementsV2)
-    }
-
     /// Une seule fois, quand les chaînes existent : panier pré-rempli avec
     /// tous les produits recommandés (le total affiché répond d'emblée à
     /// « combien ça me coûte ? » ; décocher retire).
-    private func seedDefaults() {
-        guard !defaultsSeeded, !chains.isEmpty else { return }
+    private func seedDefaults(_ enChaine: [ComplementChain]) {
+        guard !defaultsSeeded, !enChaine.isEmpty else { return }
         defaultsSeeded = true
-        taken = Set(chiffrableChains.map(\.id))
-    }
-
-    /// Le retour haptique est donné par la tuile du créneau (réussite à la
-    /// coche), une fois par geste et non une fois par prise.
-    private func toggleRituel(_ id: String) {
-        withAnimation(reduceMotion ? .none : Animation.kiwiVif) {
-            rituel = SuiviEngineV4.toggleRituel(id: id, complements: complementsV2)
-        }
-        // « Mon rituel », plus haut dans la page, lit les mêmes coches : sans
-        // cet avis il proposait encore de noter la prise, et y toucher
-        // l'annulait.
-        NotificationCenter.default.post(name: .healthmapRituelModifie, object: Self.bandeDuRituel)
-        // Les widgets montrent le même rituel : ils suivent la coche.
-        SynchroWidgets.rafraichir()
+        taken = Set(chiffrables(enChaine).map(\.id))
     }
 
     private func toggleCart(_ id: String) {
@@ -838,12 +744,13 @@ struct SupplementsView: View {
         }
     }
 
-    /// Le lien de fin de fiche : on referme, et la page passe sur l'autre voie
-    /// (le curseur de la bascule et l'échange du corps s'animent d'eux-mêmes).
-    private func basculerVoie() {
-        fiche = nil
-        cadenceAnneaux = .bascule
-        voie = voie == .complements ? .assiette : .complements
+    /// Le lien de fin de fiche : la même fiche, vue par l'autre voie.
+    private func changerDeVoie(_ contexte: FicheApportContexte) {
+        guard let item = tuiles(chains).first(where: { $0.id == contexte.id }) else {
+            fiche = nil
+            return
+        }
+        fiche = self.contexte(for: item, enAssiette: contexte.voie == .complements)
     }
 
     // MARK: - Repli planning IA (rare : moteur vide mais analyse présente)
@@ -903,129 +810,32 @@ struct SupplementsView: View {
         }
     }
 
-    // MARK: - Disclaimer
-
-    private var infoCard: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "info.circle.fill")
-                .font(.system(size: 14))
-                .foregroundStyle(Color.dsSecondaire)
-                .accessibilityHidden(true)
-            Text("Ces suggestions viennent de ton bilan. Elles ne remplacent pas l'avis d'un médecin.")
-                .font(.system(.caption, design: .default).weight(.medium))
-                .foregroundStyle(Color.dsSecondaire)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    // MARK: - État vide
-
-    private func emptyState(actualisable: Bool) -> some View {
-        VStack(spacing: 16) {
-            ZStack {
-                Circle()
-                    .fill(Color.dsRemplissage)
-                    .frame(width: 88, height: 88)
-                Image(systemName: "pills.fill")
-                    .font(.system(size: 40))
-                    .foregroundStyle(Verre.iconeNeutre)
-            }
-            .accessibilityHidden(true)
-            Text("Rien à ajouter pour l'instant")
-                .font(Theme.conclusionFont)
-                .tracking(Theme.conclusionTracking)
-                .foregroundStyle(Color.dsTexte)
-            Text(actualisable
-                 ? "Si tu viens de compléter le questionnaire, tu peux actualiser ton bilan."
-                 : "Kiwio n’a pas de complément à te proposer pour le moment. Retrouve dans le Journal ce que tes repas t’apportent.")
-                .dsPolice(15, .medium)
-                .lineSpacing(3)
-                .foregroundStyle(Color.dsSecondaire)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-            Button {
-                HapticService.shared.tap()
-                if actualisable {
-                    Task { await dashboardVM.triggerAnalysis() }
-                } else {
-                    NotificationCenter.default.post(name: .healthmapNavigateToTab,
-                                                    object: NavCardDestination.bilan.rawValue)
-                }
-            } label: {
-                Text(actualisable ? "Actualiser mon bilan" : "Voir mon journal")
-                    .dsPolice(17, .semibold)
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 28)
-                    .frame(minHeight: 52)
-                    .verrePrincipal()
-            }
-            .buttonStyle(.dsPress)
-            .padding(.top, 4)
-        }
-    }
-
     // MARK: - Chargement
 
-    /// Le titre, puis quatre tuiles de verre qui respirent à la place de la
-    /// mosaïque : la page garde sa forme, rien ne saute à l'arrivée.
+    /// Quatre tuiles de verre qui respirent à la place de la mosaïque : la page
+    /// garde sa forme, rien ne saute à l'arrivée.
     private var squeletteMosaique: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 12) {
-                ForEach(0..<2, id: \.self) { _ in
-                    HStack(spacing: 12) {
-                        ForEach(0..<2, id: \.self) { _ in
-                            VStack(spacing: 12) {
-                                Circle()
-                                    .fill(Color.dsRemplissage)
-                                    .frame(width: 64, height: 64)
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(Color.dsRemplissage)
-                                    .frame(width: 72, height: 12)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 148)
-                            .verreCarte()
+        VStack(spacing: 12) {
+            ForEach(0..<2, id: \.self) { _ in
+                HStack(spacing: 12) {
+                    ForEach(0..<2, id: \.self) { _ in
+                        VStack(spacing: 12) {
+                            Circle()
+                                .fill(Color.dsRemplissage)
+                                .frame(width: 64, height: 64)
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(Color.dsRemplissage)
+                                .frame(width: 72, height: 12)
                         }
+                        .frame(maxWidth: .infinity, minHeight: 148)
+                        .verreCarte()
                     }
                 }
             }
-            .dsSquelette(true)
-            .padding(.horizontal, DS.marge)
-            .padding(.top, 24)
-            Spacer(minLength: 0)
         }
+        .dsSquelette(true)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Chargement de tes compléments")
-    }
-}
-
-// MARK: - L'échange du corps (à la bascule)
-
-/// Ce qui vient de remplacer l'autre voie arrive en fondu, remonte de 8 pt et
-/// sort d'un flou de 4 pt, en 0,38 s. Sous « Réduire les animations », un
-/// fondu seul.
-private struct EchangeDuCorps<Cle: Equatable>: ViewModifier {
-    let cle: Cle
-
-    @State private var pose = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(pose ? 1 : 0)
-            .offset(y: (pose || reduceMotion) ? 0 : 8)
-            .blur(radius: (pose || reduceMotion) ? 0 : 4)
-            .onChange(of: cle) { _, _ in
-                // Le départ est sec : c'est l'arrivée qui se joue.
-                var seche = Transaction()
-                seche.disablesAnimations = true
-                withTransaction(seche) { pose = false }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(30))
-                    withAnimation(.timingCurve(0.2, 0.8, 0.3, 1, duration: 0.38)) { pose = true }
-                }
-            }
+        .accessibilityLabel("Chargement de tes suggestions")
     }
 }
 
