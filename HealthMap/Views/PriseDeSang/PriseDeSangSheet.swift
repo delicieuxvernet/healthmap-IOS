@@ -48,6 +48,8 @@ struct PriseDeSangSheet: View {
     @State private var confirmeSuppression = false
     @State private var suppressionEnCours = false
     @State private var suppressionRatee = false
+    /// Le document importé est plus ancien que celui déjà gardé.
+    @State private var plusAncienne = false
     @State private var lectureEnCours: Task<Void, Never>?
 
     var body: some View {
@@ -419,6 +421,9 @@ struct PriseDeSangSheet: View {
             let prise = try await PriseDeSangService.shared.analyser(fichier)
             guard !Task.isCancelled else { return }
             dashboardVM.poserPriseDeSang(prise)
+            // La plus récente fait foi : sans ce mot, l'écran montrait
+            // d'autres valeurs que celles du document importé.
+            plusAncienne = dashboardVM.priseDeSang?.id != prise.id
             HapticService.shared.success()
             etape = .resultat
         } catch {
@@ -472,6 +477,17 @@ struct PriseDeSangSheet: View {
                 .font(.dsSousTitre)
                 .foregroundStyle(Color.dsSecondaire)
                 .padding(.top, 8)
+
+            if plusAncienne {
+                Text("Le document que tu viens d'importer est plus ancien. Kiwio garde ta prise de sang la plus récente, celle-ci.")
+                    .font(.dsSousTitre)
+                    .tracking(DSTracking.sousTitre)
+                    .foregroundStyle(Color.dsTexte)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(DS.paddingCarte)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .dsCard()
+            }
 
             // Ce qui a été lu et ce que ça change aux apports : deux faits,
             // une seule teinte neutre. Aucun décompte « bon / à revoir ».

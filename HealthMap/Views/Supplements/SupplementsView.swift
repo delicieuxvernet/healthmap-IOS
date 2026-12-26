@@ -472,7 +472,8 @@ struct SupplementsView: View {
             parts: item.detail.parts,
             score: item.detail.score,
             lignes: lignesHeros(item),
-            cta: item.detail.contributions.isEmpty ? "Voir la fiche" : "Voir le calcul",
+            // Un apport estimé montre ses sources, pas un calcul en points.
+            cta: item.detail.estimation != nil || item.detail.contributions.isEmpty ? "Voir la fiche" : "Voir le calcul",
             cadence: .ongletArrivee
         ) { ouvrir(item) }
     }
@@ -494,7 +495,7 @@ struct SupplementsView: View {
     /// Sur une petite tuile : la quantité estimée, sinon la première cause.
     /// « 2 sources » ou « 3 causes » ne disaient pas pourquoi.
     private func raisonCourte(_ item: Tuile) -> String {
-        if let quantite = quantite(item.id, score: item.detail.score) { return quantite }
+        if let estimee = quantite(item.id, score: item.detail.score) { return estimee }
         return item.detail.freins.first?.libelle ?? FicheApportContexte.statutMot(detail: item.detail)
     }
 
