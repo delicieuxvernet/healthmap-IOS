@@ -49,30 +49,26 @@ enum StatutV2: String, Codable, Hashable {
         self = StatutV2(rawValue: raw) ?? .neutre
     }
 
-    // Mapping couleur du contrat v2, côté client. Tokens existants de
-    // Color+Theme.swift réutilisés quand ils existent :
-    // - couvre      → .kiwiGreen (#5DA838), encre .kiwiGreenInk (#3B6D11)
-    // - a_renforcer → .scoreLow (#FF9500), encre #D9820A (aucun token existant)
-    // - a_combler   → .scoreDeficient (#FF3B30), encre #E0392B (aucun token)
-    // - neutre      → #C2BDB0 (aucun token), encre .healthMapSecondary
+    // Les statuts du design system (`KiwiDS`) : vert = le besoin est couvert,
+    // jamais l'orange de la marque ; chaque teinte a son encre lisible.
 
     /// Couleur principale du statut (jauges, pastilles).
     var color: Color {
         switch self {
-        case .couvre: return .kiwiGreen
-        case .aRenforcer: return .scoreLow
-        case .aCombler: return .scoreDeficient
-        case .neutre: return Color(hex: "C2BDB0")
+        case .couvre: return .dsCouvert
+        case .aRenforcer: return .dsARenforcer
+        case .aCombler: return .dsACombler
+        case .neutre: return .dsTertiaire
         }
     }
 
     /// Encre du statut (texte lisible sur fond teinté).
     var inkColor: Color {
         switch self {
-        case .couvre: return .kiwiGreenInk
-        case .aRenforcer: return Color(hex: "D9820A")
-        case .aCombler: return Color(hex: "E0392B")
-        case .neutre: return .healthMapSecondary
+        case .couvre: return .dsCouvertTexte
+        case .aRenforcer: return .dsARenforcerTexte
+        case .aCombler: return .dsAComblerTexte
+        case .neutre: return .dsSecondaire
         }
     }
 }
@@ -102,9 +98,11 @@ struct ApportV2: Codable, Identifiable {
     var aliments: [AlimentV2]?     // 3 aliments
     /// Ce qui joue sur cet apport chez cette personne, et les gestes chiffrés.
     var etude: EtudeApport?
+    /// Les réponses qui ont compté, chacune avec sa source. Facultatif.
+    var preuves: [PreuveConseil]?
 
     enum CodingKeys: String, CodingKey {
-        case id, nom, statut, pctBesoin, why, tipBold, tipRest, aliments, etude
+        case id, nom, statut, pctBesoin, why, tipBold, tipRest, aliments, etude, preuves
     }
 }
 
@@ -138,7 +136,7 @@ struct InteractionV2: Codable, Identifiable {
     var tipRest: String?
     var icone: String?             // id nu du contrat (ex. "pill") → asset fluent_<id>
 
-    var id: String { tipBold ?? tipRest ?? UUID().uuidString }
+    var id: String { tipBold ?? tipRest ?? "" }
 
     enum CodingKeys: String, CodingKey {
         case tipBold, tipRest, icone
@@ -164,9 +162,11 @@ struct PlanSectionV2: Codable, Identifiable {
     var tipRest: String?
     var rituel: [RituelV2]?
     var solutions: SolutionsV2?
+    /// Les réponses qui ont compté, chacune avec sa source. Facultatif.
+    var preuves: [PreuveConseil]?
 
     enum CodingKeys: String, CodingKey {
-        case type, id, titre, causes, tipBold, tipRest, rituel, solutions
+        case type, id, titre, causes, tipBold, tipRest, rituel, solutions, preuves
     }
 }
 
@@ -184,7 +184,7 @@ struct RituelV2: Codable, Identifiable {
     var moment: String?
     var actions: [String]?         // ≤2, chacune ≤30
 
-    var id: String { moment ?? UUID().uuidString }
+    var id: String { moment ?? "" }
 
     enum CodingKeys: String, CodingKey {
         case moment, actions
@@ -207,7 +207,7 @@ struct SolutionNutritionV2: Codable, Identifiable {
     var niveau2: String?
     var niveau3: String?
 
-    var id: String { aliment ?? UUID().uuidString }
+    var id: String { aliment ?? "" }
 
     enum CodingKeys: String, CodingKey {
         case aliment, icone, niveau2, niveau3
@@ -218,7 +218,7 @@ struct SolutionHabitudeV2: Codable, Identifiable {
     var tipBold: String?
     var tipRest: String?
 
-    var id: String { tipBold ?? tipRest ?? UUID().uuidString }
+    var id: String { tipBold ?? tipRest ?? "" }
 
     enum CodingKeys: String, CodingKey {
         case tipBold, tipRest
@@ -230,7 +230,7 @@ struct SolutionComplementV2: Codable, Identifiable {
     var complementId: String?
     var phrase: String?
 
-    var id: String { complementId ?? UUID().uuidString }
+    var id: String { complementId ?? "" }
 
     enum CodingKeys: String, CodingKey {
         case complementId, phrase
@@ -290,7 +290,7 @@ struct ComplementInteractionV2: Codable, Identifiable {
     var tipRest: String?
     var severite: String?
 
-    var id: String { tipBold ?? tipRest ?? UUID().uuidString }
+    var id: String { tipBold ?? tipRest ?? "" }
 
     enum CodingKeys: String, CodingKey {
         case tipBold, tipRest, severite
@@ -360,6 +360,24 @@ extension KeyedDecodingContainer {
         return lossy.elements
     }
 
+    /// Texte affichable : une chaîne vide ou faite d'espaces vaut « rien », pour
+    /// qu'aucun écran ne montre un bloc sans contenu (ni ne se bloque dessus).
+    func v2LenientTexte(_ key: Key) -> String? {
+        guard let texte: String = v2Lenient(key) else { return nil }
+        return texte.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : texte
+    }
+
+    /// Dictionnaire de points par apport, lu entrée par entrée : une valeur
+    /// illisible ne fait perdre que la sienne.
+    func v2LenientPoints(_ key: Key) -> [String: Int]? {
+        guard let entrees = try? nestedContainer(keyedBy: CleLibre.self, forKey: key) else { return nil }
+        var points: [String: Int] = [:]
+        for cle in entrees.allKeys {
+            if let valeur = entrees.v2LenientInt(cle) { points[cle.stringValue] = valeur }
+        }
+        return points
+    }
+
     /// Entier indulgent : accepte Int, Double (arrondi) ou String numérique.
     /// Un nombre impossible (« nan », infini, démesuré) vaut nil : le convertir
     /// tel quel fermerait l'app.
@@ -372,6 +390,15 @@ extension KeyedDecodingContainer {
         }
         return nil
     }
+}
+
+/// Une clé quelconque : lit un dictionnaire dont les clés ne sont pas connues.
+struct CleLibre: CodingKey {
+    let stringValue: String
+    var intValue: Int? { nil }
+
+    init(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
 }
 
 // MARK: - Décodage tolérant (init(from:) par type, en extension)
@@ -413,6 +440,7 @@ extension ApportV2 {
         tipRest = c.v2Lenient(.tipRest)
         aliments = c.v2LenientArray(.aliments)
         etude = c.v2Lenient(.etude)
+        preuves = c.v2LenientArray(.preuves)
     }
 }
 
@@ -460,6 +488,7 @@ extension PlanSectionV2 {
         tipRest = c.v2Lenient(.tipRest)
         rituel = c.v2LenientArray(.rituel)
         solutions = c.v2Lenient(.solutions)
+        preuves = c.v2LenientArray(.preuves)
     }
 }
 

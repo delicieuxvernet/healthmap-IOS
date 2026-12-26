@@ -44,6 +44,13 @@ enum LectureEtude {
         return ligne
     }
 
+    /// Pourquoi ce geste : la réponse du questionnaire à laquelle il répond. Un
+    /// geste qui remplace un aliment le dit déjà dans sa sous-ligne.
+    static func raison(_ geste: GesteEtude) -> String? {
+        guard let contexte = geste.contexte, !contexte.hasPrefix("À la place") else { return nil }
+        return contexte
+    }
+
     /// « +6 % de ton repère ».
     static func effet(_ geste: GesteEtude, pour id: String) -> String? {
         let points = gain(geste, pour: id)
@@ -51,6 +58,32 @@ enum LectureEtude {
     }
 
     // MARK: Les causes
+
+    /// La réponse de la personne, redite dans ses mots. Un conseil qui en
+    /// croise plusieurs les dit à la suite.
+    static func reponse(_ preuve: PreuveConseil) -> String? {
+        if let seule = preuve.reponse { return seule }
+        let toutes = (preuve.reponses ?? [])
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard let premiere = toutes.first else { return nil }
+        return ([premiere] + toutes.dropFirst().map { LectureEstimation.enMinuscule($0) }).joined(separator: ", ")
+    }
+
+    /// Ce qui joue : les causes de l'étude, puis les réponses qui ont compté et
+    /// que l'étude ne racontait pas déjà. Vide quand le serveur n'en envoie pas.
+    static func causes(_ etude: EtudeApport?, preuves: [PreuveConseil]? = nil) -> [FacteurEtude] {
+        var dites = Set<String>()
+        let deLEtude = (etude?.facteurs ?? []).filter { !$0.id.isEmpty && dites.insert($0.id.lowercased()).inserted }
+        var constats = Set(deLEtude.compactMap { $0.constat })
+        let desReponses = (preuves ?? []).compactMap { preuve -> FacteurEtude? in
+            guard let dit = reponse(preuve), !dites.contains(dit.lowercased()) else { return nil }
+            if let constat = preuve.constat, !constats.insert(constat).inserted { return nil }
+            dites.insert(dit.lowercased())
+            return FacteurEtude(dit: dit, icone: nil, constat: preuve.constat, portee: preuve.portee, source: preuve.source)
+        }
+        return deLEtude + desReponses
+    }
 
     /// « Morck et coll. 1983, essai contrôlé ».
     static func citation(_ source: SourceEtude) -> String? {
@@ -61,8 +94,10 @@ enum LectureEtude {
     }
 
     /// Le lien d'une source : du https, rien d'autre.
-    static func lien(_ source: SourceEtude) -> URL? {
-        guard let url = source.url.flatMap(URL.init(string:)), url.scheme == "https" else { return nil }
+    static func lien(_ source: SourceEtude) -> URL? { lien(source.url) }
+
+    static func lien(_ adresse: String?) -> URL? {
+        guard let url = adresse.flatMap({ URL(string: $0) }), url.scheme == "https" else { return nil }
         return url
     }
 
@@ -91,6 +126,21 @@ enum LectureEtude {
         let apres: Int
     }
 
+    /// L'apport auquel un geste rend le plus, et ce qu'il devient. nil quand le
+    /// bilan n'a pas pu estimer les apports : l'écran n'affiche alors aucun
+    /// chiffre. Un apport déjà à son repère n'y gagne rien.
+    static func principal(_ geste: GesteEtude, etude: EtudeProfil, scores: [String: Int]) -> Ligne? {
+        var meilleure: Ligne?
+        for p in etude.projection ?? [] {
+            guard let id = p.id, let nom = p.nom, !nom.isEmpty, let depart = scores[id] ?? p.avant else { continue }
+            let arrivee = apres(depart: depart, gestes: [geste], coches: [geste.id], pour: id)
+            let record = meilleure.map { $0.apres - $0.avant } ?? 0
+            guard arrivee - depart > record else { continue }
+            meilleure = Ligne(id: id, nom: NomNutriment.majusculeInitiale(nom), avant: depart, apres: arrivee)
+        }
+        return meilleure
+    }
+
     /// Ce que le plan change : les apports qui y gagnent le plus. L'ordre et la
     /// liste sont ceux du plan entier, pour que rien ne saute quand on décoche.
     /// `scores` : les chiffres de l'app, qui priment sur ceux du bilan.
@@ -102,7 +152,7 @@ enum LectureEtude {
                 guard let id = p.id, let nom = p.nom, let depart = scores[id] ?? p.avant else { return nil }
                 let promis = apres(depart: depart, gestes: gestes, coches: tous, pour: id) - depart
                 guard promis >= 3 else { return nil }
-                let ligne = Ligne(id: id, nom: nom.prefix(1).uppercased() + nom.dropFirst(), avant: depart,
+                let ligne = Ligne(id: id, nom: NomNutriment.majusculeInitiale(nom), avant: depart,
                                   apres: apres(depart: depart, gestes: gestes, coches: coches, pour: id))
                 return (ligne, promis)
             }
