@@ -4,9 +4,9 @@ import SwiftUI
 //
 // Capsule de verre flottante : marges 12 à gauche, à droite et en bas,
 // hauteur 62, verre `VerreMatiere.barre` (blanc 62 → 40 %, flou vivant, reflet
-// haut et bas, liseré). Onglet actif : une PASTILLE de verre blanc (62 × 52)
-// qui GLISSE d'un onglet à l'autre sur un ressort, en s'étirant à 80 pendant
-// le trajet ; l'icône touchée rebondit à 1,22 ; icône et libellé verts.
+// haut et bas, liseré). Onglet actif : une PASTILLE pêche (62 × 52) qui GLISSE
+// d'un onglet à l'autre sur un ressort, en s'étirant à 80 pendant le trajet ;
+// l'icône touchée rebondit à 1,22 ; icône et libellé orange.
 // Inactif : `dsSecondaire`. Libellés en 10 pt (600 actif, 500 sinon).
 // Haptique `.selection` au changement d'onglet.
 //
@@ -75,7 +75,7 @@ struct KiwiFloatingTabBar: View {
                 let largeur = etiree ? Self.largeurPastilleEtiree : Self.largeurPastille
                 Color.clear
                     .frame(width: largeur, height: max(0, geo.size.height - 2 * Self.margePastille))
-                    .verre(.pastille, forme: Capsule(style: .continuous))
+                    .verre(.pastilleOnglet, forme: Capsule(style: .continuous))
                     .position(
                         x: (CGFloat(selected.position) + 0.5) * pas,
                         y: geo.size.height / 2

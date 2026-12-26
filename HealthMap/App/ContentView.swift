@@ -562,9 +562,10 @@ struct MainTabView: View {
                         .allowsHitTesting(actif)
                         .accessibilityHidden(!actif)
                 }
-                // Bord haut flouté : le contenu qui défile se fond sous
-                // l'heure au lieu d'y passer net.
+                // Bords haut et bas : le contenu qui défile se fond sous
+                // l'heure et sous la barre au lieu d'y passer net.
                 VerreBordHaut()
+                VerreBordBas()
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .task { await monterLesAutresOnglets() }

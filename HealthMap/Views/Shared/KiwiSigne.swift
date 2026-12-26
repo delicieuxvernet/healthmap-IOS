@@ -238,7 +238,7 @@ struct KiwiPiedDePage: View {
             KiwiSigne(taille: 20, variante: .mono, encre: .dsTexte)
             KiwiWordmark(taille: 16)
             Text(detail)
-                .font(.system(size: 12))
+                .dsPolice(12)
                 .foregroundStyle(Color.dsTertiaire)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
