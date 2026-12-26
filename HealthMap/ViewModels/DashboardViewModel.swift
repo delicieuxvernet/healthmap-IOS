@@ -1183,19 +1183,31 @@ final class DashboardViewModel: ObservableObject {
         gateContournee = true
     }
 
-    /// Referme le questionnaire, puis rend la main à la suite (écran d'attente
-    /// ou récap) une fois les écrans sortis : deux présentations plein écran
-    /// qui se croisent, et SwiftUI en avale une.
+    /// Referme le questionnaire. La suite (écran d'attente ou récap) reprend une
+    /// fois l'écran sorti : la racine le dit par `questionnaireSorti()`. Le
+    /// délai n'est qu'un filet, si rien n'était présenté.
     func filmTermine() {
         questionnaireOuvert = false
         guard filmEnCours else { return }
         Task {
-            try? await Task.sleep(for: .milliseconds(600))
-            filmEnCours = false
+            try? await Task.sleep(for: .milliseconds(900))
+            questionnaireSorti()
+        }
+    }
+
+    /// Le questionnaire a quitté l'écran, film fini ou non : quelqu'un qui le
+    /// ferme en plein film ne doit pas attendre son bilan pour toujours.
+    func questionnaireSorti() {
+        guard filmEnCours else { return }
+        filmEnCours = false
+        let attendent = attendentLaFinDuFilm
+        attendentLaFinDuFilm = []
+        attendent.forEach { $0.resume() }
+        Task {
+            // Un bilan déjà reçu s'affiche d'abord : l'écran d'attente ne fait
+            // pas une apparition d'une image.
+            await Task.yield()
             gateContournee = gateAvantLeFilm
-            let attendent = attendentLaFinDuFilm
-            attendentLaFinDuFilm = []
-            attendent.forEach { $0.resume() }
         }
     }
 

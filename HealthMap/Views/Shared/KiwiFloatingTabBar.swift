@@ -35,7 +35,10 @@ struct KiwiFloatingTabBar: View {
     static let margeBas: CGFloat = 12
     /// Marge latérale de la capsule.
     static let margeLaterale: CGFloat = 12
-    /// Hauteur totale à réserver sous le contenu d'un onglet.
+    /// Air entre la dernière carte et la capsule : au ras de la barre, le
+    /// bouton d'une carte se touchait mal.
+    static let airAuDessus: CGFloat = 16
+    /// Hauteur de la capsule et de sa marge.
     static var insetBas: CGFloat { barHeight + margeBas }
 
     private struct Item: Identifiable {
@@ -171,16 +174,28 @@ struct KiwiFloatingTabBar: View {
 }
 
 // MARK: - Réservation d'espace pour la barre
-/// Réserve la hauteur de la capsule + sa marge (74 pt) pour que le contenu
-/// défilant s'arrête AU-DESSUS de la barre.
+/// Réserve la hauteur de la capsule, sa marge et un peu d'air (90 pt), plus le
+/// bandeau quand il y en a un, pour que le contenu défilant s'arrête AU-DESSUS
+/// de la barre.
 /// ⚠️ À appliquer au CONTENU RACINE, À L'INTÉRIEUR du NavigationStack de
 /// chaque onglet : un inset posé sur le conteneur d'onglets ne se propage pas
 /// à la safe area du scroll (hébergement UIKit) — c'était la cause du contenu
 /// masqué sous la barre (builds 179→202).
 extension View {
     func kiwiTabBarBottomInset() -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear.frame(height: KiwiFloatingTabBar.insetBas)
+        modifier(PlaceDeLaBarre())
+    }
+}
+
+private struct PlaceDeLaBarre: ViewModifier {
+    @Environment(\.hauteurDuBandeau) private var hauteurDuBandeau
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear
+                .frame(height: KiwiFloatingTabBar.insetBas + KiwiFloatingTabBar.airAuDessus + hauteurDuBandeau)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 }

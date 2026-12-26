@@ -15,54 +15,7 @@ struct HealthMapApp: App {
     @State private var showIntegrityWarning = false
     @State private var integrityMessage = ""
 
-    // MARK: - Bandeau d'intégrité
-
-/// Avertissement de sécurité (appareil modifié) : un bandeau de verre en haut
-/// de l'écran, qu'on ferme d'un toucher, à la place d'une alerte qui bloquait
-/// tout au lancement.
-private struct IntegriteBandeau: View {
-    let message: String
-    let onClose: () -> Void
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "exclamationmark.shield.fill")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Color.dsACombler)
-                .padding(.top, 2)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Avertissement de sécurité")
-                    .dsPolice(15, .semibold)
-                    .foregroundStyle(Color.dsTexte)
-                Text(message)
-                    .dsPolice(13, .regular)
-                    .foregroundStyle(Color.dsSecondaire)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 0)
-
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.dsSecondaire)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("J'ai compris")
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 4)
-        .padding(.vertical, 8)
-        .verreCarteFlottante(rayon: Verre.rayonCarte)
-        .accessibilityElement(children: .contain)
-    }
-}
-
-// MARK: - AppDelegate (needed for APNs callbacks)
+    // MARK: - AppDelegate (needed for APNs callbacks)
 
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
@@ -101,7 +54,11 @@ private struct IntegriteBandeau: View {
             "environment": AppConfig.shared.environment.rawValue
         ])
 
-        // 8. StoreKit 2 AppTransaction verification (anti-tampering, non-blocking).
+        // 8. Titres des pages poussées. Posé ici, une fois : une barre déjà
+        //    créée ne relit pas l'apparence.
+        ApparenceNavigation.poser()
+
+        // 9. StoreKit 2 AppTransaction verification (anti-tampering, non-blocking).
         Task { @MainActor in
             await ReceiptValidationService.shared.verifyAppTransaction()
         }
@@ -131,7 +88,7 @@ private struct IntegriteBandeau: View {
                 .task {
                     await pushService.refreshAuthorizationStatus()
 
-                    // 8. Device integrity check (jailbreak detection — non-blocking).
+                    // Device integrity check (jailbreak detection — non-blocking).
                     let integrityResult = DeviceIntegrityService.shared.check()
                     if integrityResult.isCompromised, let message = integrityResult.alertMessage {
                         integrityMessage = message
@@ -180,6 +137,77 @@ private struct IntegriteBandeau: View {
                     }
                 }
         }
+    }
+}
+
+// MARK: - Titres de navigation
+
+/// Grand titre 34 / 700 (tracking optique −0,95), titre inline 17 / 600, à
+/// l'encre chaude de l'app et non au noir du système. Polices mises à l'échelle
+/// par `UIFontMetrics` : Dynamic Type suit.
+@MainActor
+private enum ApparenceNavigation {
+    static func poser() {
+        let encre = UIColor(Color.dsTexte)
+        let nav = UINavigationBar.appearance()
+        nav.largeTitleTextAttributes = [
+            .font: UIFontMetrics(forTextStyle: .largeTitle)
+                .scaledFont(for: UIFont.systemFont(ofSize: 34, weight: .bold)),
+            .kern: -0.95,
+            .foregroundColor: encre,
+        ]
+        nav.titleTextAttributes = [
+            .font: UIFontMetrics(forTextStyle: .headline)
+                .scaledFont(for: UIFont.systemFont(ofSize: 17, weight: .semibold)),
+            .foregroundColor: encre,
+        ]
+    }
+}
+
+// MARK: - Bandeau d'intégrité
+
+/// Avertissement de sécurité (appareil modifié) : un bandeau de verre en haut
+/// de l'écran, qu'on ferme d'un toucher, à la place d'une alerte qui bloquait
+/// tout au lancement.
+private struct IntegriteBandeau: View {
+    let message: String
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "exclamationmark.shield.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color.dsACombler)
+                .padding(.top, 2)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Avertissement de sécurité")
+                    .dsPolice(15, .semibold)
+                    .foregroundStyle(Color.dsTexte)
+                Text(message)
+                    .dsPolice(13, .regular)
+                    .foregroundStyle(Color.dsSecondaire)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.dsSecondaire)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("J'ai compris")
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 4)
+        .padding(.vertical, 8)
+        .verreCarteFlottante(rayon: Verre.rayonCarte)
+        .accessibilityElement(children: .contain)
     }
 }
 
