@@ -4,9 +4,9 @@ import SwiftUI
 //
 // Grammaire d'animation, tenue partout dans la séquence :
 //  · entrée de texte : fondu + translation de 20 pt, décalées de 60 ms
-//  · chiffres        : compteur, easing sortant, 1,2 s
-//  · jauges          : remplissage 800 ms avec un léger dépassement
-//  · transition      : fondu croisé 250 ms + échelle 0,96 → 1
+//  · chiffres        : compteur (`kiwiCompteur`)
+//  · jauges          : remplissage (`kiwiGauge`)
+//  · transition      : fondu croisé + échelle 0,96 → 1 (`kiwiSoft`)
 //
 // « Réduire les animations » (Réglages iOS) remplace TOUT mouvement par un
 // simple fondu : la lecture ne doit jamais dépendre du mouvement.
@@ -64,17 +64,15 @@ struct RecapCompteur: View {
     @State private var affiche: Double = 0
 
     var body: some View {
-        Text("\(Int(affiche.rounded()))")
-            .dsPolice(taille, .bold)
-            .monospacedDigit()
+        ChiffreQuiCompte(valeur: affiche)
+            .dsPolice(taille, .bold, design: .rounded, chiffres: true)
             .foregroundStyle(couleur)
-            .contentTransition(.numericText())
             .onAppear {
                 guard !reduceMotion else {
                     affiche = Double(valeur)
                     return
                 }
-                withAnimation(.kiwiGauge) {
+                withAnimation(.kiwiCompteur) {
                     affiche = Double(valeur)
                 }
             }
@@ -120,15 +118,15 @@ struct RecapJaugeApport: View {
 
             HStack(spacing: 6) {
                 Text(masquee ? "•• %" : "\(pourcent) %")
-                    .dsPolice(13, .semibold)
+                    .font(.dsSousTitreFort)
                     .monospacedDigit()
                     .foregroundStyle(Color.dsTexte)
                 Text("du besoin couvert")
-                    .dsPolice(12)
+                    .font(.dsLegende)
                     .foregroundStyle(Color.dsSecondaire)
                 Spacer(minLength: 0)
                 Text("visé : 70 %")
-                    .dsPolice(11)
+                    .font(.dsLegende)
                     .foregroundStyle(Color.dsSecondaire)
             }
         }
@@ -137,7 +135,7 @@ struct RecapJaugeApport: View {
                 remplie = true
                 return
             }
-            withAnimation(.spring(response: 0.8, dampingFraction: 0.72).delay(0.15)) {
+            withAnimation(Animation.kiwiGauge.delay(0.15)) {
                 remplie = true
             }
         }
@@ -171,7 +169,7 @@ struct RecapApparition: ViewModifier {
                 if reduceMotion {
                     withAnimation(.kiwiSnap.delay(delai)) { visible = true }
                 } else {
-                    withAnimation(.spring(response: 0.5, dampingFraction: 0.85).delay(delai)) { visible = true }
+                    withAnimation(Animation.kiwiFluide.delay(delai)) { visible = true }
                 }
             }
     }
@@ -181,6 +179,33 @@ extension View {
     /// - Parameter rang: position de la ligne dans le slide (0 = la première).
     func recapApparition(_ rang: Int) -> some View {
         modifier(RecapApparition(rang: rang))
+    }
+}
+
+// MARK: - Action secondaire
+
+/// Verre clair, libellé à l'encre : l'action qui ne prend pas le dessus.
+struct RecapBoutonClair: View {
+    let titre: String
+    var icone: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if let icone {
+                    Image(systemName: icone).accessibilityHidden(true)
+                }
+                Text(titre)
+            }
+            .font(.dsHeadline)
+            .foregroundStyle(Color.dsTexte)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: Verre.hauteurAction)
+            .verreClair()
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.dsPress)
     }
 }
 

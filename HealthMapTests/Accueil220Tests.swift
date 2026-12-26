@@ -182,3 +182,81 @@ final class Accueil220ConnexionTests: XCTestCase {
         XCTAssertEqual(SuiteDuRefus(apres: "Erreur réseau. Vérifie ta connexion et réessaie."), .aucune)
     }
 }
+
+/// Le récap : la sortie ne se perd jamais, la pause tient, l'abonnement ouvre tout.
+@MainActor
+final class Accueil220RecapTests: XCTestCase {
+
+    /// Deux signaux de sécurité, trois apports, deux interactions : la séquence
+    /// la plus longue possible (quinze slides avant la coupe).
+    private func sequenceLaPlusLongue(estPremium: Bool = false) -> [RecapSlide] {
+        func apport(_ id: String, _ nom: String, _ pct: Int) -> ApportV2 {
+            var a = ApportV2()
+            a.id = id
+            a.nom = nom
+            a.statut = .aCombler
+            a.pctBesoin = pct
+            var premier = AlimentV2()
+            premier.nom = "Lentilles"
+            var second = AlimentV2()
+            second.nom = "Sardines"
+            a.aliments = [premier, second]
+            return a
+        }
+        func interaction(_ titre: String) -> InteractionV2 {
+            var i = InteractionV2()
+            i.tipBold = titre
+            i.tipRest = "Le détail."
+            return i
+        }
+        var symptome = SymptomeV2()
+        symptome.id = "fatigue"
+        symptome.nom = "Fatigue"
+        symptome.causes = ["Sommeil court"]
+
+        var bilan = BilanV2()
+        bilan.apports = [apport("iron", "Fer", 38), apport("vitD", "Vitamine D", 45), apport("zinc", "Zinc", 50)]
+        bilan.interactions = [interaction("Le thé avec le repas"), interaction("Le café aussi")]
+        bilan.symptomes = [symptome]
+        var analyse = AIAnalysisV2()
+        analyse.contract = "v2"
+        analyse.score = 62
+        analyse.besoinsNourris = 4
+        analyse.bilan = bilan
+        return RecapBuilder.construire(
+            analyse: analyse, prenom: "Marie", réponses: 40,
+            alertesSecurite: ["Un avis médical est utile.", "Parles-en à ton médecin."],
+            estPremium: estPremium
+        )
+    }
+
+    func testLaSequenceLaPlusLongueGardeSaDernierePage() {
+        let slides = sequenceLaPlusLongue()
+        XCTAssertLessThanOrEqual(slides.count, RecapBuilder.maxSlides)
+        XCTAssertEqual(slides.last?.estLaFin, true, "La dernière page porte la sortie : elle ne se coupe pas")
+        XCTAssertEqual(slides.filter { $0.typeName == "securite" }.count, 2, "Un signal de sécurité ne se coupe pas")
+        XCTAssertEqual(slides.dropLast().contains { $0.estLaFin }, false)
+        XCTAssertEqual(Set(slides.map(\.id)).count, slides.count, "Deux signaux de sécurité partageaient le même identifiant")
+    }
+
+    func testUnAbonnementEnCoursDeRouteOuvreTout() {
+        let ouverts = sequenceLaPlusLongue().map(\.deverrouille)
+        XCTAssertFalse(ouverts.contains { $0.estVerrouille })
+        XCTAssertFalse(ouverts.contains { $0.typeName == "offre" })
+        XCTAssertEqual(ouverts.last?.typeName, "suite")
+    }
+
+    func testChangerDeSlideEnPauseNeRelancePasLaLecture() async throws {
+        let progression = RecapProgress()
+        progression.demarrer(slides: sequenceLaPlusLongue(), animationsReduites: false)
+        progression.definirPause(true)
+        progression.suivant()
+        XCTAssertEqual(progression.index, 1)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(progression.avancee, 0, "Derrière une feuille ouverte, le récap ne doit pas avancer")
+        progression.definirPause(false)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertGreaterThan(progression.avancee, 0)
+        progression.arreter()
+    }
+}
