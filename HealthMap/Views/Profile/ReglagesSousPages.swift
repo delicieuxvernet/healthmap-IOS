@@ -166,6 +166,18 @@ struct AbonnementReglagesView: View {
                         .disabled(restauration.enCours)
                         .accessibilityHint("Restaure un abonnement Premium acheté avant avec ce même identifiant Apple.")
                     }
+
+                    // Le contrat de l'abonnement est celui d'Apple : il se lit
+                    // ici, là où l'abonnement se gère.
+                    Link(destination: ReglagesLiens.eulaApple) {
+                        Text("Conditions d'utilisation d'Apple")
+                            .font(.dsLegendeMoyenne)
+                            .foregroundStyle(Color.dsAccent)
+                            .frame(minHeight: DS.cibleTactile)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.dsPress)
+                    .padding(.top, 8)
                 }
                 .padding(.horizontal, DS.marge)
                 .padding(.bottom, DS.marge)
@@ -175,6 +187,7 @@ struct AbonnementReglagesView: View {
         .navigationTitle("Mon abonnement")
         .navigationBarTitleDisplayMode(.inline)
         .kiwiNavigationBarBackground()
+        .signaleSesFeuilles("reglages.abonnement", ouverte: showPaywall)
         .sheet(isPresented: $showPaywall) {
             PaywallView(source: "reglages_abonnement")
         }
@@ -221,7 +234,7 @@ struct AbonnementReglagesView: View {
             }
             return "Tout est débloqué."
         }
-        return "Scans, dictées et bilan dans la limite du gratuit."
+        return "Le journal, le bilan et le plan, avec quelques photos et dictées offertes chaque jour."
     }
 
     // MARK: - Code promo
@@ -272,6 +285,8 @@ struct CompteReglagesView: View {
     /// « email », « apple », « google »… ; `nil` tant qu'on ne sait pas.
     @State private var fournisseur: String?
     @State private var montreMotDePasse = false
+    @State private var champ: EditableField?
+    @State private var erreur: String?
 
     private var prenom: String {
         let nom = dashboardVM.firstName.trimmingCharacters(in: .whitespaces)
@@ -299,7 +314,15 @@ struct CompteReglagesView: View {
 
                     DSSectionHeader(titre: "Identifiants")
                     DSGroupedList {
-                        DSRow(titre: "Prénom", valeur: prenom) { EmptyView() }
+                        Button {
+                            HapticService.shared.tap()
+                            champ = EditableField(id: "firstName", label: "Prénom", emoji: "",
+                                                  kind: .text(placeholder: "Ton prénom"))
+                        } label: {
+                            DSRow(titre: "Prénom", valeur: prenom)
+                        }
+                        .buttonStyle(.dsPress)
+                        .accessibilityHint("Touche deux fois pour modifier.")
                         DSSeparator()
                         DSRow(titre: "Adresse e-mail", valeur: authViewModel.userEmail ?? "Non renseignée") { EmptyView() }
                         if fournisseur == "email" {
@@ -314,13 +337,15 @@ struct CompteReglagesView: View {
                         }
                     }
 
-                    Text(noteConnexion ?? "Ton prénom se modifie dans les informations du questionnaire, famille Profil.")
-                        .font(.dsLegende)
-                        .tracking(DSTracking.legende)
-                        .foregroundStyle(Color.dsSecondaire)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, DS.paddingCarte)
-                        .padding(.top, 8)
+                    if let noteConnexion {
+                        Text(noteConnexion)
+                            .font(.dsLegende)
+                            .tracking(DSTracking.legende)
+                            .foregroundStyle(Color.dsSecondaire)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, DS.paddingCarte)
+                            .padding(.top, 8)
+                    }
                 }
                 .padding(.horizontal, DS.marge)
                 .padding(.bottom, DS.marge)
@@ -332,8 +357,34 @@ struct CompteReglagesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .kiwiNavigationBarBackground()
         .task { fournisseur = await AuthService.shared.fournisseurDuCompte() }
+        .signaleSesFeuilles("reglages.compte", ouverte: montreMotDePasse || champ != nil)
         .sheet(isPresented: $montreMotDePasse) {
             MotDePasseSheet()
+        }
+        .sheet(item: $champ) { champ in
+            EditFieldSheet(field: champ, currentValue: [dashboardVM.profile.firstName]) { valeur in
+                Task { await renommer(valeur.first ?? "") }
+            }
+        }
+        .alert(
+            "Pas enregistré",
+            isPresented: Binding(get: { erreur != nil }, set: { if !$0 { erreur = nil } })
+        ) {
+            Button("OK", role: .cancel) { erreur = nil }
+        } message: {
+            Text(erreur ?? "")
+        }
+    }
+
+    private func renommer(_ nouveau: String) async {
+        guard !nouveau.isEmpty else { return }
+        let issue = await EnregistrementProfil.modifier(dashboardVM) { $0.firstName = nouveau }
+        if let probleme = issue.probleme {
+            HapticService.shared.error()
+            erreur = probleme
+        } else if issue == .enregistre {
+            HapticService.shared.success()
+            ToastService.shared.confirmer("Prénom enregistré.")
         }
     }
 }
@@ -441,9 +492,15 @@ private struct MotDePasseSheet: View {
 /// c'est ce qui garantit que le Plan reconnaît la valeur enregistrée.
 struct ObjectifsReglagesView: View {
     @EnvironmentObject var dashboardVM: DashboardViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var selection: Set<String> = []
-    @State private var charge = false
+    /// Ce qui était choisi à l'ouverture. On compare à lui, pas à la liste
+    /// brute : elle peut être dans un autre ordre, et « Enregistrer »
+    /// s'affichait alors sans que rien n'ait changé.
+    @State private var depart: Set<String> = []
+    /// Vrai dès le premier choix : un profil lu en retard ne l'écrase plus.
+    @State private var touche = false
     @State private var enCours = false
     @State private var erreur: String?
 
@@ -452,7 +509,7 @@ struct ObjectifsReglagesView: View {
     /// La sélection dans l'ordre du questionnaire (un `Set` n'en a pas).
     private var ordonnee: [String] { options.map(\.0).filter(selection.contains) }
 
-    private var modifie: Bool { charge && ordonnee != dashboardVM.profile.goals }
+    private var modifie: Bool { touche && selection != depart }
 
     var body: some View {
         ZStack {
@@ -493,13 +550,16 @@ struct ObjectifsReglagesView: View {
         .navigationTitle("Mes objectifs")
         .navigationBarTitleDisplayMode(.inline)
         .kiwiNavigationBarBackground()
-        .onAppear {
-            guard !charge else { return }
-            selection = Set(dashboardVM.profile.goals)
-            charge = true
+        // Le profil peut arriver après l'ouverture de la page : sans cela, les
+        // cases restaient vides et « Enregistrer » effaçait les objectifs.
+        .onChange(of: dashboardVM.profile.goals, initial: true) { _, actuels in
+            guard !touche else { return }
+            depart = Set(actuels)
+            selection = depart
         }
+        .animation(reduceMotion ? nil : .kiwiVif, value: modifie)
         .alert(
-            "Erreur de sauvegarde",
+            "Pas enregistré",
             isPresented: Binding(get: { erreur != nil }, set: { if !$0 { erreur = nil } })
         ) {
             Button("OK", role: .cancel) { erreur = nil }
@@ -509,335 +569,255 @@ struct ObjectifsReglagesView: View {
     }
 
     private func ligne(id: String, libelle: String) -> some View {
-        let choisi = selection.contains(id)
-        return Button {
+        LigneDeChoix(libelle: libelle, choisi: selection.contains(id)) {
             HapticService.shared.selection()
-            if choisi { selection.remove(id) } else { selection.insert(id) }
-        } label: {
-            DSRow(titre: libelle) {
-                Image(systemName: choisi ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(choisi ? Color.dsAccent : Color.dsTertiaire)
-                    // La coche se pose avec un rebond (rien sous « Réduire
-                    // les animations »).
-                    .verrePop(choisi)
-                    .accessibilityHidden(true)
-            }
+            touche = true
+            if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
         }
-        .buttonStyle(.dsPress)
-        .accessibilityLabel(libelle)
-        .accessibilityValue(choisi ? "choisi" : "non choisi")
-        .accessibilityAddTraits(choisi ? [.isButton, .isSelected] : .isButton)
     }
 
-    /// Même écriture que l'éditeur du questionnaire : UPDATE du profil, avec
-    /// reprise réseau. En cas d'échec, le profil en mémoire retrouve ses
-    /// objectifs d'avant — l'écran ne ment pas sur ce qui est enregistré.
     private func enregistrer() async {
         guard !enCours else { return }
         enCours = true
         defer { enCours = false }
 
-        guard SupabaseService.shared.safeClient != nil,
-              let session = await AuthService.shared.currentSession else {
-            erreur = "Connexion indisponible. Réessaie dans un instant."
-            HapticService.shared.error()
-            return
-        }
-
         let choisis = ordonnee
-        guard await dashboardVM.profilPretAEcrire() else {
-            erreur = "Ton profil n'a pas pu être relu. Vérifie ta connexion et réessaie."
+        let connus = Set(options.map(\.0))
+        let issue = await EnregistrementProfil.modifier(dashboardVM) { profil in
+            // Un objectif d'une version plus ancienne, absent de la liste, reste.
+            profil.goals = choisis + profil.goals.filter { !connus.contains($0) }
+        }
+        if let probleme = issue.probleme {
             HapticService.shared.error()
+            erreur = probleme
             return
         }
-
-        let avant = dashboardVM.profile.goals
-        dashboardVM.profile.goals = choisis
-        do {
-            try await NetworkService.shared.withRetry {
-                try await DatabaseService.shared.saveProfile(
-                    userId: session.user.id.uuidString,
-                    email: session.user.email ?? "",
-                    firstName: dashboardVM.profile.firstName,
-                    questionnaireData: dashboardVM.profile
-                )
-            }
-            dashboardVM.memoriserProfil()
-            // Les objectifs pèsent sur les cibles du jour : on recalcule.
-            dashboardVM.computeLocalScores()
-            HapticService.shared.success()
-            ToastService.shared.confirmer("Objectifs mis à jour")
-        } catch {
-            dashboardVM.profile.goals = avant
-            erreur = "Impossible de sauvegarder. Vérifie ta connexion et réessaie."
-            HapticService.shared.error()
-            AppLogger.database.error("Objectifs save failed: \(error.localizedDescription, privacy: .public)")
-        }
+        touche = false
+        depart = Set(dashboardVM.profile.goals)
+        selection = depart
+        HapticService.shared.success()
+        ToastService.shared.confirmer("Objectifs enregistrés.")
     }
 }
 
 // MARK: - Supprimer mon compte
 
-/// Suppression du compte (RGPD art. 17, exigée par App Store 5.1.1(v)). Elle
-/// garde son double verrou : alerte, puis mot « SUPPRIMER » à taper. L'export
-/// (art. 20) et les textes légaux vivent désormais sur la page Réglages.
+/// Suppression du compte, depuis l'app et sans nous écrire (App Store
+/// 5.1.1(v)). La page dit ce qui part et ce qui reste ; la feuille demande le
+/// mot « SUPPRIMER ». Pas d'alerte entre les deux : elle répétait la page.
 struct SuppressionCompteView: View {
     @EnvironmentObject var authViewModel: AuthViewModel
     @ObservedObject private var gamification = GamificationService.shared
+    @ObservedObject private var subscriptionService = SubscriptionService.shared
 
-    // Suppression de compte (deux étapes, Apple HIG)
-    @State private var showDeleteFirstConfirm = false
-    @State private var showDeleteSecondConfirm = false
-    @State private var deleteConfirmationText = ""
-    @State private var isDeletingAccount = false
-    @State private var deleteErrorMessage: String?
+    @State private var montreConfirmation = false
+    @State private var motSaisi = ""
+    @State private var enCours = false
+    @State private var erreur: String?
+    @State private var montreAbonnement = false
+    /// Le compte n'existe plus : on sort dès que la feuille est refermée.
+    @State private var supprime = false
 
-    /// Le bouton de confirmation ne s'active que lorsque l'utilisateur a tapé
-    /// le mot « SUPPRIMER ». Comparaison insensible à la casse et espaces
-    /// parasites de l'autocomplétion retirés.
-    private var isDeleteConfirmed: Bool {
-        deleteConfirmationText
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .uppercased() == "SUPPRIMER"
+    /// Majuscules ou minuscules, espaces de l'autocomplétion retirés.
+    private var confirme: Bool {
+        motSaisi.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "SUPPRIMER"
     }
 
     var body: some View {
         ZStack {
             VerrePageFond()
             ScrollView {
-                VStack(spacing: 0) {
-                    Text("Ton compte et tout ce qu'il contient.")
-                        .font(.dsSousTitre)
-                        .tracking(DSTracking.sousTitre)
-                        .foregroundStyle(Color.dsSecondaire)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Ton compte sera effacé tout de suite, et pour toujours.")
+                        .font(.dsSection)
+                        .tracking(DSTracking.section)
+                        .foregroundStyle(Color.dsTexte)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, DS.marge)
-                        .padding(.bottom, DS.interCarte)
-                        .padding(.horizontal, 4)
+                        .accessibilityAddTraits(.isHeader)
+
+                    DSSectionHeader(titre: "Ce qui part")
                     DSGroupedList {
-                        Button(role: .destructive) {
-                            showDeleteFirstConfirm = true
-                        } label: {
-                            ReglageLigne(symbole: "trash", sens: .destructif, titre: "Supprimer mon compte") {
-                                EmptyView()
-                            }
-                        }
-                        .buttonStyle(.dsPress)
-                        .disabled(isDeletingAccount)
+                        DSRow(icone: "person", titre: "Ton profil et tes réponses") { EmptyView() }
+                        DSSeparator()
+                        DSRow(icone: "chart.line.uptrend.xyaxis", titre: "Ton bilan, ton plan et tes courbes") { EmptyView() }
+                        DSSeparator()
+                        DSRow(icone: "fork.knife", titre: "Tes repas, ton eau et tes rappels") { EmptyView() }
                     }
-                    Text("La suppression de ton compte est définitive. Toutes tes données (profil, bilan, historique, scans) seront effacées tout de suite et ne pourront pas être récupérées. Cette action est requise par le RGPD (Article 17 : droit à l'effacement).")
+                    Text("Pour en garder une copie, touche d'abord « Exporter mes données » dans les Réglages.")
                         .font(.dsLegende)
                         .tracking(DSTracking.legende)
                         .foregroundStyle(Color.dsSecondaire)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, DS.paddingCarte)
                         .padding(.top, 8)
+
+                    if subscriptionService.isPremium { abonnement }
+
+                    boutonSupprimer
+                        .padding(.top, DS.avantSection)
                 }
                 .padding(.horizontal, DS.marge)
                 .padding(.bottom, DS.marge)
+                .containerRelativeFrame(.horizontal)
             }
         }
         .kiwiTabBarBottomInset()
         .navigationTitle("Supprimer mon compte")
         .navigationBarTitleDisplayMode(.inline)
         .kiwiNavigationBarBackground()
-        // 1re confirmation : alerte rapide, style Apple.
-        .alert("Supprimer ton compte ?", isPresented: $showDeleteFirstConfirm) {
-            Button("Annuler", role: .cancel) { }
-            Button("Continuer", role: .destructive) {
-                deleteConfirmationText = ""
-                deleteErrorMessage = nil
-                showDeleteSecondConfirm = true
-            }
-        } message: {
-            Text("Cette action est irréversible. Tu vas perdre ton bilan, ton historique, tes scans et tous tes rappels. Continue seulement si tu es sûr(e).")
-        }
-        // 2e confirmation : mot tapé pour prouver l'intention (RGPD + Apple review).
-        .sheet(isPresented: $showDeleteSecondConfirm) {
-            deleteAccountConfirmationSheet
+        .manageSubscriptionsSheet(isPresented: $montreAbonnement)
+        // On sort quand la feuille est vraiment refermée : basculer plus tôt
+        // fondait l'écran de connexion par-dessus elle.
+        .signaleSesFeuilles("reglages.suppression", ouverte: montreConfirmation)
+        .sheet(isPresented: $montreConfirmation, onDismiss: sortirSiSupprime) {
+            feuilleConfirmation
                 .healthMapFullSheet()
                 .verreFeuille()
         }
+        .onDisappear(perform: sortirSiSupprime)
     }
 
-    // MARK: - Feuille de confirmation de suppression (2e étape)
-    /// Detent .large + contenu scrollable (aucune superposition, quel que soit
-    /// Dynamic Type) ; boutons épinglés via `safeAreaInset` (toujours visibles
-    /// au-dessus du clavier) ; « Annuler » doublé dans la barre de navigation.
-    /// La logique métier (`performDeleteAccount`) est inchangée.
-    private var deleteAccountConfirmationSheet: some View {
+    /// Apple continue de prélever un abonnement même sans compte Kiwio : on le
+    /// dit avant, avec la porte pour le résilier.
+    private var abonnement: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DSSectionHeader(titre: "Ce qui reste")
+            DSGroupedList {
+                Button {
+                    HapticService.shared.tap()
+                    montreAbonnement = true
+                } label: {
+                    ReglageLigne(symbole: "creditcard", titre: "Ton abonnement Premium",
+                                 sousTitre: "Il continue chez Apple tant que tu ne le résilies pas")
+                }
+                .buttonStyle(.dsPress)
+                .accessibilityHint("Ouvre la gestion de ton abonnement chez Apple.")
+            }
+        }
+    }
+
+    private var boutonSupprimer: some View {
+        Button {
+            HapticService.shared.warning()
+            motSaisi = ""
+            erreur = nil
+            montreConfirmation = true
+        } label: {
+            Text("Supprimer mon compte")
+                .font(.dsHeadline)
+                .foregroundStyle(Color.dsAComblerTexte)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: DS.hauteurBouton)
+                .contentShape(Rectangle())
+                .dsCard()
+        }
+        .buttonStyle(.dsPress)
+    }
+
+    // MARK: - La confirmation
+
+    /// Contenu qui défile, boutons épinglés au-dessus du clavier.
+    private var feuilleConfirmation: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.spacingLG) {
-                    VStack(spacing: Theme.spacingMD) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 44))
-                            .foregroundStyle(Color.urgencyImmediate)
-                            .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Dernière étape")
+                        .font(.dsSection)
+                        .tracking(DSTracking.section)
+                        .foregroundStyle(Color.dsTexte)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Tape SUPPRIMER pour effacer ton compte. Rien ne pourra être récupéré.")
+                        .font(.dsCorps)
+                        .foregroundStyle(Color.dsTexte)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                        Text("Confirmation finale")
-                            .font(.dsSection)
-                            .foregroundStyle(Color.dsTexte)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, Theme.spacingMD)
+                    TextField("SUPPRIMER", text: $motSaisi)
+                        .font(.dsCorps)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .reglageChampVerre()
+                        .accessibilityLabel("Tape le mot SUPPRIMER pour confirmer.")
 
-                    VStack(alignment: .leading, spacing: Theme.spacingSM) {
-                        bulletRow("Ton profil et ton bilan seront effacés")
-                        bulletRow("Ton historique de scores sera effacé")
-                        bulletRow("Tes scans et tes rappels seront effacés")
-                        bulletRow("Ton abonnement Premium ne sera PAS annulé automatiquement (gère-le dans Réglages > Apple ID)")
-                        bulletRow("Cette action est IRRÉVERSIBLE")
-                    }
-
-                    VStack(alignment: .leading, spacing: Theme.spacingSM) {
-                        Text("Pour confirmer, tape le mot **SUPPRIMER** (majuscules ou minuscules) :")
-                            .font(.dsCorps)
-                            .foregroundStyle(Color.dsTexte)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        TextField("Tape SUPPRIMER ici", text: $deleteConfirmationText)
-                            .font(.dsCorps)
-                            .textInputAutocapitalization(.characters)
-                            .autocorrectionDisabled()
-                            .submitLabel(.done)
-                            // Champ en verre clair ; le liseré rouge ne vient
-                            // qu'une fois le mot reconnu.
-                            .reglageChampVerre()
-                            .overlay(
-                                RoundedRectangle(cornerRadius: Verre.rayonTuile, style: .continuous)
-                                    .strokeBorder(
-                                        isDeleteConfirmed ? Color.urgencyImmediate : Color.clear,
-                                        lineWidth: 1
-                                    )
-                            )
-                            .accessibilityLabel("Champ de confirmation. Tape le mot SUPPRIMER pour activer la suppression.")
-
-                        if isDeleteConfirmed {
-                            Label("Confirmation reconnue", systemImage: "checkmark.circle.fill")
-                                .font(.dsLegendeMoyenne)
-                                .foregroundStyle(Color.urgencyImmediate)
-                        }
-                    }
-
-                    if let errorMessage = deleteErrorMessage {
-                        Text(errorMessage)
-                            .font(.dsLegende)
-                            .foregroundStyle(Color.urgencyImmediate)
+                    if let erreur {
+                        Text(erreur)
+                            .font(.dsSousTitre)
+                            .foregroundStyle(Color.dsAComblerTexte)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(.horizontal, Theme.spacingLG)
-                .padding(.bottom, Theme.spacingLG)
+                .padding(.horizontal, DS.marge)
+                .padding(.vertical, DS.marge)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: Theme.spacingSM) {
-                    Button {
-                        HapticService.shared.warning()
-                        Task { await performDeleteAccount() }
-                    } label: {
-                        HStack(spacing: Theme.spacingSM) {
-                            if isDeletingAccount {
-                                ProgressView().tint(.white)
-                                Text("Suppression en cours...")
-                            } else {
-                                Image(systemName: "trash")
-                                Text("Supprimer définitivement")
-                            }
-                        }
-                        .font(.dsHeadline)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: DS.hauteurBouton)
-                        .background(
-                            Capsule().fill(isDeleteConfirmed ? Color.urgencyImmediate : Color.dsTertiaire)
-                        )
-                    }
-                    .buttonStyle(.dsPress)
-                    .disabled(!isDeleteConfirmed || isDeletingAccount)
-                    .accessibilityHint(isDeleteConfirmed
-                        ? "Supprime ton compte tout de suite et définitivement."
-                        : "Tape d'abord le mot SUPPRIMER dans le champ de confirmation.")
-
-                    Button {
-                        showDeleteSecondConfirm = false
-                    } label: {
-                        Text("Annuler")
-                            .font(.dsHeadline)
-                            .foregroundStyle(Color.dsAccent)
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.dsPress)
-                    .disabled(isDeletingAccount)
-                }
-                .padding(.horizontal, Theme.spacingLG)
-                .padding(.vertical, Theme.spacingSM)
-                // Les boutons flottent au-dessus du texte qui défile : le
-                // même verre épais que la feuille, flou compris.
-                .background { VerreFeuilleFond() }
-            }
+            .safeAreaInset(edge: .bottom) { boutonDefinitif }
             .navigationTitle("Supprimer mon compte")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Annuler") {
-                        showDeleteSecondConfirm = false
-                    }
-                    .disabled(isDeletingAccount)
+                    Button("Annuler") { montreConfirmation = false }
+                        .disabled(enCours)
                 }
             }
-            // Swipe-down bloqué UNIQUEMENT pendant la suppression en vol.
-            .interactiveDismissDisabled(isDeletingAccount)
-            .onDisappear {
-                deleteConfirmationText = ""
-                deleteErrorMessage = nil
+            // La feuille ne se ferme plus pendant que la suppression est en route.
+            .interactiveDismissDisabled(enCours)
+        }
+    }
+
+    private var boutonDefinitif: some View {
+        Button {
+            HapticService.shared.warning()
+            Task { await supprimer() }
+        } label: {
+            HStack(spacing: 8) {
+                if enCours { ProgressView().tint(.white) }
+                Text(enCours ? "Suppression en cours" : "Supprimer définitivement")
             }
+            .font(.dsHeadline)
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: DS.hauteurBouton)
+            .background(Capsule().fill(confirme ? Color.dsAComblerTexte : Color.dsTertiaire))
+            .contentShape(Capsule())
         }
+        .buttonStyle(.dsPress)
+        .disabled(!confirme || enCours)
+        .accessibilityHint(confirme ? "Efface ton compte tout de suite et pour toujours."
+                                    : "Tape d'abord le mot SUPPRIMER.")
+        .padding(.horizontal, DS.marge)
+        .padding(.vertical, 12)
+        .background { VerreFeuilleFond() }
     }
 
-    private func bulletRow(_ text: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Text("•")
-                .foregroundStyle(Color.urgencyImmediate)
-            Text(text)
-                .font(.dsSousTitre)
-                .foregroundStyle(Color.dsTexte)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func performDeleteAccount() async {
-        guard !isDeletingAccount else { return }
-        isDeletingAccount = true
-        deleteErrorMessage = nil
-
+    private func supprimer() async {
+        guard !enCours else { return }
+        enCours = true
+        erreur = nil
         AnalyticsService.shared.track(.accountDeletionRequested)
 
-        let success = await authViewModel.deleteAccount()
-        isDeletingAccount = false
+        let reussi = await authViewModel.deleteAccount()
+        enCours = false
 
-        if success {
-            AnalyticsService.shared.track(.accountDeletionCompleted)
-            HapticService.shared.success()
-            gamification.reset()
-
-            // Refermer la feuille AVANT de basculer `isAuthenticated`, sinon
-            // SwiftUI fond MainTabView → AuthView par-dessus la feuille encore
-            // ouverte et l'utilisateur voit un flash.
-            showDeleteSecondConfirm = false
-
-            // Un tick d'animation pour laisser la feuille se refermer (350 ms =
-            // courbe de fermeture par défaut sur iOS 17), puis route vers AuthView.
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            authViewModel.finaliseSignOutAfterDeletion()
-        } else {
+        guard reussi else {
             AnalyticsService.shared.track(.accountDeletionFailed)
             HapticService.shared.error()
-            deleteErrorMessage = authViewModel.errorMessage ?? "La suppression n'a pas abouti. Réessaie ou écris au support."
+            erreur = authViewModel.errorMessage ?? "La suppression n'a pas abouti. Réessaie dans un instant."
+            return
         }
+        AnalyticsService.shared.track(.accountDeletionCompleted)
+        HapticService.shared.success()
+        gamification.reset()
+        supprime = true
+        montreConfirmation = false
+    }
+
+    /// Une seule fois : la fermeture de la feuille et le départ de la page
+    /// peuvent arriver tous les deux.
+    private func sortirSiSupprime() {
+        guard supprime else { return }
+        supprime = false
+        authViewModel.finaliseSignOutAfterDeletion()
     }
 }

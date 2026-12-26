@@ -512,7 +512,7 @@ final class PDFExportService {
         formatter.dateFormat = "dd/MM/yyyy"
         let dateStr = formatter.string(from: Date())
 
-        ("Page \(pageNumber) — \(dateStr) — www.healthmap.fr" as NSString).draw(at: CGPoint(x: margin, y: y), withAttributes: footerAttrs)
+        ("Page \(pageNumber) · \(dateStr)" as NSString).draw(at: CGPoint(x: margin, y: y), withAttributes: footerAttrs)
 
         let pageStr = "Kiwio" as NSString
         let size = pageStr.size(withAttributes: footerAttrs)

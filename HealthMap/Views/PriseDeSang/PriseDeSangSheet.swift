@@ -47,6 +47,12 @@ struct PriseDeSangSheet: View {
     @State private var montreFichiers = false
     @State private var confirmeSuppression = false
     @State private var suppressionEnCours = false
+    @State private var suppressionRatee = false
+    /// Le document dont la lecture a échoué sans qu'il soit en cause (réseau,
+    /// serveur) : « Réessayer » le renvoie, sans refaire la photo.
+    @State private var aRelire: PriseDeSangService.Fichier?
+    /// Le document importé est plus ancien que celui déjà gardé.
+    @State private var plusAncienne = false
     @State private var lectureEnCours: Task<Void, Never>?
 
     var body: some View {
@@ -76,32 +82,18 @@ struct PriseDeSangSheet: View {
         .onChange(of: photoChoisie) { _, item in
             guard let item else { return }
             photoChoisie = nil
-            Task {
-                guard let data = try? await item.loadTransferable(type: Data.self),
-                      let image = UIImage(data: data),
-                      let fichier = PriseDeSangService.Fichier.photo(image) else {
-                    etape = .erreur(PriseDeSangService.Erreur.indisponible.errorDescription ?? "")
-                    return
-                }
-                lire(fichier)
-            }
+            lirePhoto { try? await item.loadTransferable(type: Data.self) }
         }
         .fullScreenCover(isPresented: $montreCamera) {
-            CameraPicker { data in
-                guard let image = UIImage(data: data), let fichier = PriseDeSangService.Fichier.photo(image) else {
-                    etape = .erreur(PriseDeSangService.Erreur.indisponible.errorDescription ?? "")
-                    return
-                }
-                lire(fichier)
-            }
-            .ignoresSafeArea()
+            CameraPicker { data in lirePhoto { data } }
+                .ignoresSafeArea()
         }
         .fileImporter(isPresented: $montreFichiers, allowedContentTypes: [.pdf]) { resultat in
             guard case .success(let url) = resultat else { return }
             let acces = url.startAccessingSecurityScopedResource()
             defer { if acces { url.stopAccessingSecurityScopedResource() } }
             guard let data = try? Data(contentsOf: url) else {
-                etape = .erreur(PriseDeSangService.Erreur.indisponible.errorDescription ?? "")
+                echouer(PriseDeSangService.Erreur.fichierIllisible)
                 return
             }
             lire(.pdf(data))
@@ -130,7 +122,10 @@ struct PriseDeSangSheet: View {
         } else {
             switch etape {
             case .depot: depot
-            case .lecture: lecture
+            case .lecture:
+                lecture
+                lien("Annuler") { annuler() }
+                    .padding(.top, 8)
             case .resultat:
                 if let prise = dashboardVM.priseDeSang { resultat(prise) } else { depot }
             case .erreur(let message): erreur(message)
@@ -142,9 +137,8 @@ struct PriseDeSangSheet: View {
 
     private var verrouille: some View {
         VStack(alignment: .leading, spacing: DS.interCarte) {
-            encartBeta
+            presentation
                 .padding(.top, 12)
-            carteMedecin(avisMedical)
             zoneDeDepot
                 .blur(radius: 1.5)
                 .opacity(0.55)
@@ -155,6 +149,17 @@ struct PriseDeSangSheet: View {
                 subtitle: "Photographie ou dépose ton PDF de labo : Kiwio lit tes valeurs et ajuste tes apports.",
                 zone: "prise_de_sang"
             )
+            // L'abonnement a pris fin, les valeurs sont toujours là : on doit
+            // pouvoir les effacer sans payer.
+            if let prise = dashboardVM.priseDeSang {
+                Text("Ta prise de sang du \(prise.dateCourte()) est toujours enregistrée. Tu peux l'effacer à tout moment.")
+                    .font(.dsLegende)
+                    .tracking(DSTracking.legende)
+                    .foregroundStyle(Color.dsSecondaire)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+                boutonSupprimer
+            }
         }
     }
 
@@ -164,28 +169,29 @@ struct PriseDeSangSheet: View {
         "Ce n'est pas un avis médical. Montre toujours tes résultats à ton médecin."
     }
 
-    /// Ce que Kiwio fait des analyses, et la limite de la lecture : montré
-    /// avant le dépôt, à tout le monde.
-    private var encartBeta: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Nouveau · en bêta")
-                .font(.dsSousTitreFort)
-                .tracking(DSTracking.sousTitre)
-            Text("Kiwio lit les valeurs de tes analyses : pour les apports qu'elles mesurent, tes valeurs mesurées corrigent nos estimations. Ton bilan et ton plan s'ajustent.")
-                .font(.dsLegende)
+    /// Ce que Kiwio fait des analyses, la limite de la lecture et le médecin :
+    /// montré avant le dépôt, à tout le monde. Un seul bloc, là où deux cartes
+    /// repoussaient le bouton sous le pli.
+    private var presentation: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            PriseDeSangPastilleBeta()
+            Text("Tes valeurs mesurées corrigent l'estimation de tes apports.")
+                .font(.dsHeadline)
+                .tracking(DSTracking.corps)
+                .foregroundStyle(Color.dsTexte)
                 .fixedSize(horizontal: false, vertical: true)
             Text("La lecture peut se tromper : compare avec ton compte rendu.")
-                .font(.dsLegende)
+                .font(.dsSousTitre)
+                .tracking(DSTracking.sousTitre)
+                .foregroundStyle(Color.dsSecondaire)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(avisMedical)
+                .font(.dsSousTitre)
+                .tracking(DSTracking.sousTitre)
+                .foregroundStyle(Color.dsSecondaire)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        // L'encre ambrée de l'étiquette « Nouveau · bêta », sur l'ambre à 14 %.
-        .foregroundStyle(Color.teinteAmbreEncre)
-        .padding(DS.paddingCarte)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: DS.rayonCarte, style: .continuous)
-                .fill(Color.teinteVitamineD.opacity(0.14))
-        )
         .accessibilityElement(children: .combine)
     }
 
@@ -247,20 +253,22 @@ struct PriseDeSangSheet: View {
 
     private var depot: some View {
         VStack(alignment: .leading, spacing: DS.interCarte) {
-            encartBeta
+            presentation
                 .padding(.top, 12)
-            carteMedecin(avisMedical)
-            zoneDeDepot
+            // La zone a l'air d'un bouton : elle en est un.
+            Button { ouvrirLaVoiePrincipale() } label: {
+                zoneDeDepot
+                    .contentShape(formeDepot)
+            }
+            .buttonStyle(.dsPress)
+            .accessibilityHidden(true)
 
             if CameraPicker.isAvailable {
-                DSCapsuleButton(titre: "Photographier la page") {
-                    HapticService.shared.tap()
-                    montreCamera = true
-                }
-                .accessibilityIdentifier("sang.photographier")
+                DSCapsuleButton(titre: "Photographier la page", hauteur: Verre.hauteurAction) { ouvrirLaVoiePrincipale() }
+                    .accessibilityIdentifier("sang.photographier")
             }
 
-            HStack(spacing: 10) {
+            DSLigneOuColonne(espacement: 8) {
                 PhotosPicker(selection: $photoChoisie, matching: .images) {
                     optionLabel("photo.on.rectangle", "Choisir une photo")
                 }
@@ -277,13 +285,34 @@ struct PriseDeSangSheet: View {
 
             ligneInfo(
                 "lock",
-                "Ton document est lu, puis oublié : Kiwio ne garde que les valeurs, et tu peux les effacer quand tu veux."
+                "Une IA (Claude, d'Anthropic) lit ton document. Kiwio garde les valeurs, jamais le fichier, et tu peux les effacer quand tu veux."
             )
+            .padding(.top, 8)
             ligneInfo(
                 "list.bullet.clipboard",
                 "Kiwio lit la vitamine D, la B12, la ferritine, le fer, le magnésium, le calcium, le zinc, la vitamine C, l'iode, l'index oméga-3 et les folates."
             )
+
+            if dashboardVM.priseDeSang != nil {
+                lien("Revenir à mes valeurs") { etape = .resultat }
+            }
         }
+    }
+
+    private func ouvrirLaVoiePrincipale() {
+        HapticService.shared.tap()
+        if CameraPicker.isAvailable { montreCamera = true } else { montreFichiers = true }
+    }
+
+    private func lien(_ titre: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(titre)
+                .font(.dsSousTitreFort)
+                .foregroundStyle(Color.dsAccent)
+                .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.dsPress)
     }
 
     /// Action secondaire : capsule de verre clair, encre du texte.
@@ -353,26 +382,65 @@ struct PriseDeSangSheet: View {
         .padding(.horizontal, DS.paddingCarte)
         .frame(maxWidth: .infinity)
         .dsCard()
-        .padding(.top, 60)
         .accessibilityElement(children: .combine)
+        .padding(.top, 60)
+    }
+
+    /// Lire un document prend parfois longtemps : on peut toujours en sortir.
+    private func annuler() {
+        lectureEnCours?.cancel()
+        lectureEnCours = nil
+        etape = dashboardVM.priseDeSang == nil ? .depot : .resultat
     }
 
     private func lire(_ fichier: PriseDeSangService.Fichier) {
         etape = .lecture
         lectureEnCours?.cancel()
+        lectureEnCours = Task { await envoyer(fichier) }
+    }
+
+    /// Une photo de 48 millions de points se redimensionne hors du fil
+    /// principal, pendant que l'écran dit déjà « Kiwio lit tes résultats ».
+    private func lirePhoto(_ charger: @escaping () async -> Data?) {
+        etape = .lecture
+        lectureEnCours?.cancel()
         lectureEnCours = Task {
-            do {
-                let prise = try await PriseDeSangService.shared.analyser(fichier)
-                guard !Task.isCancelled else { return }
-                dashboardVM.poserPriseDeSang(prise)
-                HapticService.shared.success()
-                etape = .resultat
-            } catch {
-                guard !Task.isCancelled else { return }
-                HapticService.shared.error()
-                etape = .erreur(error.localizedDescription)
+            let data = await charger()
+            let fichier = await Task.detached(priority: .userInitiated) { () -> PriseDeSangService.Fichier? in
+                guard let data, let image = UIImage(data: data) else { return nil }
+                return PriseDeSangService.Fichier.photo(image)
+            }.value
+            guard !Task.isCancelled else { return }
+            guard let fichier else {
+                echouer(PriseDeSangService.Erreur.fichierIllisible)
+                return
             }
+            await envoyer(fichier)
         }
+    }
+
+    private func envoyer(_ fichier: PriseDeSangService.Fichier) async {
+        do {
+            let prise = try await PriseDeSangService.shared.analyser(fichier)
+            guard !Task.isCancelled else { return }
+            dashboardVM.poserPriseDeSang(prise)
+            // La plus récente fait foi : sans ce mot, l'écran montrait
+            // d'autres valeurs que celles du document importé.
+            plusAncienne = dashboardVM.priseDeSang?.id != prise.id
+            HapticService.shared.success()
+            etape = .resultat
+        } catch {
+            guard !Task.isCancelled else { return }
+            let cause = (error as? PriseDeSangService.Erreur) ?? .indisponible
+            echouer(cause)
+            aRelire = cause.tientAuDocument ? nil : fichier
+        }
+    }
+
+    private func echouer(_ error: Error) {
+        HapticService.shared.error()
+        aRelire = nil
+        etape = .erreur(error.localizedDescription)
     }
 
     // MARK: Erreur
@@ -394,7 +462,15 @@ struct PriseDeSangSheet: View {
             .dsCard()
             .padding(.top, 12)
 
-            DSCapsuleButton(titre: "Réessayer") { etape = .depot }
+            if let aRelire {
+                DSCapsuleButton(titre: "Réessayer", hauteur: Verre.hauteurAction) { lire(aRelire) }
+                lien("Choisir un autre document") { etape = .depot }
+            } else {
+                DSCapsuleButton(titre: "Choisir un autre document", hauteur: Verre.hauteurAction) { etape = .depot }
+            }
+            if dashboardVM.priseDeSang != nil {
+                lien("Revenir à mes valeurs") { etape = .resultat }
+            }
 
             carteMedecin(avisMedical)
         }
@@ -412,6 +488,17 @@ struct PriseDeSangSheet: View {
                 .font(.dsSousTitre)
                 .foregroundStyle(Color.dsSecondaire)
                 .padding(.top, 8)
+
+            if plusAncienne {
+                Text("Le document que tu viens d'importer est plus ancien. Kiwio garde ta prise de sang la plus récente, celle-ci.")
+                    .font(.dsSousTitre)
+                    .tracking(DSTracking.sousTitre)
+                    .foregroundStyle(Color.dsTexte)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(DS.paddingCarte)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .dsCard()
+            }
 
             // Ce qui a été lu et ce que ça change aux apports : deux faits,
             // une seule teinte neutre. Aucun décompte « bon / à revoir ».
@@ -457,6 +544,12 @@ struct PriseDeSangSheet: View {
             DSCapsuleButton(titre: "Importer une autre prise de sang") { etape = .depot }
                 .padding(.top, 18)
 
+            boutonSupprimer
+        }
+    }
+
+    private var boutonSupprimer: some View {
+        VStack(alignment: .leading, spacing: 4) {
             Button(role: .destructive) {
                 confirmeSuppression = true
             } label: {
@@ -470,6 +563,13 @@ struct PriseDeSangSheet: View {
             .buttonStyle(.dsPress)
             .foregroundStyle(Color.dsAComblerTexte)
             .disabled(suppressionEnCours)
+            if suppressionRatee {
+                Text("La suppression n'a pas abouti. Tes valeurs sont toujours là : réessaie dans un instant.")
+                    .font(.dsLegende)
+                    .tracking(DSTracking.legende)
+                    .foregroundStyle(Color.dsTexte)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -595,12 +695,14 @@ struct PriseDeSangSheet: View {
 
     private func supprimer() {
         suppressionEnCours = true
+        suppressionRatee = false
         Task {
             do {
                 try await dashboardVM.supprimerPriseDeSang()
                 etape = dashboardVM.priseDeSang == nil ? .depot : .resultat
             } catch {
-                etape = .erreur("La suppression n'a pas abouti. Réessaie dans un instant.")
+                HapticService.shared.error()
+                suppressionRatee = true
             }
             suppressionEnCours = false
         }
@@ -665,6 +767,9 @@ struct PriseDeSangCarte: View {
     var effets: [PriseDeSangApports.Effet] = []
     /// Compte gratuit : la carte reste visible, avec sa pastille Premium.
     var premium: Bool = true
+    /// `false` quand l'écran a déjà son rappel Premium (le Journal) : la
+    /// pastille ne se montre pas une deuxième fois. VoiceOver le dit toujours.
+    var rappelPremium: Bool = true
     var identifiant: String = "bilan.priseDeSang"
     let action: () -> Void
 
@@ -727,7 +832,7 @@ struct PriseDeSangCarte: View {
                                 .foregroundStyle(Color.dsTexte)
                             // Les pastilles se centrent sur la ligne du titre.
                             PriseDeSangPastilleBeta().frame(minHeight: 22)
-                            if !premium { BilanV7PremiumBadge().frame(minHeight: 22) }
+                            if !premium && rappelPremium { BilanV7PremiumBadge().frame(minHeight: 22) }
                         }
                         Text(Self.sousTitre(prise))
                             .font(.dsSousTitre)

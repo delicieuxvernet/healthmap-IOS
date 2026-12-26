@@ -3,59 +3,45 @@ import UserNotifications
 import StoreKit
 import RevenueCat
 
-// MARK: - Réglages (maquette « Réglages v3 », 20 septembre 2026)
+// MARK: - Réglages (2.2.0)
 //
-// Le 5e onglet, et LE SEUL endroit de l'app qui parle d'argent. L'ordre ne
-// bouge pas — Premium, compte, questionnaire, application — mais la page passe
-// de cinq en-têtes à deux, de trois styles de carte à deux, et de huit
-// couleurs d'icône à trois SENS :
+// Une page courte, dans l'ordre où on la lit : qui je suis, Premium, ce qui me
+// concerne (objectifs, questionnaire, Apple Santé, abonnement), mes rappels,
+// l'application, mes données, les textes légaux, la sortie. Un sujet, une ligne,
+// un seul endroit. Tout s'atteint en deux touchers au plus.
 //
-//   • pastille grise par défaut ;
-//   • teinte verte = connecté ou actif (Apple Santé relié, Premium actif) ;
-//   • teinte rouge = destructif (supprimer mon compte).
+// Avant, la page empilait trois listes et des blocs d'une seule ligne : la
+// confidentialité s'ouvrait de quatre endroits, et trois liens ne faisaient que
+// changer d'onglet, ce que la barre du bas fait déjà.
 //
-// Le vert saturé n'apparaît qu'une fois pour qui ne paie pas : sur le bouton
-// d'achat (et sur l'interrupteur Notifications quand il est allumé).
-//
-// Bloc Premium retenu : carte sobre posée sur un voile de marque, une promesse,
-// trois lignes en symboles gris. Abonné : deux lignes, aucun argumentaire, aucun
-// prix — montrer un argumentaire d'achat à quelqu'un qui paie est une faute.
-//
-// Gardés alors que la maquette les oublie : « Se déconnecter » (indispensable)
-// et « Revoir mon bilan animé ». Partis de cet écran, comme demandé : évolution
-// du score, série, badges, total des check-ins, et l'interrupteur du mode Zen —
-// c'est la ligne Notifications qui porte désormais le sien.
-//
-// ── Verre liquide (2 octobre 2026) ──────────────────────────────────────────
-// La maquette « Motion v3 - Verre liquide » garde l'ordre et change la matière :
-// le fond respire (teinte neutre), les cartes sont en verre de rayon 24, et les
-// deux en-têtes disparaissent — les groupes se lisent par l'écart entre cartes.
-// Le bloc Premium devient UNE ligne de verre : la mascotte (44 pt, immobile),
-// « Kiwio Premium », l'essai en vert foncé, un chevron vert. Le prix reste
-// juste dessous, toujours lu chez Apple. Chaque ligne porte une pastille carrée
-// de 30 pt et son filet, aligné sur le libellé ; elles arrivent en cascade à
-// chaque visite de l'onglet (0,08 s, puis 0,05 s par ligne).
+// La couleur d'une pastille porte un SENS, jamais une décoration : neutre par
+// défaut, accent = connecté ou actif, rouge = destructif. Un seul rappel de
+// Premium. Les liens qui sortent de l'app sont loin des lignes qui naviguent :
+// « Conditions Apple », posé juste au-dessus de « Mes objectifs », ouvrait
+// Safari quand le doigt tombait un peu haut.
 struct ReglagesView: View {
     @EnvironmentObject var authViewModel: AuthViewModel
     @EnvironmentObject var dashboardVM: DashboardViewModel
-    @ObservedObject private var gamification = GamificationService.shared
     @ObservedObject private var subscriptionService = SubscriptionService.shared
-    @StateObject private var restauration = RestaurationAchats()
+    @ObservedObject private var rappel = RappelRituel.shared
+    @ObservedObject private var choix = ChoixRituel.partage
     /// Liaison Apple Santé : HealthKit ne révèle pas le statut d'autorisation de
     /// lecture, l'intention est portée par l'app (même clé que `EditProfileView`).
     @AppStorage("healthkit_linked") private var healthLinked = false
     @State private var showPaywall = false
-    @State private var showManageSubscriptions = false
+    @State private var montreRappel = false
+    @State private var montreMarques = false
+    @State private var confirmeSortie = false
+    @State private var sortieEnCours = false
     @State private var isExportingData = false
-    @State private var showExportOfflineAlert = false
+    /// Ce qui a empêché l'export ; `nil` = rien à dire.
+    @State private var messageExport: String?
 
-    /// Les lignes arrivent en cascade à la première visite. Les cinq
+    /// Les blocs arrivent en cascade à la première visite. Les cinq
     /// onglets restent montés : c'est `estOngletActif` qui dit qu'on arrive.
-    @State private var lignesVisibles = false
+    @State private var blocsVisibles = false
     @Environment(\.estOngletActif) private var estOngletActif
-    /// Aux tailles d'accessibilité, les trois liens sous la carte Premium
-    /// s'empilent : en tiers de largeur, ils se coupaient au milieu des mots.
-    @Environment(\.dynamicTypeSize) private var tailleTexte
+    @Environment(\.scenePhase) private var phase
 
     /// La feuille Premium grandit depuis la carte touchée (iOS 18 et plus ;
     /// une feuille simple avant). La feuille reste présentée par la page, pas
@@ -67,123 +53,97 @@ struct ReglagesView: View {
         !subscriptionService.isPremium && dashboardVM.bilanComplete
     }
 
-    @State private var methodeMarques = false
-
     var body: some View {
         NavigationStack {
             ZStack {
                 DSPageBackground()
                 ScrollView {
-                    VStack(spacing: 0) {
-                        HStack {
-                            DSLargeTitle(titre: "Réglages")
-                            Spacer()
-                            Button { methodeMarques = true } label: {
-                                Image(systemName: "lock")
-                                    .foregroundStyle(Color.dsTexte)
-                                    .frame(width: DS.cibleTactile, height: DS.cibleTactile)
-                                    .verreClair(Circle())
-                            }
-                            .buttonStyle(.dsPress)
-                            .accessibilityLabel("Confidentialité du guide des marques")
-                        }
-                        .padding(.top, DS.hautTitreOnglet)
-
-                        identiteCarte.padding(.top, 14)
-                        QuotidienReglages(methode: $methodeMarques)
-                            .padding(.top, DS.interCarte)
-
-                        if subscriptionService.isPremium {
-                            premiumActif.padding(.top, 14)
-                        } else if montreOffre {
-                            BlocPremiumReglages(
-                                essai: PremiumOffre.essaiPropose(offerings: subscriptionService.offerings,
-                                                                 produits: subscriptionService.directProducts),
-                                titreBouton: PremiumOffre.titreEssai(offerings: subscriptionService.offerings,
-                                                                     produits: subscriptionService.directProducts),
-                                prix: PremiumOffre.lignePrix(offerings: subscriptionService.offerings,
-                                                             produits: subscriptionService.directProducts),
-                                nombreApports: dashboardVM.analysisV2?.bilan?.apports?.count,
-                                origine: espacePremium
-                            ) {
-                                HapticService.shared.tap()
-                                showPaywall = true
-                            }
-                            .padding(.top, 14)
-                            .task {
-                                // Les formules arrivent en cache au lancement ; si elles
-                                // manquent encore (réseau lent), on les demande.
-                                if subscriptionService.offerings == nil && subscriptionService.directProducts.isEmpty {
-                                    await subscriptionService.loadOfferings()
-                                }
-                            }
-                            liensLegaux.padding(.top, 2)
-                        }
-
-                        compteList
-                            .padding(.top, DS.interCarte)
-
-                        questionnaireCarte
-                            .padding(.top, DS.interCarte)
-
-                        applicationList
-                            .padding(.top, 24)
-
-                        legalList
-                            .padding(.top, DS.interCarte)
-
-                        // Restaurer un achat doit rester atteignable, toujours
-                        // (App Review 3.1.1) : sous l'offre quand elle est là,
-                        // ici sinon.
-                        if !montreOffre {
-                            liensLegaux.padding(.top, 10)
-                        }
-
-                        sortieList
-                            .padding(.top, 22)
-
-                        version
-                            .padding(.top, DS.paddingCarte)
-                            .padding(.bottom, DS.marge)
-                    }
-                    .padding(.horizontal, DS.marge)
-                    .containerRelativeFrame(.horizontal)
+                    contenu
+                        .padding(.horizontal, DS.marge)
+                        .containerRelativeFrame(.horizontal)
                 }
-                // La maquette ne montre aucune barre de défilement.
                 .scrollIndicators(.hidden)
             }
             .onChange(of: estOngletActif, initial: true) { _, actif in
-                if actif { lignesVisibles = true }
+                if actif { blocsVisibles = true }
+            }
+            // L'heure du rappel vit chez iOS et les produits gardés sur
+            // l'appareil : on relit en arrivant, et au retour dans l'app.
+            .task(id: estOngletActif && phase == .active) {
+                guard estOngletActif, phase == .active else { return }
+                choix.actualiser()
+                await rappel.actualiser()
             }
             .kiwiTabBarBottomInset()
-            // La barre native est masquée (plus de grand titre système, plus de
-            // titre réduit au défilement). Le titre reste déclaré : c'est le nom
-            // de l'écran dans la pile, et le libellé du retour des sous-pages,
-            // qui gardent leur propre barre.
+            // La barre native est masquée ; le titre reste déclaré : c'est le
+            // nom de l'écran dans la pile, et le libellé du retour des
+            // sous-pages, qui gardent leur propre barre.
             .navigationTitle("Réglages")
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $methodeMarques) { MethodeMarques() }
+            .signaleSesFeuilles("reglages", ouverte: montreRappel || montreMarques || showPaywall)
+            .sheet(isPresented: $montreRappel) { RappelRituelSheet() }
+            .sheet(isPresented: $montreMarques) { MethodeMarques() }
             .sheet(isPresented: $showPaywall) {
                 PaywallView(source: "reglages")
                     .premiumDepuis("premium", dans: espacePremium)
             }
-            .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
-            .alerteRestauration(restauration)
-            .alert("Hors ligne", isPresented: $showExportOfflineAlert) {
+            .alert(
+                "Export de tes données",
+                isPresented: Binding(get: { messageExport != nil }, set: { if !$0 { messageExport = nil } })
+            ) {
                 Button("OK", role: .cancel) { }
             } message: {
-                Text("L'export a besoin d'une connexion internet pour récupérer toutes tes données. Reconnecte-toi puis réessaie.")
+                Text(messageExport ?? "")
+            }
+            .confirmationDialog("Te déconnecter ?", isPresented: $confirmeSortie, titleVisibility: .visible) {
+                Button("Me déconnecter", role: .destructive) { Task { await seDeconnecter() } }
+                Button("Annuler", role: .cancel) { }
+            } message: {
+                Text("Ton compte et ton journal restent en sécurité. Tu les retrouves en te reconnectant.")
             }
         }
     }
 
-    // MARK: - Cascade des lignes
+    private var contenu: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DSLargeTitle(titre: "Réglages")
+                .padding(.top, DS.hautTitreOnglet)
 
-    /// Retard de la ligne `index` : 0,08 s, puis 0,05 s par ligne (maquette).
-    /// Plafonné à la 9e : le bas de la page, hors écran à l'arrivée, ne doit
-    /// pas se faire attendre si on défile tout de suite.
-    private func delai(_ index: Int) -> Double {
-        0.08 + Double(min(max(index, 0), 8)) * 0.05
+            identite
+                .padding(.top, 16)
+                .verreCascade(blocsVisibles, delai: delai(0), decalage: 10)
+
+            blocPremium
+                .verreCascade(blocsVisibles, delai: delai(1), decalage: 10)
+
+            groupe("Toi", rang: 2, groupeToi)
+            groupe("Rappels", rang: 3, groupeRappels)
+            groupe("L'application", rang: 4, groupeApplication)
+            groupe("Tes données", rang: 5, groupeDonnees)
+            groupe("Textes légaux", rang: 6, groupeLegal)
+
+            sortie
+                .padding(.top, DS.avantSection)
+
+            version
+                .padding(.top, DS.marge)
+                .padding(.bottom, DS.marge)
+        }
+    }
+
+    /// Un bloc de la page : son titre, puis sa carte.
+    private func groupe<Lignes: View>(_ titre: String, rang: Int, _ lignes: Lignes) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DSSectionHeader(titre: titre)
+            DSGroupedList { lignes }
+        }
+        .verreCascade(blocsVisibles, delai: delai(rang), decalage: 10)
+    }
+
+    /// Retard du bloc `rang` : 0,08 s, puis 0,05 s par bloc. Plafonné : le bas
+    /// de la page ne doit pas se faire attendre si on défile tout de suite.
+    private func delai(_ rang: Int) -> Double {
+        0.08 + Double(min(max(rang, 0), 5)) * 0.05
     }
 
     // MARK: - Identité
@@ -197,106 +157,7 @@ struct ReglagesView: View {
         return "Toi"
     }
 
-    // MARK: - Premium actif (abonné : l'état, et la porte de sortie Apple)
-
-    /// Échéance lue depuis l'entitlement RevenueCat, jamais inventée.
-    private var echeance: String? {
-        guard let ent = subscriptionService.customerInfo?.entitlements[SubscriptionService.entitlementId],
-              let exp = ent.expirationDate else { return nil }
-        let date = exp.formatted(date: .long, time: .omitted)
-        return ent.willRenew ? "Se renouvelle le \(date)" : "Actif jusqu'au \(date)"
-    }
-
-    private var premiumActif: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            DSGroupedList {
-                // La même carte que l'offre, mascotte comprise ; pas de
-                // chevron : cette ligne dit un état, elle ne mène nulle part.
-                CartePremiumEntete(titre: "Premium actif",
-                                   sousLigne: echeance ?? "Tout est débloqué",
-                                   chevron: false)
-                    .accessibilityElement(children: .combine)
-
-                DSSeparator(retrait: ReglageMetrique.retraitMascotte)
-
-                Button {
-                    HapticService.shared.tap()
-                    showManageSubscriptions = true
-                } label: {
-                    HStack(spacing: 8) {
-                        Text("Gérer mon abonnement")
-                            .font(.dsCorps)
-                            .tracking(DSTracking.corps)
-                            .foregroundStyle(Color.dsTexte)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.dsTertiaire)
-                            .accessibilityHidden(true)
-                    }
-                    // Le libellé s'aligne sur celui de la ligne du dessus.
-                    .padding(.leading, ReglageMetrique.retraitMascotte)
-                    .padding(.trailing, DS.paddingCarte)
-                    .padding(.vertical, 14)
-                    .frame(maxWidth: .infinity, minHeight: ReglageMetrique.hauteurLigne, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.dsPress)
-                .accessibilityHint("Ouvre la gestion de ton abonnement (modifier ou annuler) dans les réglages Apple.")
-
-                DSSeparator(retrait: ReglageMetrique.retraitMascotte)
-
-                // Le remboursement d'un abonnement App Store se demande à
-                // Apple, jamais à Kiwio : on le dit, et on y mène (audit de
-                // conformité du 9 octobre 2026).
-                Link(destination: ReglagesLiens.remboursement) {
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Demander un remboursement")
-                                .font(.dsCorps)
-                                .tracking(DSTracking.corps)
-                                .foregroundStyle(Color.dsTexte)
-                            Text("Via Apple, sur reportaproblem.apple.com")
-                                .font(.dsLegende)
-                                .tracking(DSTracking.legende)
-                                .foregroundStyle(Color.dsSecondaire)
-                        }
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.dsTertiaire)
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.leading, ReglageMetrique.retraitMascotte)
-                    .padding(.trailing, DS.paddingCarte)
-                    .padding(.vertical, 14)
-                    .frame(maxWidth: .infinity, minHeight: ReglageMetrique.hauteurLigne, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.dsPress)
-                .accessibilityHint("Ouvre la page de remboursement d'Apple dans Safari.")
-            }
-            Text("Géré par l'App Store. Modification, résiliation et remboursement passent par Apple.")
-                .dsPolice(12)
-                .foregroundStyle(Color.dsSecondaire)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 4)
-        }
-    }
-
-    // MARK: - Compte (profil, objectifs, abonnement, Apple Santé, export)
-
-    private var objectifPrincipal: String? {
-        let libelles = Dictionary(uniqueKeysWithValues: QuestionnaireSection.optionPairs(id: "goals"))
-        return dashboardVM.profile.goals.compactMap { libelles[$0] }.first
-    }
-
-    /// L'identité ouvre la page : une vraie carte (avatar de 64 pt, prénom, e-mail), plus une ligne de liste parmi d'autres.
-    private var identiteCarte: some View {
+    private var identite: some View {
         DSGroupedList {
             NavigationLink {
                 CompteReglagesView()
@@ -308,291 +169,346 @@ struct ReglagesView: View {
             }
             .buttonStyle(.dsPress)
             .accessibilityIdentifier("reglages.compte")
-            .verreCascade(lignesVisibles, delai: delai(0), decalage: 10)
         }
     }
 
-    private var compteList: some View {
-        DSGroupedList {
+    // MARK: - Premium (l'offre, ou l'état de l'abonné)
+
+    /// Échéance lue depuis l'entitlement RevenueCat, jamais inventée.
+    private var echeance: String? {
+        guard let ent = subscriptionService.customerInfo?.entitlements[SubscriptionService.entitlementId],
+              let exp = ent.expirationDate else { return nil }
+        let date = exp.formatted(date: .long, time: .omitted)
+        return ent.willRenew ? "Se renouvelle le \(date)" : "Actif jusqu'au \(date)"
+    }
+
+    @ViewBuilder
+    private var blocPremium: some View {
+        if subscriptionService.isPremium {
+            // Abonné : l'état, et la porte vers tout ce qui se gère. Aucun
+            // argumentaire, aucun prix.
             NavigationLink {
-                ObjectifsReglagesView()
+                AbonnementReglagesView()
                     .environmentObject(dashboardVM)
             } label: {
-                ReglageLigne(symbole: "target", titre: "Mes objectifs", valeur: objectifPrincipal, filet: true)
+                CartePremiumEntete(titre: "Premium actif", sousLigne: echeance ?? "Tout est débloqué")
+                    .dsCard()
+                    .contentShape(RoundedRectangle(cornerRadius: DS.rayonCarte, style: .continuous))
+                    .accessibilityElement(children: .combine)
             }
             .buttonStyle(.dsPress)
-            .accessibilityIdentifier("reglages.objectifs")
-            .verreCascade(lignesVisibles, delai: delai(1), decalage: 10)
-
-            // Abonné, ou offre visible en haut : le bloc Premium porte déjà
-            // l'abonnement, un second rappel ferait un mur de Premium. La ligne
-            // reste quand l'offre est masquée (bilan pas encore fait).
-            if !subscriptionService.isPremium && !montreOffre {
-                NavigationLink {
-                    AbonnementReglagesView()
-                        .environmentObject(dashboardVM)
-                } label: {
-                    ReglageLigne(symbole: "crown", titre: "Abonnement", valeur: "Gratuit", filet: true)
-                }
-                .buttonStyle(.dsPress)
-                .accessibilityIdentifier("reglages.abonnement")
-                .verreCascade(lignesVisibles, delai: delai(2), decalage: 10)
-            }
-
-            // La liaison Apple Santé se fait dans l'éditeur (import poids, pas,
-            // sommeil) : la ligne y mène et dit l'état courant.
-            NavigationLink {
-                EditProfileView()
-                    .environmentObject(dashboardVM)
-            } label: {
-                ReglageLigne(symbole: "heart", sens: healthLinked ? .actif : .neutre,
-                             titre: "Apple Santé", valeur: healthLinked ? "Connecté" : "Non connecté",
-                             filet: true)
-            }
-            .buttonStyle(.dsPress)
-            .verreCascade(lignesVisibles, delai: delai(3), decalage: 10)
-
-            Button {
-                Task { await exportUserData() }
-            } label: {
-                ReglageLigne(symbole: "square.and.arrow.down", titre: "Exporter mes données") {
-                    if isExportingData { ProgressView() } else { DSChevron() }
-                }
-            }
-            .buttonStyle(.dsPress)
-            .disabled(isExportingData)
-            .accessibilityHint("Télécharge toutes tes données Kiwio au format JSON (RGPD Article 20).")
-            .verreCascade(lignesVisibles, delai: delai(4), decalage: 10)
+            .accessibilityHint("Gérer, résilier ou restaurer ton abonnement.")
+            .accessibilityIdentifier("reglages.abonnement")
+            .padding(.top, DS.interCarte)
+        } else if montreOffre {
+            offre.padding(.top, DS.interCarte)
         }
     }
 
-    // MARK: - Questionnaire (une ligne comme les autres : 17 pt normal, sans sous-titre)
-
-    private var questionnaireCarte: some View {
-        DSGroupedList {
-            NavigationLink {
-                EditProfileView()
-                    .environmentObject(dashboardVM)
-            } label: {
-                // Le libellé reste celui que cite la fiche d'une cause
-                // (`CauseApportSheet`) : il ne change qu'avec elle.
-                ReglageLigne(symbole: "list.clipboard",
-                             titre: "Modifier mes informations du questionnaire")
+    private var offre: some View {
+        BlocPremiumReglages(
+            essai: PremiumOffre.essaiPropose(offerings: subscriptionService.offerings,
+                                             produits: subscriptionService.directProducts),
+            titreBouton: PremiumOffre.titreEssai(offerings: subscriptionService.offerings,
+                                                 produits: subscriptionService.directProducts),
+            prix: PremiumOffre.lignePrix(offerings: subscriptionService.offerings,
+                                         produits: subscriptionService.directProducts),
+            nombreApports: dashboardVM.analysisV2?.bilan?.apports?.count,
+            origine: espacePremium
+        ) {
+            HapticService.shared.tap()
+            showPaywall = true
+        }
+        .task {
+            // Les formules arrivent en cache au lancement ; si elles
+            // manquent encore (réseau lent), on les demande.
+            if subscriptionService.offerings == nil && subscriptionService.directProducts.isEmpty {
+                await subscriptionService.loadOfferings()
             }
-            .buttonStyle(.dsPress)
-            .accessibilityIdentifier("reglages.questionnaire")
-            .verreCascade(lignesVisibles, delai: delai(5), decalage: 10)
         }
     }
 
-    // MARK: - Application
+    // MARK: - Toi
 
-    private var applicationList: some View {
-        DSGroupedList {
-            LigneNotifications()
-                .verreCascade(lignesVisibles, delai: delai(6), decalage: 10)
+    private var objectifPrincipal: String? {
+        guard let premier = dashboardVM.profile.goals.first else { return nil }
+        let nombre = dashboardVM.profile.goals.count
+        if nombre > 1 { return "\(nombre) choisis" }
+        return Self.objectifs.first { $0.0 == premier }?.1
+    }
 
+    /// Les libellés du questionnaire, lus une fois.
+    private static let objectifs = QuestionnaireSection.optionPairs(id: "goals")
+
+    @ViewBuilder
+    private var groupeToi: some View {
+        NavigationLink {
+            ObjectifsReglagesView()
+                .environmentObject(dashboardVM)
+        } label: {
+            ReglageLigne(symbole: "target", titre: "Mes objectifs", valeur: objectifPrincipal, filet: true)
+        }
+        .buttonStyle(.dsPress)
+        .accessibilityIdentifier("reglages.objectifs")
+
+        NavigationLink {
+            EditProfileView()
+                .environmentObject(dashboardVM)
+        } label: {
+            // Le libellé reste celui que cite la fiche d'une cause
+            // (`CauseApportSheet`) : il ne change qu'avec elle.
+            ReglageLigne(symbole: "list.clipboard",
+                         titre: "Modifier mes informations du questionnaire", filet: true)
+        }
+        .buttonStyle(.dsPress)
+        .accessibilityIdentifier("reglages.questionnaire")
+
+        // La liaison se fait en haut des informations (poids, pas, sommeil) :
+        // la ligne y mène et dit l'état courant.
+        NavigationLink {
+            EditProfileView()
+                .environmentObject(dashboardVM)
+        } label: {
+            ReglageLigne(symbole: "heart", sens: healthLinked ? .actif : .neutre,
+                         titre: "Apple Santé", valeur: healthLinked ? "Connecté" : "Non connecté",
+                         filet: !subscriptionService.isPremium)
+        }
+        .buttonStyle(.dsPress)
+
+        // Pour un abonné, c'est la carte « Premium actif » qui y mène.
+        if !subscriptionService.isPremium {
             NavigationLink {
-                WidgetsReglagesView()
+                AbonnementReglagesView()
+                    .environmentObject(dashboardVM)
             } label: {
-                ReglageLigne(symbole: "square.grid.2x2", titre: "Widgets et écran verrouillé", filet: true)
+                ReglageLigne(symbole: "creditcard", titre: "Abonnement", valeur: "Gratuit")
             }
             .buttonStyle(.dsPress)
-            .accessibilityIdentifier("reglages.widgets")
-            .verreCascade(lignesVisibles, delai: delai(7), decalage: 10)
+            .accessibilityHint("Code promo, restauration d'un achat et conditions.")
+            .accessibilityIdentifier("reglages.abonnement")
+        }
+    }
 
+    // MARK: - Rappels
+
+    @ViewBuilder
+    private var groupeRappels: some View {
+        LigneNotifications()
+
+        Button {
+            HapticService.shared.tap()
+            montreRappel = true
+        } label: {
+            ReglageLigne(symbole: "alarm", titre: "Rappel de prise",
+                         valeur: rappel.horaire ?? "Aucun")
+        }
+        .buttonStyle(.dsPress)
+        .accessibilityHint("Choisir l'heure du rappel de tes compléments.")
+        .accessibilityIdentifier("reglages.rituel")
+    }
+
+    // MARK: - L'application
+
+    @ViewBuilder
+    private var groupeApplication: some View {
+        NavigationLink {
+            WidgetsReglagesView()
+        } label: {
+            ReglageLigne(symbole: "square.grid.2x2", titre: "Widgets et écran verrouillé", filet: true)
+        }
+        .buttonStyle(.dsPress)
+        .accessibilityIdentifier("reglages.widgets")
+
+        NavigationLink {
+            FavorisMarquesView()
+        } label: {
+            ReglageLigne(symbole: "bookmark", titre: "Mes produits gardés",
+                         valeur: choix.gardes.isEmpty ? "Aucun" : "\(choix.gardes.count)", filet: true)
+        }
+        .buttonStyle(.dsPress)
+
+        menuRevoir
+
+        NavigationLink {
+            MethodeView()
+        } label: {
+            ReglageLigne(symbole: "book.closed", titre: "Méthode et sources")
+        }
+        .buttonStyle(.dsPress)
+        .accessibilityIdentifier("reglages.methode")
+    }
+
+    /// Tutoriel, récap du jour, bilan animé : trois choses qu'on rejoue, une
+    /// seule ligne. La racine les présente.
+    private var menuRevoir: some View {
+        Menu {
             Button {
                 HapticService.shared.tap()
                 TutorielService.partage.relancer()
                 // Le tutoriel commence sur le Journal : on y va.
                 NotificationCenter.default.post(name: .healthmapNavigateToTab,
                                                 object: MainTabView.Tab.journal.route)
-            } label: {
-                ReglageLigne(symbole: "graduationcap", titre: "Revoir le tutoriel", filet: true)
-            }
-            .buttonStyle(.dsPress)
-            .verreCascade(lignesVisibles, delai: delai(8), decalage: 10)
+            } label: { Label("Le tutoriel", systemImage: "graduationcap") }
 
-            // Le brief du matin, à la demande. Il vivait en bas de Progrès, que
-            // la maquette « Verre liquide » réserve à la toile et aux symptômes :
-            // rien ne disparaît, il se rejoue d'ici (présenté par la racine).
             if BriefDuJourBuilder.depuisLeCache() != nil {
                 Button {
                     HapticService.shared.tap()
                     NotificationCenter.default.post(name: .healthmapRevoirBrief, object: nil)
-                } label: {
-                    ReglageLigne(symbole: "sunrise", titre: "Revoir le récap du jour", filet: true)
-                }
-                .buttonStyle(.dsPress)
-                .verreCascade(lignesVisibles, delai: delai(8), decalage: 10)
+                } label: { Label("Le récap du jour", systemImage: "sunrise") }
             }
 
-            // Rejouer le récap : présenté par la racine (MainTabView), une
-            // feuille plein écran ouverte depuis un onglet ne s'ouvrait pas.
             if dashboardVM.analysisV2 != nil {
                 Button {
                     HapticService.shared.tap()
                     NotificationCenter.default.post(name: .healthmapRejouerRecap, object: nil)
-                } label: {
-                    ReglageLigne(symbole: "play.circle", titre: "Revoir mon bilan animé", filet: true)
-                }
-                .buttonStyle(.dsPress)
-                .verreCascade(lignesVisibles, delai: delai(9), decalage: 10)
+                } label: { Label("Mon bilan animé", systemImage: "play.circle") }
             }
+        } label: {
+            ReglageLigne(symbole: "play.circle", titre: "Revoir",
+                         sousTitre: "Tutoriel, récap du jour, bilan animé", filet: true)
+        }
+        .menuOrder(.fixed)
+        .menuStyle(.button)
+        .buttonStyle(.dsPress)
+        .accessibilityIdentifier("reglages.revoir")
+    }
 
-            NavigationLink {
-                MethodeView()
-            } label: {
-                ReglageLigne(symbole: "book.closed", titre: "Méthode et sources")
+    // MARK: - Tes données
+
+    @ViewBuilder
+    private var groupeDonnees: some View {
+        Button {
+            Task { await exporter() }
+        } label: {
+            ReglageLigne(symbole: "square.and.arrow.down", titre: "Exporter mes données",
+                         sousTitre: isExportingData ? "Je rassemble tout, jusqu'à 30 secondes" : nil,
+                         filet: true) {
+                if isExportingData { ProgressView() } else { DSChevron() }
             }
-            .buttonStyle(.dsPress)
-            .accessibilityIdentifier("reglages.methode")
-            .verreCascade(lignesVisibles, delai: delai(10), decalage: 10)
+        }
+        .buttonStyle(.dsPress)
+        .disabled(isExportingData)
+        .accessibilityHint("Prépare un fichier avec toutes tes données Kiwio, à garder ou à partager.")
+
+        NavigationLink {
+            TexteLegalView(document: .confidentialite)
+        } label: {
+            ReglageLigne(symbole: "hand.raised", titre: "Politique de confidentialité", filet: true)
+        }
+        .buttonStyle(.dsPress)
+
+        Button {
+            HapticService.shared.tap()
+            montreMarques = true
+        } label: {
+            ReglageLigne(symbole: "link", titre: "Liens vers les marques",
+                         sousTitre: "Sans commission, sans tes données", filet: true)
+        }
+        .buttonStyle(.dsPress)
+
+        NavigationLink {
+            SuppressionCompteView()
+                .environmentObject(authViewModel)
+        } label: {
+            ReglageLigne(symbole: "trash", sens: .destructif, titre: "Supprimer mon compte")
+        }
+        .buttonStyle(.dsPress)
+        .accessibilityIdentifier("reglages.suppression")
+    }
+
+    /// L'export (tout ce que Kiwio garde), puis la feuille de partage d'iOS.
+    /// Un échec se dit : le bouton ne se rallume jamais sans explication.
+    private func exporter() async {
+        guard !isExportingData else { return }
+        guard ConnectivityService.shared.isOnline else {
+            messageExport = "Il faut internet pour rassembler toutes tes données. Reconnecte-toi, puis réessaie."
+            return
+        }
+
+        isExportingData = true
+        defer { isExportingData = false }
+
+        guard let session = await AuthService.shared.currentSession else {
+            messageExport = "Ta connexion a expiré. Déconnecte-toi, reconnecte-toi, puis réessaie."
+            return
+        }
+
+        do {
+            let estime = dashboardVM.estimation != nil
+            let (data, filename) = try await DataExportService.shared.generateExport(
+                userId: session.user.id.uuidString,
+                authEmail: authViewModel.userEmail,
+                scores: estime ? dashboardVM.registre.mapValues(\.score) : nil,
+                statuts: estime ? dashboardVM.statuts.mapValues(\.libelleCourt) : nil
+            )
+            if !DataExportService.shared.presentShareSheet(data: data, filename: filename) {
+                messageExport = "Le fichier n'a pas pu s'ouvrir. Réessaie dans un instant."
+            }
+        } catch {
+            AppLogger.app.report(error, context: "ReglagesView data export")
+            HapticService.shared.error()
+            messageExport = "L'export n'a pas abouti. Vérifie ta connexion, puis réessaie."
         }
     }
 
-    // MARK: - Informations légales (audit de conformité du 9 octobre 2026)
+    // MARK: - Textes légaux (lisibles sans réseau)
 
-    /// CGU, mentions légales et confidentialité, publiées sur healthmap.fr,
-    /// puis les licences des données et des logiciels.
-    private var legalList: some View {
+    @ViewBuilder
+    private var groupeLegal: some View {
+        NavigationLink {
+            TexteLegalView(document: .cgu)
+        } label: {
+            ReglageLigne(symbole: "doc.text", titre: "Conditions d'utilisation", filet: true)
+        }
+        .buttonStyle(.dsPress)
+
+        NavigationLink {
+            TexteLegalView(document: .mentions)
+        } label: {
+            ReglageLigne(symbole: "building.columns", titre: "Mentions légales", filet: true)
+        }
+        .buttonStyle(.dsPress)
+
+        NavigationLink {
+            LicencesView()
+        } label: {
+            ReglageLigne(symbole: "text.book.closed", titre: "Licences")
+        }
+        .buttonStyle(.dsPress)
+        .accessibilityIdentifier("reglages.licences")
+    }
+
+    // MARK: - Sortie
+
+    private var sortie: some View {
         DSGroupedList {
-            Link(destination: ReglagesLiens.cgu) {
-                ReglageLigne(symbole: "doc.text", titre: "Conditions d'utilisation", filet: true) {
-                    lienExterne
-                }
-            }
-            .buttonStyle(.dsPress)
-            .accessibilityHint("Ouvre les conditions d'utilisation de Kiwio dans Safari.")
-            .verreCascade(lignesVisibles, delai: delai(10), decalage: 10)
-
-            Link(destination: ReglagesLiens.mentionsLegales) {
-                ReglageLigne(symbole: "building.columns", titre: "Mentions légales", filet: true) {
-                    lienExterne
-                }
-            }
-            .buttonStyle(.dsPress)
-            .accessibilityHint("Ouvre les mentions légales de Kiwio dans Safari.")
-            .verreCascade(lignesVisibles, delai: delai(10), decalage: 10)
-
-            Link(destination: ReglagesLiens.confidentialite) {
-                ReglageLigne(symbole: "hand.raised", titre: "Politique de confidentialité", filet: true) {
-                    lienExterne
-                }
-            }
-            .buttonStyle(.dsPress)
-            .accessibilityHint("Ouvre la politique de confidentialité dans Safari.")
-            .verreCascade(lignesVisibles, delai: delai(10), decalage: 10)
-
-            NavigationLink {
-                LicencesView()
-            } label: {
-                ReglageLigne(symbole: "text.book.closed", titre: "Licences")
-            }
-            .buttonStyle(.dsPress)
-            .accessibilityIdentifier("reglages.licences")
-            .verreCascade(lignesVisibles, delai: delai(10), decalage: 10)
-        }
-    }
-
-    private var lienExterne: some View {
-        Image(systemName: "arrow.up.right")
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Color.dsTertiaire)
-            .accessibilityHidden(true)
-    }
-
-    // MARK: - Restaurer · Conditions · Confidentialité
-
-    private var liensLegaux: some View {
-        DSLigneOuColonne(alignementLigne: .center, alignementColonne: .center, espacement: 14) {
             Button {
-                Task { await restauration.lancer(contexte: "reglages") }
+                confirmeSortie = true
             } label: {
-                HStack(spacing: 5) {
-                    if restauration.enCours { ProgressView().controlSize(.mini) }
-                    Text("Restaurer un achat")
+                ReglageLigne(symbole: "rectangle.portrait.and.arrow.right", titre: "Se déconnecter") {
+                    if sortieEnCours { ProgressView() }
                 }
-                .frame(minHeight: DS.cibleTactile)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(restauration.enCours)
-            .accessibilityHint("Restaure un abonnement Premium acheté avant avec ce même identifiant Apple.")
-
-            if !tailleTexte.isAccessibilitySize { filetVertical }
-
-            // L'EULA d'Apple, qui régit l'abonnement ; les CGU de Kiwio sont
-            // dans « Conditions d'utilisation », plus bas.
-            Link(destination: ReglagesLiens.eulaApple) {
-                Text("Conditions Apple")
-                    .frame(minHeight: DS.cibleTactile)
-                    .contentShape(Rectangle())
-            }
-
-            if !tailleTexte.isAccessibilitySize { filetVertical }
-
-            Link(destination: ReglagesLiens.confidentialite) {
-                Text("Confidentialité")
-                    .frame(minHeight: DS.cibleTactile)
-                    .contentShape(Rectangle())
-            }
-        }
-        .dsPolice(12)
-        .foregroundStyle(Color.dsSecondaire)
-        .frame(maxWidth: .infinity)
-    }
-
-    private var filetVertical: some View {
-        Rectangle()
-            .fill(Color.dsSeparateur)
-            .frame(width: 0.5, height: 10)
-            .accessibilityHidden(true)
-    }
-
-    // MARK: - Sortie : déconnexion, suppression
-
-    private var sortieList: some View {
-        DSGroupedList {
-            Button {
-                Task {
-                    gamification.reset()
-                    await authViewModel.signOut()
-                }
-            } label: {
-                ReglageLigne(symbole: "rectangle.portrait.and.arrow.right", titre: "Se déconnecter",
-                             filet: true) { EmptyView() }
             }
             .buttonStyle(.dsPress)
-            .verreCascade(lignesVisibles, delai: delai(11), decalage: 10)
-
-            NavigationLink {
-                SuppressionCompteView()
-                    .environmentObject(authViewModel)
-            } label: {
-                ReglageLigne(symbole: "trash", sens: .destructif, titre: "Supprimer mon compte")
-            }
-            .buttonStyle(.dsPress)
-            .accessibilityIdentifier("reglages.suppression")
-            .verreCascade(lignesVisibles, delai: delai(12), decalage: 10)
+            .disabled(sortieEnCours)
         }
     }
 
-    /// Le pied de page de la maquette (signe mono, nom, version), puis la
-    /// mention médicale. Version + build : on voit d'un coup d'œil QUEL build
-    /// TestFlight tourne réellement sur l'appareil.
-    private var detailBuild: String {
-        let info = Bundle.main.infoDictionary
-        let base = "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
-        guard let lancement = LancementMesure.libelle else { return base }
-        return "\(base) · \(lancement)"
+    private func seDeconnecter() async {
+        guard !sortieEnCours else { return }
+        sortieEnCours = true
+        // Efface aussi les rappels, les caches et l'abonnement de ce compte.
+        await authViewModel.signOut()
+        sortieEnCours = false
     }
 
+    /// Le pied de page (signe, nom, version), puis la mention médicale. Version
+    /// et build : on voit d'un coup d'œil lequel tourne sur l'appareil.
     private var version: some View {
         VStack(spacing: 6) {
-            KiwiPiedDePage(detail: detailBuild)
+            KiwiPiedDePage(detail: Self.detailBuild)
             Text("Ne remplace pas un avis médical")
-                .dsPolice(12)
+                .font(.dsLegende)
                 .foregroundStyle(Color.dsSecondaire)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -601,35 +517,10 @@ struct ReglagesView: View {
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: - RGPD : export des données (Article 20)
-
-    private func exportUserData() async {
-        guard !isExportingData else { return }
-
-        guard ConnectivityService.shared.isOnline else {
-            showExportOfflineAlert = true
-            return
-        }
-
-        isExportingData = true
-        defer { isExportingData = false }
-
-        guard let session = await AuthService.shared.currentSession else { return }
-        let userId = session.user.id.uuidString
-
-        do {
-            let estime = dashboardVM.estimation != nil
-            let (data, filename) = try await DataExportService.shared.generateExport(
-                userId: userId,
-                authEmail: authViewModel.userEmail,
-                scores: estime ? dashboardVM.registre.mapValues(\.score) : nil,
-                statuts: estime ? dashboardVM.statuts.mapValues(\.libelleCourt) : nil
-            )
-            DataExportService.shared.presentShareSheet(data: data, filename: filename)
-        } catch {
-            AppLogger.app.report(error, context: "ReglagesView data export")
-        }
-    }
+    private static let detailBuild: String = {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
+    }()
 }
 
 // MARK: - Les adresses légales
@@ -638,6 +529,11 @@ struct ReglagesView: View {
 /// adresses. Hébergées gratuitement par GitHub (dépôt delicieuxvernet/kiwio)
 /// depuis le 26 décembre 2026 : healthmap.fr ne répond plus.
 enum ReglagesLiens {
+    /// L'adresse de contact de Kiwio. La SEULE écrite dans l'app : les textes
+    /// légaux et l'export la reprennent d'ici.
+    static let contact = "contact@healthmap.fr"
+    static var ecrire: URL { URL(string: "mailto:\(contact)") ?? mentionsLegales }
+
     static let cgu = URL(string: "https://delicieuxvernet.github.io/kiwio/cgu.html")!
     static let mentionsLegales = URL(string: "https://delicieuxvernet.github.io/kiwio/mentions-legales.html")!
     static let confidentialite = URL(string: "https://delicieuxvernet.github.io/kiwio/confidentialite.html")!
@@ -1022,7 +918,7 @@ struct BlocPremiumReglages: View {
     /// L'essai quand Apple en propose un ; sinon la promesse, jamais un essai
     /// inventé.
     private var sousLigne: String {
-        if let essai { return "\(essai) offerts" }
+        if let essai { return "\(essai) \(essai.hasPrefix("1 ") ? "offert" : "offerts")" }
         return lignePlan
     }
 
@@ -1155,7 +1051,7 @@ enum PremiumOffre {
     /// « Essayer 7 jours gratuits », ou « Découvrir Kiwio Premium » sans essai.
     static func titreEssai(offerings: Offerings?, produits: [StoreProduct]) -> String {
         if let essai = essai(formule(offerings: offerings, produits: produits)) {
-            return "Essayer \(essai) gratuits"
+            return "Essayer \(TexteAchat.gratuit(essai))"
         }
         return "Découvrir Kiwio Premium"
     }
@@ -1185,7 +1081,7 @@ private struct LigneNotifications: View {
 
     private var sousTitre: String {
         if statut == .denied { return "Désactivées dans les réglages de l'iPhone" }
-        return allume ? "Dans la journée, avec tes chiffres du jour" : "Rappels coupés"
+        return allume ? "Dans la journée, avec tes chiffres du jour" : "Coupées, rappel de prise compris"
     }
 
     var body: some View {
@@ -1231,6 +1127,10 @@ private struct LigneNotifications: View {
     private func basculer(_ allumer: Bool) async {
         HapticService.shared.selection()
         guard allumer else {
+            // Couper efface aussi l'heure du rappel de prise : on la garde de
+            // côté pour la rendre au rallumage.
+            await RappelRituel.shared.actualiser()
+            HeureRituelGardee.garder(RappelRituel.shared.programme)
             RappelsPersonnalises.actifs = false
             voulus = false
             await RappelsPersonnalises.replanifier()
@@ -1253,6 +1153,27 @@ private struct LigneNotifications: View {
         RappelsPersonnalises.actifs = true
         voulus = true
         await RappelsPersonnalises.replanifier()
+        if let heure = HeureRituelGardee.reprendre() {
+            _ = await RappelRituel.shared.enregistrer(heure)
+        }
+    }
+}
+
+/// L'heure du rappel de prise, le temps que les notifications sont coupées.
+/// Préfixe `healthmap_` : elle part avec le compte à la déconnexion.
+enum HeureRituelGardee {
+    static let cle = "healthmap_rituel_heure_coupee"
+
+    static func garder(_ heure: HeureRituel?, dans defaults: UserDefaults = .standard) {
+        guard let heure else { return }
+        defaults.set([heure.heure, heure.minute], forKey: cle)
+    }
+
+    /// Rend l'heure gardée, une seule fois.
+    static func reprendre(dans defaults: UserDefaults = .standard) -> Date? {
+        guard let valeurs = defaults.array(forKey: cle) as? [Int], valeurs.count == 2 else { return nil }
+        defaults.removeObject(forKey: cle)
+        return Calendar.current.date(bySettingHour: valeurs[0], minute: valeurs[1], second: 0, of: Date())
     }
 }
 
