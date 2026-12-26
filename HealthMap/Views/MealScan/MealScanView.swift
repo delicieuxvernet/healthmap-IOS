@@ -1160,6 +1160,8 @@ struct JournalView: View {
             prise: dashboardVM.priseDeSang,
             effets: dashboardVM.effetsPriseDeSang(),
             premium: subscriptionService.isPremium,
+            // Le Journal a déjà son rappel Premium, sous les micronutriments.
+            rappelPremium: false,
             identifiant: "journal.priseDeSang"
         ) {
             showPriseDeSang = true

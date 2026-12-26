@@ -280,6 +280,9 @@ final class AuthViewModel: ObservableObject {
         for key in keysToRemove {
             defaults.removeObject(forKey: key)
         }
+        // Apple Santé : le poids et l'activité sont ceux du propriétaire du
+        // téléphone. Le compte suivant doit le relier lui-même, d'un toucher.
+        defaults.removeObject(forKey: "healthkit_linked")
         // Copie de démarrage (profil, bilan, repas) : relue du serveur à la
         // prochaine connexion, elle n'a pas à rester après une déconnexion.
         CopieDeDemarrage.toutEffacer()
