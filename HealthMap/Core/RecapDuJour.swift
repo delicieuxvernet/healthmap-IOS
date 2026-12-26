@@ -23,7 +23,7 @@ struct ProfilAlimentaire: Codable, Equatable {
     /// Ids d'allergies du questionnaire (nuts, peanut, fish_shellfish, milk,
     /// egg, soy, wheat_gluten, sesame, sulfites).
     var allergies: [String] = []
-    /// Grossesse déclarée : pas de foie (vitamine A).
+    /// Grossesse déclarée : pas de foie (vitamine A), pas d'huîtres.
     var enceinte: Bool = false
 
     static let inconnu = ProfilAlimentaire()
@@ -88,7 +88,8 @@ enum GardeFousAliments {
         let presents = mots(nom)
         var exclus = parRegime[profil.regime] ?? []
         for allergie in profil.allergies { exclus.formUnion(parAllergie[allergie] ?? []) }
-        if profil.enceinte { exclus.insert("foie") }
+        // Grossesse : pas de foie (vitamine A), pas d'huîtres (souvent crues).
+        if profil.enceinte { exclus.formUnion(["foie", "huitre"]) }
         return presents.isDisjoint(with: exclus)
     }
 }

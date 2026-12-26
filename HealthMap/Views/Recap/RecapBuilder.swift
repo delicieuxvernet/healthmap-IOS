@@ -128,7 +128,14 @@ enum RecapBuilder {
         )))
         slides.append(estPremium ? .suite : .offre)
 
-        return Array(slides.prefix(maxSlides))
+        // Trop long : on retire une interaction, jamais la fin. Coupée par la
+        // queue, la séquence la plus riche (deux signaux de sécurité, quinze
+        // slides) perdait sa dernière page, celle qui porte la sortie.
+        while slides.count > maxSlides,
+              let position = slides.lastIndex(where: { $0.typeName == "interaction" }) {
+            slides.remove(at: position)
+        }
+        return slides
     }
 
     // MARK: - Tri

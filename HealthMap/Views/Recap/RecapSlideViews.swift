@@ -20,8 +20,8 @@ struct RecapSlideView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.spacingMD) {
             switch slide {
-            case .intro(let prenom, let réponses):
-                intro(prenom: prenom, réponses: réponses)
+            case .intro(let prenom, _):
+                intro(prenom: prenom)
             case .score(let valeur, let mot, let insight):
                 score(valeur: valeur, mot: mot, insight: insight)
             case .securite(let message):
@@ -52,28 +52,26 @@ struct RecapSlideView: View {
 
     // MARK: - Ouverture
 
-    private func intro(prenom: String?, réponses: Int) -> some View {
+    private func intro(prenom: String?) -> some View {
         VStack(alignment: .leading, spacing: Theme.spacingSM) {
             KiwiSigne(taille: 52)
                 .recapApparition(0)
 
-            Text(prenom.map { "\($0)," } ?? "C'est prêt.")
-                .dsPolice(30, .bold)
+            Text(Prenom.affichable(prenom).isEmpty
+                 ? "Ton bilan est prêt."
+                 : "\(Prenom.affichable(prenom)), ton bilan est prêt.")
+                .font(.dsGrandTitre)
+                .tracking(DSTracking.grandTitre)
                 .foregroundStyle(Color.dsTexte)
+                .fixedSize(horizontal: false, vertical: true)
                 .recapApparition(1)
 
-            Text(réponses > 0
-                 ? "on a lu tes \(réponses) réponses, une par une."
-                 : "on a lu tout ce que tu nous as dit.")
-                .dsPolice(22, .medium)
-                .foregroundStyle(Color.dsTexte.opacity(0.75))
+            Text("Voici ce que disent tes réponses, un point à la fois.")
+                .font(.dsCorps)
+                .tracking(DSTracking.corps)
+                .foregroundStyle(Color.dsSecondaire)
                 .fixedSize(horizontal: false, vertical: true)
                 .recapApparition(2)
-
-            Text("Voici ce qu'on y a trouvé.")
-                .dsPolice(15)
-                .foregroundStyle(Color.dsSecondaire)
-                .recapApparition(3)
         }
     }
 
@@ -82,14 +80,14 @@ struct RecapSlideView: View {
     private func score(valeur: Int, mot: String, insight: String?) -> some View {
         VStack(alignment: .leading, spacing: Theme.spacingSM) {
             Text("Ton score global")
-                .dsPolice(15, .medium)
+                .font(.dsSousTitreFort)
                 .foregroundStyle(Color.dsSecondaire)
                 .recapApparition(0)
 
             HStack(alignment: .lastTextBaseline, spacing: 4) {
                 RecapCompteur(valeur: valeur, taille: 84, couleur: HealthScale.couleurTexte(for: valeur))
                 Text("/ 100")
-                    .dsPolice(22, .semibold)
+                    .font(.dsHeadline)
                     .foregroundStyle(Color.dsSecondaire)
             }
             // Chiffre décoratif de 84 pt : il grossit jusqu'à AX2 (~130 pt),
@@ -101,7 +99,7 @@ struct RecapSlideView: View {
             .accessibilityLabel("Score global \(valeur) sur 100, \(mot)")
 
             Text(mot)
-                .dsPolice(15, .semibold)
+                .font(.dsSousTitreFort)
                 .foregroundStyle(HealthScale.couleurTexte(for: valeur))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
@@ -110,7 +108,7 @@ struct RecapSlideView: View {
 
             if let insight {
                 Text(insight)
-                    .dsPolice(17, .medium)
+                    .font(.dsCorps)
                     .foregroundStyle(Color.dsTexte)
                     .fixedSize(horizontal: false, vertical: true)
                     .recapApparition(3)
@@ -124,21 +122,21 @@ struct RecapSlideView: View {
         VStack(alignment: .leading, spacing: Theme.spacingSM) {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Color.scoreDeficient)
+                    .foregroundStyle(Color.dsAComblerTexte)
                 Text("À regarder de près")
-                    .dsPolice(15, .semibold)
+                    .font(.dsSousTitreFort)
                     .foregroundStyle(Color.dsAComblerTexte)
             }
             .recapApparition(0)
 
             Text(message)
-                .dsPolice(20, .medium)
+                .font(.dsCorps)
                 .foregroundStyle(Color.dsTexte)
                 .fixedSize(horizontal: false, vertical: true)
                 .recapApparition(1)
 
             Text("Ce point est affiché en entier, et il le restera : on ne réserve jamais un signal de sécurité. Parles-en à un professionnel de santé.")
-                .dsPolice(14)
+                .font(.dsSousTitre)
                 .foregroundStyle(Color.dsSecondaire)
                 .fixedSize(horizontal: false, vertical: true)
                 .recapApparition(2)
@@ -150,24 +148,24 @@ struct RecapSlideView: View {
     private func forces(nourris: Int, insight: String?) -> some View {
         VStack(alignment: .leading, spacing: Theme.spacingSM) {
             Text("Ce que tu fais déjà bien")
-                .dsPolice(15, .medium)
+                .font(.dsSousTitreFort)
                 .foregroundStyle(Color.dsSecondaire)
                 .recapApparition(0)
 
             HStack(alignment: .lastTextBaseline, spacing: 8) {
-                RecapCompteur(valeur: nourris, taille: 72, couleur: .dsAccent)
+                RecapCompteur(valeur: nourris, taille: 72, couleur: .dsCouvertTexte)
                 Text(nourris > 1 ? "besoins déjà nourris" : "besoin déjà nourri")
-                    .dsPolice(20, .semibold)
+                    .font(.dsHeadline)
                     .foregroundStyle(Color.dsTexte)
             }
             .recapApparition(1)
             .accessibilityElement()
-            .accessibilityLabel("\(nourris) besoins déjà nourris")
+            .accessibilityLabel(nourris > 1 ? "\(nourris) besoins déjà nourris" : "1 besoin déjà nourri")
 
             if let insight {
                 Text(insight)
-                    .dsPolice(17)
-                    .foregroundStyle(Color.dsTexte.opacity(0.8))
+                    .font(.dsCorps)
+                    .foregroundStyle(Color.dsTexte)
                     .fixedSize(horizontal: false, vertical: true)
                     .recapApparition(2)
             }
@@ -178,15 +176,15 @@ struct RecapSlideView: View {
 
     private func compte(apports: Int) -> some View {
         VStack(alignment: .leading, spacing: Theme.spacingSM) {
-            Text("Et là où ça coince")
-                .dsPolice(15, .medium)
+            Text("Là où tu peux agir")
+                .font(.dsSousTitreFort)
                 .foregroundStyle(Color.dsSecondaire)
                 .recapApparition(0)
 
             HStack(alignment: .lastTextBaseline, spacing: 8) {
-                RecapCompteur(valeur: apports, taille: 72, couleur: .scoreLow)
+                RecapCompteur(valeur: apports, taille: 72, couleur: .dsAccent)
                 Text("apports à surveiller")
-                    .dsPolice(20, .semibold)
+                    .font(.dsHeadline)
                     .foregroundStyle(Color.dsTexte)
             }
             .recapApparition(1)
@@ -194,8 +192,8 @@ struct RecapSlideView: View {
             .accessibilityLabel("\(apports) apports à surveiller")
 
             Text("On te les montre un par un, avec ce qui les explique.")
-                .dsPolice(16)
-                .foregroundStyle(Color.dsTexte.opacity(0.8))
+                .font(.dsCorps)
+                .foregroundStyle(Color.dsTexte)
                 .fixedSize(horizontal: false, vertical: true)
                 .recapApparition(2)
         }
@@ -206,19 +204,19 @@ struct RecapSlideView: View {
     private func apport(_ apport: ApportRecap) -> some View {
         VStack(alignment: .leading, spacing: Theme.spacingSM) {
             Text("Apport n° \(apport.rang)")
-                .dsPolice(13, .medium)
+                .font(.dsSousTitreFort)
                 .foregroundStyle(Color.dsSecondaire)
                 .recapApparition(0)
 
             // Le NOM est masqué quand c'est réservé ; le statut, lui, reste
             // visible — on masque le contenu, jamais l'existence.
             Text(apport.verrouille ? "Réservé à Premium" : apport.nom)
-                .dsPolice(30, .bold)
+                .font(.dsGrandTitre)
                 .foregroundStyle(apport.verrouille ? Color.dsSecondaire : Color.dsTexte)
                 .recapApparition(1)
 
             Text(apport.mot)
-                .dsPolice(14, .semibold)
+                .font(.dsSousTitreFort)
                 .foregroundStyle(apport.statut.inkColor)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
@@ -243,8 +241,8 @@ struct RecapSlideView: View {
             } else {
                 if let pourquoi = apport.pourquoi {
                     Text(pourquoi)
-                        .dsPolice(16)
-                        .foregroundStyle(Color.dsTexte.opacity(0.85))
+                        .font(.dsCorps)
+                        .foregroundStyle(Color.dsTexte)
                         .fixedSize(horizontal: false, vertical: true)
                         .recapApparition(4)
                 }
@@ -263,37 +261,37 @@ struct RecapSlideView: View {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .foregroundStyle(Color.dsAccent)
-                Text("Ce qui se joue entre deux choses")
-                    .dsPolice(14, .medium)
+                Text("Ce que tes habitudes font ensemble")
+                    .font(.dsSousTitreFort)
                     .foregroundStyle(Color.dsSecondaire)
             }
             .recapApparition(0)
 
             if interaction.verrouille {
-                Text("Une autre interaction t'attend")
-                    .dsPolice(26, .bold)
+                Text("Un autre effet repéré")
+                    .font(.dsGrandTitre)
                     .foregroundStyle(Color.dsSecondaire)
                     .fixedSize(horizontal: false, vertical: true)
                     .recapApparition(1)
 
-                RecapVoile(titre: "Une autre interaction a été repérée, réservée à Premium") {
+                RecapVoile(titre: "Un autre effet entre tes habitudes a été repéré, réservé à Premium") {
                     RecapLignesMasquees(lignes: 2)
                 }
                 .recapApparition(2)
 
-                boutonDeverrouiller("Voir cette interaction")
+                boutonDeverrouiller("Voir cet effet")
                     .recapApparition(3)
             } else {
                 Text(interaction.titre)
-                    .dsPolice(26, .bold)
+                    .font(.dsGrandTitre)
                     .foregroundStyle(Color.dsTexte)
                     .fixedSize(horizontal: false, vertical: true)
                     .recapApparition(1)
 
                 if let detail = interaction.detail {
                     Text(detail)
-                        .dsPolice(17)
-                        .foregroundStyle(Color.dsTexte.opacity(0.85))
+                        .font(.dsCorps)
+                        .foregroundStyle(Color.dsTexte)
                         .fixedSize(horizontal: false, vertical: true)
                         .recapApparition(2)
                 }
@@ -306,18 +304,18 @@ struct RecapSlideView: View {
     private func symptome(_ symptome: SymptomeRecap) -> some View {
         VStack(alignment: .leading, spacing: Theme.spacingSM) {
             Text("Ce que tu ressens")
-                .dsPolice(14, .medium)
+                .font(.dsSousTitreFort)
                 .foregroundStyle(Color.dsSecondaire)
                 .recapApparition(0)
 
             Text(symptome.nom)
-                .dsPolice(28, .bold)
+                .font(.dsGrandTitre)
                 .foregroundStyle(Color.dsTexte)
                 .fixedSize(horizontal: false, vertical: true)
                 .recapApparition(1)
 
             Text("Ces pistes sont parfois associées :")
-                .dsPolice(15)
+                .font(.dsCorps)
                 .foregroundStyle(Color.dsSecondaire)
                 .recapApparition(2)
 
@@ -329,8 +327,8 @@ struct RecapSlideView: View {
                             .frame(width: 6, height: 6)
                             .padding(.top, 7)
                         Text(cause)
-                            .dsPolice(16)
-                            .foregroundStyle(Color.dsTexte.opacity(0.85))
+                            .font(.dsCorps)
+                            .foregroundStyle(Color.dsTexte)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .recapApparition(3 + position)
@@ -344,34 +342,34 @@ struct RecapSlideView: View {
     private func aliments(_ aliments: AlimentsRecap) -> some View {
         VStack(alignment: .leading, spacing: Theme.spacingSM) {
             Text("Par où commencer")
-                .dsPolice(14, .medium)
+                .font(.dsSousTitreFort)
                 .foregroundStyle(Color.dsSecondaire)
                 .recapApparition(0)
 
             Text(aliments.vedette)
-                .dsPolice(30, .bold)
+                .font(.dsGrandTitre)
                 .foregroundStyle(Color.dsTexte)
                 .fixedSize(horizontal: false, vertical: true)
                 .recapApparition(1)
 
             if let detail = aliments.detail {
                 Text(detail)
-                    .dsPolice(17)
-                    .foregroundStyle(Color.dsTexte.opacity(0.85))
+                    .font(.dsCorps)
+                    .foregroundStyle(Color.dsTexte)
                     .fixedSize(horizontal: false, vertical: true)
                     .recapApparition(2)
             }
 
             if aliments.autresVerrouilles > 0 {
-                RecapVoile(titre: "\(aliments.autresVerrouilles) autres recommandations sont réservées à Premium") {
-                    Text("\(aliments.autresVerrouilles) autres recommandations")
-                        .dsPolice(15, .semibold)
+                RecapVoile(titre: "\(autresIdees(aliments.autresVerrouilles)), avec Premium") {
+                    Text(autresIdees(aliments.autresVerrouilles))
+                        .font(.dsSousTitreFort)
                         .foregroundStyle(Color.dsSecondaire)
                     RecapLignesMasquees(lignes: 2)
                 }
                 .recapApparition(3)
 
-                boutonDeverrouiller("Voir les \(aliments.autresVerrouilles) autres")
+                boutonDeverrouiller(aliments.autresVerrouilles > 1 ? "Voir les autres idées" : "Voir l'autre idée")
                     .recapApparition(4)
             }
         }
@@ -384,18 +382,7 @@ struct RecapSlideView: View {
             RecapCartePartage(carte: carte)
                 .recapApparition(0)
 
-            Button(action: onPartager) {
-                HStack(spacing: 8) {
-                    Image(systemName: "square.and.arrow.up")
-                    Text("Partager ma carte")
-                        .dsPolice(16, .semibold)
-                }
-                .foregroundStyle(Color.dsTexte)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .verreClair()
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.healthMapPressed)
+            RecapBoutonClair(titre: "Partager ma carte", icone: "square.and.arrow.up", action: onPartager)
             .recapApparition(1)
         }
     }
@@ -404,41 +391,27 @@ struct RecapSlideView: View {
 
     private var offre: some View {
         VStack(alignment: .leading, spacing: Theme.spacingSM) {
-            Text("Il en reste")
-                .dsPolice(15, .medium)
+            Text("Et ensuite")
+                .font(.dsSousTitreFort)
                 .foregroundStyle(Color.dsSecondaire)
                 .recapApparition(0)
 
             Text("Ton bilan complet t'attend")
-                .dsPolice(28, .bold)
+                .font(.dsGrandTitre)
                 .foregroundStyle(Color.dsTexte)
                 .fixedSize(horizontal: false, vertical: true)
                 .recapApparition(1)
 
-            Text("Les apports qu'on a couverts, ce qui les explique, et le plan pour les combler.")
-                .dsPolice(16)
-                .foregroundStyle(Color.dsTexte.opacity(0.8))
+            Text("Tous tes apports, ce qui les explique, et le plan pour les améliorer.")
+                .font(.dsCorps)
+                .foregroundStyle(Color.dsTexte)
                 .fixedSize(horizontal: false, vertical: true)
                 .recapApparition(2)
 
-            Button(action: onDeverrouiller) {
-                Text("Découvrir Premium")
-                    .dsPolice(16, .bold)
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .verrePrincipal()
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.healthMapPressed)
+            DSCapsuleButton(titre: "Découvrir Premium", hauteur: Verre.hauteurAction) { onDeverrouiller() }
             .recapApparition(3)
 
-            Button(action: onTerminer) {
-                Text("Voir mon bilan")
-                    .dsPolice(15, .semibold)
-                    .foregroundStyle(Color.dsTexte)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
+            RecapBoutonClair(titre: "Voir mon bilan", action: onTerminer)
             .recapApparition(4)
         }
     }
@@ -446,30 +419,22 @@ struct RecapSlideView: View {
     private var suite: some View {
         VStack(alignment: .leading, spacing: Theme.spacingSM) {
             Text("La suite")
-                .dsPolice(15, .medium)
+                .font(.dsSousTitreFort)
                 .foregroundStyle(Color.dsSecondaire)
                 .recapApparition(0)
 
             Text("Tout est ouvert")
-                .dsPolice(28, .bold)
+                .font(.dsGrandTitre)
                 .foregroundStyle(Color.dsTexte)
                 .recapApparition(1)
 
             Text("Ton plan détaillé, tes solutions et tes scans t'attendent dans l'app.")
-                .dsPolice(16)
-                .foregroundStyle(Color.dsTexte.opacity(0.8))
+                .font(.dsCorps)
+                .foregroundStyle(Color.dsTexte)
                 .fixedSize(horizontal: false, vertical: true)
                 .recapApparition(2)
 
-            Button(action: onTerminer) {
-                Text("Voir mon bilan")
-                    .dsPolice(16, .bold)
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .verrePrincipal()
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.healthMapPressed)
+            DSCapsuleButton(titre: "Voir mon bilan", hauteur: Verre.hauteurAction) { onTerminer() }
             .recapApparition(3)
         }
     }
@@ -487,11 +452,11 @@ struct RecapSlideView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(bold)
-                    .dsPolice(15, .semibold)
+                    .font(.dsSousTitreFort)
                     .foregroundStyle(Color.dsTexte)
                 if let rest {
                     Text(rest)
-                        .dsPolice(14)
+                        .font(.dsSousTitre)
                         .foregroundStyle(Color.dsSecondaire)
                 }
             }
@@ -505,19 +470,11 @@ struct RecapSlideView: View {
     }
 
     private func boutonDeverrouiller(_ titre: String) -> some View {
-        Button(action: onDeverrouiller) {
-            HStack(spacing: 8) {
-                Image(systemName: "lock.open.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                Text(titre)
-                    .dsPolice(15, .semibold)
-            }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .verrePrincipal()
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.healthMapPressed)
+        DSCapsuleButton(titre: titre, hauteur: Verre.hauteurAction) { onDeverrouiller() }
+    }
+
+    private func autresIdees(_ nombre: Int) -> String {
+        nombre > 1 ? "\(nombre) autres idées" : "1 autre idée"
     }
 }
 
@@ -586,7 +543,7 @@ struct RecapCartePartage: View {
             }
 
             HStack(spacing: Theme.spacingSM) {
-                chiffre(carte.besoinsNourris, "besoins nourris", .dsAccent)
+                chiffre(carte.besoinsNourris, carte.besoinsNourris > 1 ? "besoins nourris" : "besoin nourri", .dsCouvertTexte)
                 chiffre(carte.apportsARenforcer, "à surveiller", .dsARenforcerTexte)
             }
 
