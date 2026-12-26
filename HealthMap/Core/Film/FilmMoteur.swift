@@ -9,6 +9,12 @@ import Foundation
 // N'importe quel enchaînement marche : chaque plan se dessine seul, les
 // raccords se choisissent d'après le plan d'avant et le plan d'après.
 //
+// Un clip peut manquer dans l'app (leur calcul prend des heures) : la scène se
+// joue alors sur un plan dessiné, `geste`, `cadence` ou `horizon`, avec le même
+// texte et les mêmes chiffres (`remplacant`). Le clip ajouté plus tard dans
+// `Resources/Film` reprend sa place sans toucher au code. Avec tous les clips,
+// aucune valeur ne s'écarte de la référence.
+//
 // Repère : l'origine au centre de l'écran, x et y en largeurs d'écran, y vers
 // le haut. Les angles des anneaux partent de midi, dans le sens des aiguilles.
 
@@ -44,7 +50,14 @@ struct FilmClip: Equatable {
 }
 
 struct FilmColonne: Equatable { let i: Int; let pct: Int; let op, monte, z: Double }
-struct FilmCentre: Equatable { let rang: Int; let pct: Int; let op: Double; var petit = false }
+struct FilmCentre: Equatable {
+    let rang: Int
+    let pct: Int
+    let op: Double
+    var petit = false
+    /// 1 : le besoin est atteint, le chiffre passe au vert.
+    var vert = 0.0
+}
 struct FilmJauge: Equatable { let x, y: Double; let pct: Int; let op, vert: Double }
 
 /// Échelle, x, y, puis les trois rotations en degrés.
@@ -87,6 +100,8 @@ struct FilmSceneMontee { let scene: FilmScene; let t: Double; let i: Int; var fi
 
 struct FilmPlan {
     let v: String
+    /// Le clip demandé n'est pas dans l'app : ce plan le remplace.
+    let secours: Bool
     let estFin: Bool
     var s: [FilmSceneMontee]
     let t0: Double
@@ -123,7 +138,19 @@ struct FilmMoteur {
     ]
     static let tunnels: Set<String> = ["vaisseau", "transit"]
     /// 0 : les anneaux de face ; 1 : l'anneau est devenu l'horizon.
-    static let plongee: [String: Double] = ["aube": 1, "anneaux": 0, "zoom": 0, "horizon": 1, "saisons": 1, "soleil": 1, "complement": 0]
+    static let plongee: [String: Double] = ["aube": 1, "anneaux": 0, "zoom": 0, "horizon": 1, "saisons": 1, "soleil": 1, "complement": 0, "cadence": 0, "geste": 0]
+    /// L'anneau d'un seul apport, de face, à sa taille.
+    static let deFace: Set<String> = ["complement", "cadence", "geste"]
+
+    /// L'animation qui joue une scène avec les clips présents. Un geste garde
+    /// toujours sa jauge : le clip de son second aliment s'il est là, sinon
+    /// l'anneau qui se remplit. « Pourquoi c'est important » se lit sur
+    /// l'anneau qui tourne au même pas ; le reste, sur l'horizon.
+    static func remplacant(_ scene: FilmScene, _ clips: Set<String>) -> String {
+        if plongee[scene.visuel] != nil || clips.contains(scene.visuel) { return scene.visuel }
+        if scene.de != nil, scene.a != nil { return scene.familles?.first(where: { clips.contains($0) && filmes[$0]?.j != nil }) ?? "geste" }
+        return tunnels.contains(scene.visuel) ? "cadence" : "horizon"
+    }
 
     let scenes: [FilmSceneMontee]
     let plans: [FilmPlan]
@@ -142,10 +169,7 @@ struct FilmMoteur {
 
     init(_ film: FilmBilan, reperes: [String: [[Double]]], clips: Set<String> = Set(FilmMoteur.filmes.keys)) {
         self.clips = clips
-        // Une animation que cette version n'a pas : l'horizon, qui va avec tout.
-        let S = film.scenes.map { scene -> (FilmScene, String) in
-            (scene, Self.plongee[scene.visuel] != nil || clips.contains(scene.visuel) ? scene.visuel : "horizon")
-        }
+        let S = film.scenes.map { scene -> (FilmScene, String) in (scene, Self.remplacant(scene, clips)) }
         let anneaux = film.scenes[1].anneaux ?? []
         var t = 0.0
         var plans: [FilmPlan] = []
@@ -153,12 +177,12 @@ struct FilmMoteur {
             let montee = FilmSceneMontee(scene: scene, t: t, i: i)
             t += scene.d
             let fin = i == S.count - 1
-            if let dernier = plans.last, dernier.v == visuel, !fin, dernier.s[0].scene.apport == scene.apport {
+            if let dernier = plans.last, dernier.v == visuel, visuel != "geste", !fin, dernier.s[0].scene.apport == scene.apport {
                 plans[plans.count - 1].s.append(montee)
                 plans[plans.count - 1].t1 = t
             } else {
                 let rang = scene.apport.flatMap { id in anneaux.firstIndex { $0.id == id } } ?? 0
-                plans.append(FilmPlan(v: visuel, estFin: fin, s: [montee], t0: montee.t, t1: t, rang: rang, n: plans.count, film: Self.filmes[visuel]))
+                plans.append(FilmPlan(v: visuel, secours: visuel != scene.visuel, estFin: fin, s: [montee], t0: montee.t, t1: t, rang: rang, n: plans.count, film: Self.filmes[visuel]))
             }
         }
         let finPhrase = film.scenes[film.scenes.count - 1].phrase[0]
@@ -190,7 +214,7 @@ struct FilmMoteur {
     /// Le second aliment d'un geste, quand il a son propre clip.
     private func second(_ p: FilmPlan) -> String? {
         let L = p.s[0].scene.familles ?? []
-        guard L.count > 1, p.v != "droplet", L[1] != L[0], clips.contains(L[1]) else { return nil }
+        guard L.count > 1, p.v != "droplet", L[1] != L[0], L[1] != p.v, clips.contains(L[1]) else { return nil }
         return L[1]
     }
 
@@ -436,6 +460,7 @@ struct FilmMoteur {
     private func dessine(_ p: FilmPlan, _ t: Double, _ E: inout FilmEtat) {
         let av = avant(p), ap = apres(p), T0 = p.t0, T1 = p.t1
         chiffres(p, t, &E)
+        if p.v == "geste" { compte(p, t, &E) }
         if t < T0 - 0.62 || t > T1 + 1.3 { return }
         // Deux plans dessinés qui se suivent sont un seul mouvement : c'est
         // celui du moment qui s'en charge.
@@ -447,7 +472,7 @@ struct FilmMoteur {
 
         // La plongée : z = 0, les anneaux de face ; z = 1, l'horizon.
         let zav = court ? 1 : (av != nil && !apresFilm ? (Self.plongee[av!.v] ?? 1) : hz)
-        let fen: (Double, Double) = p.v == "anneaux" ? (-0.45, 0.75) : (court ? (0.05, 1.25) : (p.v == "complement" ? (-0.15, 1.0) : (-0.1, 1.05)))
+        let fen: (Double, Double) = p.v == "anneaux" ? (-0.45, 0.75) : (court ? (0.05, 1.25) : (Self.deFace.contains(p.v) ? (-0.15, 1.0) : (-0.1, 1.05)))
         let z = fMel(zav, hz, fDs(t, T0 + fen.0, T0 + fen.1))
         let app = apresFilm ? fDs(t, T0 - 0.1, T0 + 0.55) : 1
         var dis = 1.0
@@ -470,11 +495,11 @@ struct FilmMoteur {
             yf = fMel(Self.horizonY, Self.saisonsY, fDs(t, T0 - 0.2, T0 + 0.9))
         }
         let yh = court ? fMel(Self.solY, yf, fDs(t, T0 - 0.1, T0 + 1.3)) : yf
-        let suite = p.estFin && av?.v == "complement"
+        let suite = p.estFin && av.map { Self.deFace.contains($0.v) } ?? false
 
         // L'anneau principal
         let chap = p.s[0].scene.apport != nil ? r : (suite ? av!.rang : 0)
-        let prec = p.v == "zoom" && av != nil && (av!.v == "complement" || apresFilm)
+        let prec = p.v == "zoom" && av != nil && (Self.deFace.contains(av!.v) || apresFilm)
         func recul(_ q: FilmPlan) -> Double { 1 + 0.026 * max(0, t - q.t0 - 0.4) }
         var avance = 1.0
         if p.v == "anneaux" {
@@ -484,6 +509,8 @@ struct FilmMoteur {
             avance = fMel(base, grandi(p, t), fDs(t, T0 - 0.05, T0 + 0.9))
         } else if p.v == "complement" || suite {
             avance = 1
+        } else if Self.deFace.contains(p.v) {
+            if let av, av.v == "zoom" { avance = fMel(grandi(av, t), 1, fDs(t, T0 - 0.5, T0 + 0.9)) }
         } else if let av, av.v == "zoom" {
             avance = grandi(av, t)
         } else if let av, av.v == "anneaux" {
@@ -493,8 +520,8 @@ struct FilmMoteur {
         let cy = fMel(Self.centreY + Rh, yh, z) - R, kh = fDs(z, 0.25, 0.95)
         let th = fMel(0.0110, 0.0009, fDou(z * 1.15)), pc = part(chap)
 
-        if p.v == "complement" || suite {
-            complement(suite ? av! : p, t, &E, R: R, cy: cy, th: th, z: z, I: I)
+        if Self.deFace.contains(p.v) || suite {
+            face(suite ? av! : p, t, &E, R: R, cy: cy, th: th, z: z, I: I)
         } else {
             anneaux(p, t, &E, chap: chap, prec: prec, avance: avance, s: s, R: R, cy: cy, th: th, z: z, kh: kh, pc: pc, I: I, dis: dis)
         }
@@ -541,17 +568,19 @@ struct FilmMoteur {
                 if k > 0.002 { anneau(&E, 0, cy, Self.rayons[i] * avance * s, th, tour(i), v, k * fBorne(v * 40), k, Self.teintes[i]) }
             }
         }
-        if prec, let av, av.rang != p.rang, av.v == "complement" || (av.film?.j != nil && t >= T0) {
+        if prec, let av, av.rang != p.rang, Self.deFace.contains(av.v) || (av.film?.j != nil && t >= T0) {
             // L'apport d'avant recule et s'efface.
-            let cp = av.v == "complement", g = cp ? fDs(t, T0 - 0.1, T0 + 0.6) : fDs(t, T0, T0 + 0.7)
+            let cp = Self.deFace.contains(av.v), g = cp ? fDs(t, T0 - 0.1, T0 + 0.6) : fDs(t, T0, T0 + 0.7)
             let q = cp ? [0, Self.centreY] : foyer(av, t)
-            let d = (cp ? av.s[0].scene.de : av.s[av.s.count - 1].scene.a).map { $0 / 100 } ?? 0
+            var d = av.v == "cadence" ? part(av.rang) : 0
+            if let niveau = av.v == "complement" ? av.s[0].scene.de : av.s[av.s.count - 1].scene.a { d = niveau / 100 }
+            let atteint: Double = av.v == "geste" && d >= 0.95 ? 1 - g : 0
             let Rp = fMel(cp ? Self.rayons[av.rang] : Self.rayonJauge, Self.rayons[av.rang] * 1.16, g)
             let x = fMel(q[0], 0, g), y = fMel(q[1], Self.centreY, g), e = fMel(cp ? 0.0110 : 0.0080, 0.0110, g)
             let reprise: Double = ap != nil && ap?.film == nil ? 1 - fDs(t, T1 - 0.95, T1 - 0.5) : 1   // le plan suivant n'a pas cet anneau
             let o = (1 - 0.82 * g) * dis * reprise
-            anneau(&E, x, y, Rp, e, 0, fMel(d, part(av.rang), g), o, o, Self.teintes[av.rang])
-            if cp { anneau(&E, x, y, Rp, e, -d * Self.tour, 0.9999 - d, 0.62 * (1 - g) * dis, 0, Self.plein) }
+            anneau(&E, x, y, Rp, e, 0, fMel(d, part(av.rang), g), o, o, teinte(Self.teintes[av.rang], Self.vert, atteint))
+            if av.v == "complement" { anneau(&E, x, y, Rp, e, -d * Self.tour, 0.9999 - d, 0.62 * (1 - g) * dis, 0, Self.plein) }
         }
         if zoom, !flou {
             let k = fSeg(t, T0 + 0.55, T1 + (ap?.film != nil ? 0.1 : -0.5))
@@ -569,9 +598,7 @@ struct FilmMoteur {
             let q = ap != nil ? 1 - fDs(t, T1 - 0.5, T1 - 0.1) : 1
             E.soleil = SIMD4(0, yh + fMel(-0.06, 0.010, fOut(deb / 1.5)) + 0.016 * deb, 0.0235, q)
         } else if p.v == "horizon" {
-            let T2 = p.s.count > 1 ? p.s[1].t : T1
-            let y = fMel(fMel(-0.05, 0.062, fDs(t, T0 + 0.95, T0 + 2.15)), -0.03, fDs(t, T2 + 0.1, T2 + 1.5))
-            E.soleil = SIMD4(0, yh + y, 0.0235, fDs(t, T0 + 0.8, T0 + 1.4) * fMel(1, 0.55, fDs(t, T2 + 0.4, T2 + 1.5)) * I)
+            E.soleil = seLeve(p, t, yh: yh, I: I)
         } else if p.v == "soleil" {
             let l = fDs(t, T0 - 0.1, T0 + 1.5)
             E.soleil = SIMD4(0, yh + fMel(-0.02, 0.20, l) + 0.012 * (t - T0), fMel(0.0235, 0.046, l), I * fDs(t, T0 - 0.1, T0 + 0.5))
@@ -585,10 +612,26 @@ struct FilmMoteur {
         // Le soleil d'avant rejoint le nouveau, ou s'efface.
         let cherche = flou && av?.v == "zoom" && p.v != "zoom"
         var vient: [Double]?
-        if let av, av.v == "soleil" { vient = midi(av, t) } else if court { vient = [0.055, Self.solY + 0.085, 0.0317] } else if cherche { vient = [0, Self.centreY, 0.034] }
+        var force: Double = cherche ? 0.8 : 1
+        // L'horizon qui remplace un clip est suivi de plans qui n'ont pas de
+        // soleil : le sien s'efface au lieu de disparaître d'un coup.
+        var couche = false
+        if let av, av.v == "soleil" {
+            vient = midi(av, t)
+        } else if court {
+            vient = [0.055, Self.solY + 0.085, 0.0317]
+        } else if cherche {
+            vient = [0, Self.centreY, 0.034]
+        } else if let av, av.v == "horizon", av.secours, p.v != "horizon", p.v != "saisons" {
+            let s = seLeve(av, t, yh: Self.horizonY, I: 1)
+            vient = [s.x, s.y, s.z]
+            force = s.w
+            couche = true
+        }
         if let vient {
             let g = fDs(t, T0 - 0.5 + (court ? 0.4 : 0), T0 + 0.6)
-            let w = (cherche ? 0.8 : 1) * (1 - g) * (court ? fDs(t, T0 - 0.56, T0 - 0.46) : I)
+            let reste = couche ? 1 - fDs(t, T0 - 0.45, T0 + 0.15) : 1 - g
+            let w = force * reste * (court ? fDs(t, T0 - 0.56, T0 - 0.46) : I)
             let a = E.soleil
             if a.w > 0, (Self.plongee[p.v] ?? 0) > 0 {
                 E.soleil = SIMD4(fMel(vient[0], a.x, g), fMel(vient[1], a.y, g), fMel(vient[2], a.z, g), max(a.w, w))
@@ -599,6 +642,14 @@ struct FilmMoteur {
         if flou, p.v == "zoom" {
             E.soleil = SIMD4(0, Self.centreY, 0.034, 0.8 * fDs(t, T0 + 0.4, T0 + 1.1) * (ap?.film != nil ? 1 - fDs(t, T1 - 0.5, T1 - 0.1) : 1))
         }
+    }
+
+    /// Le soleil de l'horizon : il se lève, puis redescend à la seconde phrase.
+    private func seLeve(_ p: FilmPlan, _ t: Double, yh: Double, I: Double) -> SIMD4<Double> {
+        let T0 = p.t0, T2 = p.s.count > 1 ? p.s[1].t : p.t1
+        let y = fMel(fMel(-0.05, 0.062, fDs(t, T0 + 0.95, T0 + 2.15)), -0.03, fDs(t, T2 + 0.1, T2 + 1.5))
+        let presence = fDs(t, T0 + 0.8, T0 + 1.4) * fMel(1, 0.55, fDs(t, T2 + 0.4, T2 + 1.5)) * I
+        return SIMD4<Double>(0, yh + y, 0.0235, presence)
     }
 
     /// La course du soleil au-dessus de Paris, de juin à décembre.
@@ -648,6 +699,58 @@ struct FilmMoteur {
         }
     }
 
+    // MARK: L'anneau d'un seul apport, de face
+
+    private func face(_ p: FilmPlan, _ t: Double, _ E: inout FilmEtat, R: Double, cy: Double, th: Double, z: Double, I: Double) {
+        switch p.v {
+        case "geste": geste(p, t, &E, R: R, cy: cy, th: th, z: z, I: I)
+        case "cadence": cadence(p, t, &E, R: R, cy: cy, th: th, z: z, I: I)
+        default: complement(p, t, &E, R: R, cy: cy, th: th, z: z, I: I)
+        }
+    }
+
+    /// Un geste sans clip : l'anneau de l'apport se remplit de `de` à `a`, un
+    /// palier par aliment. Rend la valeur, la part de vert (besoin atteint) et
+    /// l'éclat de la comète qui mène le remplissage.
+    private func valeurDuGeste(_ p: FilmPlan, _ t: Double) -> (v: Double, vert: Double, eclat: Double) {
+        let s = p.s[0].scene, u = t - p.t0, D = p.t1 - p.t0
+        let d0 = (s.de ?? 0) / 100, d1 = (s.a ?? 0) / 100, L = s.paliers ?? []
+        let a = 1.1, b = max(a + 0.6, min(D - 1.1, L.count > 1 ? 9 : 3.4))
+        var v = fMel(d0, d1, fDs(u, a, b))
+        if L.count > 1 {
+            let m = min(d1, d0 + L[0] / 100)
+            v = d0 + (m - d0) * fDs(u, a, fMel(a, b, 0.42)) + (d1 - m) * fDs(u, fMel(a, b, 0.58), b)
+        }
+        let vert = d1 >= 0.95 ? fBorne((v - 0.90) / 0.05) : 0
+        return (v, vert, fDs(u, a - 0.1, a + 0.3) * (1 - fDs(u, b - 0.3, b + 0.2)))
+    }
+
+    private func geste(_ p: FilmPlan, _ t: Double, _ E: inout FilmEtat, R: Double, cy: Double, th: Double, z: Double, I: Double) {
+        let q = valeurDuGeste(p, t)
+        let couleur = teinte(teinte(Self.teintes[p.rang], Self.vert, q.vert), Self.orange, z)
+        anneau(&E, 0, cy, R, th, q.v * Double.pi * z, q.v, I * (1 - 0.75 * z) * fBorne(q.v * 40), I * (1 - z), couleur)
+        comete(&E, 0, cy, R, th * 1.05, q.v, 1.4 * q.eclat * I * (1 - z), FilmTeinte(2.6, 2.0, 1.3))
+    }
+
+    /// Le pourcentage d'un geste sans clip, au centre de son anneau.
+    private func compte(_ p: FilmPlan, _ t: Double, _ E: inout FilmEtat) {
+        guard t >= p.t0, t <= p.t1 + 0.1 else { return }
+        let q = valeurDuGeste(p, t)
+        let op = fDs(t, p.t0 + 0.55, p.t0 + 1) * (1 - fDs(t, p.t1 - 0.45, p.t1 - 0.1))
+        E.centre = FilmCentre(rang: p.rang, pct: arrondi(100 * q.v), op: op, vert: q.vert)
+    }
+
+    /// « Pourquoi c'est important », sans clip : deux lueurs opposées tournent
+    /// au même pas sur l'anneau de l'apport.
+    private func cadence(_ p: FilmPlan, _ t: Double, _ E: inout FilmEtat, R: Double, cy: Double, th: Double, z: Double, I: Double) {
+        let v = flou ? 0.16 : part(p.rang), tour = (t - p.t0) / 2.4, film = apres(p)?.film != nil
+        // Les lueurs s'éteignent avant que le cercle du plan suivant s'ouvre.
+        let sortie = fDs(t, p.t1 - (film ? 0.65 : 1), p.t1 - (film ? 0.2 : 0.55))
+        let eclat = 0.85 * fDs(t, p.t0 + 0.8, p.t0 + 1.5) * (1 - sortie) * I * (1 - z)
+        anneau(&E, 0, cy, R, th, v * Double.pi * z, v, I * (1 - 0.75 * z), I * (1 - z), teinte(Self.teintes[p.rang], Self.orange, z))
+        for depart in [0, 0.5] { comete(&E, 0, cy, R, th * 0.9, tour + depart, eclat, FilmTeinte(2.2, 1.35, 0.65)) }
+    }
+
     /// « Et pour le reste ? » : la jauge du repas revient au centre, puis se ferme.
     private func complement(_ p: FilmPlan, _ t: Double, _ E: inout FilmEtat, R: Double, cy: Double, th: Double, z: Double, I: Double) {
         let av = avant(p), film = av?.film?.j != nil
@@ -672,10 +775,11 @@ struct FilmMoteur {
         let R3 = Self.rayons[2], s = fLogm(1, Self.rayonHorizon / R3, z), cy = fMel(Self.centreY + R3, Self.horizonY + 0.02, z) - R3 * s
         let kh = fDs(z, 0.25, 0.95), th = fMel(0.0110, 0.0009, fDou(z * 1.15)), g = 1 - fDs(z, 0.05, 0.5)
         let bat = 1 + 0.35 * sin(max(0, t - T0 - 0.85) * 6) * (1 - z)
-        // après un complément, son anneau passe la main
-        if let av = avant(p), av.v == "complement" {
+        // après un complément ou un geste, son anneau passe la main
+        let av = avant(p)
+        if let av, Self.deFace.contains(av.v) {
             let n = E.anneaux.count
-            complement(av, t, &E, R: Self.rayons[av.rang], cy: Self.centreY, th: 0.0110, z: 0, I: 1)
+            face(av, t, &E, R: Self.rayons[av.rang], cy: Self.centreY, th: 0.0110, z: 0, I: 1)
             for i in n..<E.anneaux.count { E.anneaux[i].eclat *= 1 - a; E.anneaux[i].piste *= 1 - a }
         }
         E.nuit = max(E.nuit, a)
@@ -685,7 +789,9 @@ struct FilmMoteur {
         E.etendue = fMel(0.4, 0.66, fDs(t, Rf, p.t1))
         let lv = 0.72 * fOut((t - Rf + 0.1) / 1.8) + 0.28 * fSeg(t, Rf, p.t1)
         E.soleil = SIMD4(0, Self.horizonY + 0.02 + fMel(-0.05, 0.135, lv), 0.0235 + 0.014 * lv, fDs(t, Rf - 0.1, Rf + 0.5))
-        E.centre = FilmCentre(rang: 2, pct: arrondi(100 * part(2)), op: fDs(t, T0 + 0.5, T0 + 0.85) * (1 - fDs(z, 0.02, 0.25)), petit: true)
+        let op = fDs(t, T0 + 0.5, T0 + 0.85) * (1 - fDs(z, 0.02, 0.25))
+        // le chiffre du geste finit de s'effacer avant que celui-ci arrive
+        if av?.v != "geste" || op > 0 { E.centre = FilmCentre(rang: 2, pct: arrondi(100 * part(2)), op: op, petit: true) }
     }
 
     // MARK: La caméra : un but par plan ; elle y part vite, puis glisse jusqu'au suivant
@@ -703,6 +809,8 @@ struct FilmMoteur {
         "coureuse": [[-0.6, 1], [1.5, 1.001]],
         "egg": [[-0.15, 1, 0, 0, 0, 0, -1.4], [1.7, 1.10, 0, 0.012, 0, 0, 0.8]],
         "complement": [[0.35, 1, 0, 0, 24, 0, 14], [1.7, 1.07]],
+        "cadence": [[0.35, 1, 0, 0, 22, 0, -12], [1.8, 1.06]],
+        "geste": [[0.10, 1.02, 0, 0, 10, -12, 0], [1.3, 1.06]],
         "goutte": [[0.1, 1, 0, -0.09]],
         "goutte2": [[-0.1, 1.13, 0, -0.05, 0, 0, -1.2]],
         "assiettes": [[-0.1, 1.12, 0, 0, 0, 0, 1.4], [0.9, 1.0]],

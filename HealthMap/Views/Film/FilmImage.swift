@@ -32,7 +32,7 @@ struct FilmToile: Equatable {
 
     /// De combien l'image descend sur un écran trapu pour ne pas toucher le
     /// texte, en unités de maquette pour un iPhone SE (`decale`, moteur.js).
-    private static let descend = ["saisons": 110.0, "complement": 110, "goutte": 110, "coureuse": 30, "egg": 20]
+    private static let descend = ["saisons": 110.0, "complement": 110, "geste": 110, "cadence": 110, "goutte": 110, "coureuse": 30, "egg": 20]
 
     /// Le cadre de cette image sur cet écran. Sur un iPhone plus trapu, elle
     /// glisse plan par plan : vers le bas pour laisser la place au texte, vers
@@ -188,7 +188,7 @@ struct FilmImage<Clip: View, Ciel: View>: View {
     private func centre(_ c: FilmCentre) -> some View {
         if anneau(c.rang) != nil {
             VStack(spacing: 0) {
-                chiffre(c.pct, FilmTeintes.anneau(c.rang))
+                chiffre(c.pct, c.vert > 0.5 ? FilmTeintes.atteint : FilmTeintes.anneau(c.rang))
                 if !c.petit { legende(sous) }
             }
             .scaleEffect(c.petit ? 1 : 1.45)

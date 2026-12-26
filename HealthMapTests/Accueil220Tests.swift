@@ -1,0 +1,125 @@
+import SwiftUI
+import XCTest
+@testable import HealthMap
+
+/// Le film de fin de questionnaire se joue en entier avec les clips présents.
+///
+/// Des clips manquent encore (leur calcul prend des heures). Ces tests prennent
+/// les dix-sept films de référence, qui couvrent tous les parcours, et les
+/// jouent image par image avec ce que l'app embarque vraiment.
+final class Accueil220FilmTests: XCTestCase {
+
+    private struct Reference: Decodable {
+        struct Film: Decodable { let film: FilmBilan }
+        let films: [Film]
+    }
+
+    private func films() throws -> [FilmBilan] {
+        let bundle = Bundle(for: Accueil220FilmTests.self)
+        let url = try XCTUnwrap(bundle.url(forResource: "film-moteur", withExtension: "json", subdirectory: "Fixtures")
+            ?? bundle.url(forResource: "film-moteur", withExtension: "json"))
+        return try JSONDecoder().decode(Reference.self, from: Data(contentsOf: url)).films.map(\.film)
+    }
+
+    /// Ce que l'image a de plus lumineux : un clip, un anneau, l'horizon ou le soleil.
+    private func lumiere(_ e: FilmEtat) -> Double {
+        let clips = e.clips.map(\.op).max() ?? 0
+        let anneaux = e.anneaux.map { $0.eclat + $0.piste }.max() ?? 0
+        return max(clips, anneaux, e.horizon.w, e.soleil.w)
+    }
+
+    /// Chaque parcours, du premier mot au bouton, avec les seuls clips de l'app :
+    /// aucun clip réclamé qui n'existe pas, aucune image noire, aucun à-coup.
+    func testChaqueParcoursSeJoueEnEntierAvecLesClipsPresents() throws {
+        let presents = FilmRessources.clips
+        XCTAssertFalse(presents.isEmpty, "Aucun clip dans l'app")
+        for (n, film) in try films().enumerated() {
+            let moteur = FilmMoteur(film, reperes: FilmRessources.reperes, clips: presents)
+            XCTAssertEqual(moteur.scenes.count, film.scenes.count, "film \(n) : une scène manque")
+            XCTAssertEqual(moteur.duree, film.scenes.reduce(0) { $0 + $1.d }, accuracy: 1e-6, "film \(n) : la durée change")
+            XCTAssertEqual(FilmTextes(moteur).blocs.count,
+                           FilmTextes(FilmMoteur(film, reperes: FilmRessources.reperes)).blocs.count, "film \(n) : un texte manque")
+            var avant: FilmEtat?
+            for t in stride(from: 0.0, through: moteur.duree + 1, by: 1.0 / 60) {
+                let e = moteur.etat(a: t), ou = "film \(n) à \(t) s"
+                for clip in e.clips where !presents.contains(clip.nom) { return XCTFail("\(ou) : \(clip.nom) n'est pas dans l'app") }
+                // Le fondu d'ouverture part du noir, exprès.
+                if t > 0.25, lumiere(e) < 0.3 { return XCTFail("\(ou) : image noire") }
+                if let avant {
+                    if abs(e.soleil.w - avant.soleil.w) > 0.45 { return XCTFail("\(ou) : le soleil saute") }
+                    if abs(e.horizon.w - avant.horizon.w) > 0.3 { return XCTFail("\(ou) : l'horizon saute") }
+                    if abs((e.centre?.op ?? 0) - (avant.centre?.op ?? 0)) > 0.3 { return XCTFail("\(ou) : le chiffre saute") }
+                }
+                avant = e
+            }
+        }
+    }
+
+    /// Un geste sans son clip montre quand même son résultat, « de 45 % à 70 % ».
+    func testUnGesteSansClipMontreSonResultat() throws {
+        var gestes = 0
+        for film in try films() {
+            let moteur = FilmMoteur(film, reperes: FilmRessources.reperes, clips: [])
+            for plan in moteur.plans where plan.v == "geste" {
+                gestes += 1
+                let scene = plan.s[0].scene
+                let a = try XCTUnwrap(scene.a)
+                let lu = try XCTUnwrap(moteur.etat(a: plan.t1 - 0.6).centre)
+                XCTAssertEqual(lu.pct, Int(a.rounded()), "\(scene.phrase)")
+                XCTAssertGreaterThan(lu.op, 0.8)
+                XCTAssertEqual(lu.vert > 0.5, a >= 95, "Le vert dit « besoin atteint », rien d'autre")
+            }
+        }
+        XCTAssertGreaterThan(gestes, 10)
+    }
+
+    /// Un clip ajouté plus tard reprend sa place sans changer le code.
+    func testUnClipAjouteReprendSaPlace() throws {
+        let tous = Set(FilmMoteur.filmes.keys)
+        for clip in tous {
+            for film in try films() {
+                for scene in film.scenes where scene.visuel == clip {
+                    XCTAssertNotEqual(FilmMoteur.remplacant(scene, tous.subtracting([clip])), clip)
+                    XCTAssertEqual(FilmMoteur.remplacant(scene, [clip]), clip)
+                }
+            }
+        }
+        for film in try films() {
+            let complet = FilmMoteur(film, reperes: FilmRessources.reperes)
+            XCTAssertFalse(complet.plans.contains(where: \.secours), "Avec tous les clips, rien n'est remplacé")
+        }
+    }
+
+    /// VoiceOver dit la jauge que l'image montre.
+    func testLaJaugeDUnGesteSeLit() throws {
+        let json = """
+        {"version": 1, "scenes": [
+          {"visuel": "aube", "phrase": ["Bonjour"], "d": 3},
+          {"visuel": "anneaux", "phrase": ["Trois besoins"], "d": 4, "anneaux": [{"id": "fiber", "nom": "Fibres", "pct": 45}]},
+          {"visuel": "leafygreen", "apport": "fiber", "phrase": ["Ajoute des lentilles"], "d": 5, "de": 45, "a": 70}
+        ]}
+        """
+        let film = try JSONDecoder().decode(FilmBilan.self, from: Data(json.utf8))
+        XCTAssertTrue(film.estJouable)
+        XCTAssertTrue(film.scenes[2].enClair.contains("De 45 % à 70 % de tes besoins."), film.scenes[2].enClair)
+    }
+
+    /// Une réponse que le moteur ne sait pas dessiner est refusée, elle ne ferme pas l'app.
+    func testUnFilmHorsCadreNeSeJouePas() throws {
+        func film(_ anneaux: String, premiere: String = "aube") throws -> FilmBilan {
+            let json = """
+            {"version": 1, "scenes": [
+              {"visuel": "\(premiere)", "phrase": ["Bonjour"], "d": 3},
+              {"visuel": "anneaux", "phrase": ["Tes besoins"], "d": 4, "anneaux": [\(anneaux)]},
+              {"visuel": "aube", "phrase": ["À toi"], "d": 4}
+            ]}
+            """
+            return try JSONDecoder().decode(FilmBilan.self, from: Data(json.utf8))
+        }
+        let un = #"{"id": "a", "nom": "Fer", "pct": 40}"#
+        XCTAssertTrue(try film(un).estJouable)
+        XCTAssertFalse(try film([un, un, un, un].joined(separator: ",")).estJouable, "Quatre anneaux")
+        XCTAssertFalse(try film(#"{"id": "a", "nom": "Fer", "pct": 140}"#).estJouable, "Plus de 100 %")
+        XCTAssertFalse(try film(un, premiere: "anneaux").estJouable, "Deux constats")
+    }
+}
