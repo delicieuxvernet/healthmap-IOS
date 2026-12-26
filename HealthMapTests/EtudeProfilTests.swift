@@ -28,7 +28,8 @@ final class EtudeProfilTests: XCTestCase {
     func testLaReponseDuServeurSeLitEnEntier() throws {
         let bilan = try bilanDeLea()
         XCTAssertTrue(bilan.isValidV2)
-        XCTAssertFalse(bilan.attendSonEtude)
+        // Cet exemple date du 23 décembre, avant les garde-fous : il se redemande.
+        XCTAssertTrue(bilan.attendSonEtude)
 
         let etude = try XCTUnwrap(bilan.etude)
         XCTAssertNil(etude.avis)
@@ -76,8 +77,21 @@ final class EtudeProfilTests: XCTestCase {
         XCTAssertTrue(LectureEtude.gestesDuPlan(ancien.etude).isEmpty)
         let fer = try apport("iron", dans: ancien)
         XCTAssertTrue(LectureEtude.causes(fer.etude, preuves: fer.preuves).isEmpty)
+        // Neuf bilans portent « v2.1 » : le serveur sait aussi les relire.
+        XCTAssertTrue(try lire(#"{"meta": {"schema_version": "v2.1"}}"#).attendSonEtude)
         // Un format plus ancien se garde tel quel : le serveur referait tout.
         XCTAssertFalse(try lire(#"{"meta": {"schema_version": "v1"}}"#).attendSonEtude)
+    }
+
+    func testUneEtudeDAvantLesGardeFousSeRedemande() throws {
+        func attend(_ version: String) throws -> Bool {
+            try lire(#"{"etude": {"version": "\#(version)"}, "meta": {"schema_version": "v2.0"}}"#).attendSonEtude
+        }
+        XCTAssertTrue(try attend("2026-12-22.3"))
+        XCTAssertFalse(try attend(AIAnalysisV2.etudeMinimale))
+        // Les plus récentes, dixième du jour comprise, ne se redemandent pas.
+        XCTAssertFalse(try attend("2026-12-26.10"))
+        XCTAssertFalse(try attend("2027-01-04.1"))
     }
 
     func testDesChampsDUnAutreTypeNeCassentRien() throws {
