@@ -193,6 +193,13 @@ struct PlanSemaineView: View {
             .animation(reduire ? nil : Animation.kiwiVif, value: idee.id)
             .kiwiEntrance(1)
             autresIdees(idee, idees: idees).kiwiEntrance(2)
+        } else {
+            DSEtatVide(icone: "fork.knife",
+                       titre: "Pas d'idée de repas pour l'instant",
+                       texte: "Aucune de nos recettes ne convient à coup sûr à ton profil. Ton plan, lui, reste là : regarde ce qui relie tes apports.",
+                       bouton: "Comprendre mon plan",
+                       action: comprendre)
+                .kiwiEntrance(1)
         }
         if gestesReserves > 0 {
             DSRappelPremium(titre: titreDuRappel,
