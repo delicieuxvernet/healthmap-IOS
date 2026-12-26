@@ -427,7 +427,7 @@ struct EditProfileView: View {
 
     /// Écrit la réponse d'un champ dans le profil. Une valeur pour un champ
     /// simple, la liste entière pour un choix multiple.
-    static func appliquer(_ fieldId: String, _ valeur: [String], a p: inout UserProfile) {
+    nonisolated static func appliquer(_ fieldId: String, _ valeur: [String], a p: inout UserProfile) {
         let simple = valeur.first ?? ""
         switch fieldId {
         case "firstName": p.firstName = simple

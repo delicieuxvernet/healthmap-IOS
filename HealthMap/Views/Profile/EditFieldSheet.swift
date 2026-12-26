@@ -108,7 +108,7 @@ struct EditFieldSheet: View {
         // se lit « 74,5 ».
         if case .decimal = field.kind { depart = premier.replacingOccurrences(of: ".", with: ",") }
         // D'anciens profils portent « 45.0 » pour un nombre entier.
-        if case .number = field.kind, let valeur = SaisieProfil.nombre(premier) {
+        if case .number = field.kind, let valeur = SaisieProfil.nombre(premier), abs(valeur) < 100_000 {
             depart = String(Int(valeur.rounded()))
         }
         _texte = State(initialValue: depart)

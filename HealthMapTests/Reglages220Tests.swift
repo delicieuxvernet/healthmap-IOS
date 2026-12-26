@@ -70,6 +70,15 @@ final class Reglages220Tests: XCTestCase {
         XCTAssertEqual(TexteAchat.gratuit("1 jour"), "1 jour gratuit")
     }
 
+    /// Le prix du comparatif vient de l'App Store, l'essai n'est dit que s'il
+    /// existe, et rien ne s'affiche avant la réponse d'Apple.
+    func testLeComparatifNAnnonceQueCeQuAppleDit() {
+        XCTAssertNil(TexteAchat.apercu(annuel: nil, semaine: nil, essai: "7 jours"))
+        XCTAssertEqual(TexteAchat.apercu(annuel: "30,00 €", semaine: "0,99 €", essai: "7 jours"),
+                       "7 jours gratuits, puis 30,00 € par an. Ou 0,99 € par semaine.")
+        XCTAssertEqual(TexteAchat.apercu(annuel: "30,00 €", semaine: nil, essai: nil), "30,00 € par an.")
+    }
+
     // MARK: Textes légaux, dans l'app
 
     func testLesTroisTextesLegauxSontLivresAvecLApp() {
