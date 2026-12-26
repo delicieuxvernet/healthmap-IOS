@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - L'étude du profil à l'écran (maquette validée le 23 déc. 2026)
 //
 // Les briques partagées par la fiche d'un apport (`ApportV2DetailSheet`) et par
-// « Ton plan » (`PlanGestesView`) : l'anneau qui montre ce qu'un geste ajoute,
+// « Ton plan » (`PlanSemaineView`) : l'anneau qui montre ce qu'un geste ajoute,
 // les causes qui se déplient sur leur étude, les gestes à cocher. Le calcul est
 // dans `Core/LectureEtude.swift`.
 //
@@ -222,14 +222,12 @@ struct CausesEtudeCarte: View {
 
 // MARK: - Les gestes
 
-/// Des gestes à cocher. Sur la fiche d'un apport, chacun dit ce qu'il ajoute à
-/// cet apport ; sur le plan, ce sont les barres d'en dessous qui le montrent.
+/// Des gestes à cocher : chacun dit ce qu'il ajoute à l'apport de la fiche.
 struct GestesEtudeCarte: View {
     let gestes: [GesteEtude]
     @Binding var coches: Set<String>
     var apport: String? = nil
     let visible: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -277,7 +275,7 @@ struct GestesEtudeCarte: View {
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
-                rond(coche)
+                CocheEtude(coche: coche)
             }
             .padding(.horizontal, DS.paddingCarte)
             .padding(.vertical, 14)
@@ -288,8 +286,16 @@ struct GestesEtudeCarte: View {
         .accessibilityAddTraits(coche ? [.isSelected] : [])
         .accessibilityHint(coche ? "Retire ce geste de l'estimation" : "Ajoute ce geste à l'estimation")
     }
+}
 
-    private func rond(_ coche: Bool) -> some View {
+// MARK: - La coche
+
+/// Un geste compté, ou non. Partagée par la fiche d'un apport et le Plan.
+struct CocheEtude: View {
+    let coche: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
         ZStack {
             Circle()
                 .strokeBorder(Color.dsTertiaire, lineWidth: 1.5)

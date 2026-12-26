@@ -110,15 +110,6 @@ enum LectureEtude {
         return montrables(etude.gestes)
     }
 
-    static func promesse(gestes n: Int) -> String {
-        switch n {
-        case 1: return "Le geste qui comble le plus de besoins"
-        case 2: return "Les deux gestes qui comblent le plus de besoins ensemble"
-        case 3: return "Les trois gestes qui comblent le plus de besoins ensemble"
-        default: return "Les gestes qui comblent le plus de besoins ensemble"
-        }
-    }
-
     struct Ligne: Identifiable, Equatable {
         let id: String
         let nom: String

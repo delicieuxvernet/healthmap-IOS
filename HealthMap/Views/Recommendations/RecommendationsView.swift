@@ -1,33 +1,39 @@
 import SwiftUI
 import Combine
 
-// MARK: - Plan · une idée de repas, puis « Comprendre » pour explorer le graphe.
+// MARK: - L'onglet Plan
 //
-// Un graphe à trois anneaux, sans scroll : l'objectif au centre, les symptômes
-// suivis autour, les leviers (apports et habitudes) en périphérie, reliés à ce
-// qu'ils font bouger. Les solutions restent CACHÉES jusqu'au toucher : on
-// choisit un nœud, le bandeau le résume, et il ouvre la feuille — la cause en
-// une phrase citant les vraies valeurs du bilan, puis 3 leviers (nutrition,
-// compléments, habitudes) de 2 puces chacun, le délai d'effet, un seul bouton.
+// Avant le bilan : la découverte, sur le graphe d'exemple. Après : « Ton plan »
+// (`PlanSemaineView`), ce que tu fais cette semaine. Le graphe de liens
+// (`PlanGraphScreen`) s'ouvre derrière « Comprendre mon plan » ; il reste
+// l'écran d'accueil quand ni geste ni idée de repas ne sont sûrs pour le profil.
 //
-// Les bindings au ViewModel sont conservés : le contenu est dérivé de
-// dashboardVM.aiAnalysis (symptomesAnalyse, objectifsAnalyse, priorityActions,
-// nutriments + solutions) et du catalogue de sources d'aliments (Fluent3D).
-// La mise en page vit dans `PlanGraphScreen` (PlanGraphComponents.swift),
-// partagée avec le repli sur contrat v2 ; le modèle dans `Core/PlanGraph.swift`.
+// Le contenu du graphe est dérivé de l'analyse (`aiAnalysis`, ou le contrat v2 à
+// défaut) et du catalogue d'aliments ; le modèle est dans `Core/PlanGraph.swift`.
 struct RecommendationsView: View {
     @EnvironmentObject var dashboardVM: DashboardViewModel
     @ObservedObject private var subscriptionService = SubscriptionService.shared
-    /// « Comprendre mon plan » : le graphe, poussé par-dessus les gestes.
+    /// « Comprendre mon plan » : le graphe, poussé par-dessus la page.
     @State private var montreGraphe = false
 
-    /// L'étude du bilan quand elle porte des gestes : en Premium, c'est elle
-    /// que l'onglet montre d'abord (`PlanGestesView`).
-    private var etudeDuPlan: EtudeProfil? {
-        guard dashboardVM.bilanComplete, subscriptionService.isPremium,
-              let etude = dashboardVM.analysisV2?.etude,
+    /// Les gestes chiffrés du bilan, quand il en porte.
+    private var etudeAvecGestes: EtudeProfil? {
+        guard dashboardVM.bilanComplete, let etude = dashboardVM.analysisV2?.etude,
               !LectureEtude.gestesDuPlan(etude).isEmpty else { return nil }
         return etude
+    }
+
+    /// Reins fragiles, traitement, chirurgie : le serveur ne propose aucun
+    /// geste. L'app ne propose donc pas non plus de recette.
+    private var avis: String? {
+        dashboardVM.bilanComplete ? dashboardVM.analysisV2?.etude?.avis : nil
+    }
+
+    /// Le compte à qui une idée de repas peut être proposée sans risque.
+    private var compteDesIdees: String? {
+        guard dashboardVM.bilanComplete, avis == nil,
+              IdeeJournal.suggestionsAutorisees(PlanRepas.profil(dashboardVM.profile)) else { return nil }
+        return AuthService.shared.cachedCurrentUserIdString
     }
 
     /// Topics dérivés du contrat v2 (repli quand `aiAnalysis` v7 manque).
@@ -41,29 +47,7 @@ struct RecommendationsView: View {
             ZStack {
                 DSPageBackground()
 
-                // Le titre vit dans la page (34 / 700, 18 pt sous la zone
-                // sûre), comme sur Progrès : il reste en tête de TOUS les
-                // états (découverte, plan, chargement, vide).
-                if let etude = etudeDuPlan {
-                    // Premium, bilan étudié : les gestes chiffrés d'abord.
-                    PlanGestesView(etude: etude) { montreGraphe = true }
-                } else if dashboardVM.bilanComplete,
-                   let compte = AuthService.shared.cachedCurrentUserIdString,
-                   IdeeJournal.suggestionsAutorisees(PlanRepas.profil(dashboardVM.profile)) {
-                    PlanAssietteView(compte: compte) { montreGraphe = true }
-                        .id(compte)
-                } else {
-                    // Avant le bilan ou si une idée générique n'est pas sûre,
-                    // conserver la découverte et les chemins du plan initial.
-                    VStack(spacing: 0) {
-                        DSLargeTitle(titre: "Plan")
-                            .padding(.top, DS.hautTitreOnglet)
-                            .padding(.horizontal, DS.marge)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        contenu
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }
+                page
             }
             .kiwiTabBarBottomInset()
             .navigationDestination(isPresented: $montreGraphe) { graphePousse }
@@ -88,6 +72,33 @@ struct RecommendationsView: View {
             // reste déclaré, c'est le nom de l'écran dans la pile.
             .navigationTitle("Plan")
             .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    /// Le titre vit dans la page (34 / 700, 18 pt sous la zone sûre), comme sur
+    /// Progrès : il reste en tête de tous les états.
+    @ViewBuilder
+    private var page: some View {
+        let premium = subscriptionService.isPremium
+        let etude = premium ? etudeAvecGestes : nil
+        let compte = compteDesIdees
+        if etude != nil || compte != nil || avis != nil {
+            PlanSemaineView(
+                etude: etude,
+                gestesReserves: premium ? 0 : LectureEtude.gestesDuPlan(etudeAvecGestes).count,
+                avis: avis,
+                compte: compte
+            ) { montreGraphe = true }
+                .id(compte ?? "")
+        } else {
+            VStack(spacing: 0) {
+                DSLargeTitle(titre: "Ton plan")
+                    .padding(.top, DS.hautTitreOnglet)
+                    .padding(.horizontal, DS.marge)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                contenu
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 
@@ -128,47 +139,46 @@ struct RecommendationsView: View {
             // plus jamais vide quand le Bilan, lui, s'affiche).
             RecommendationsV2ContentView(topics: v2Topics).kiwiEntrance()
         } else if dashboardVM.isLoadingAnalysis || dashboardVM.isLoadingAnalysisV2 {
-            // Jamais d'écran vide : le graphe d'exemple, estompé, tient la
-            // place pendant que le vrai plan se prépare (non touchable).
-            let exemples = planTopicsDecouverte()
-            PlanGraphScreen(
-                topics: exemples.filter { $0.kind != .apport },
-                apports: exemples.filter { $0.kind == .apport },
-                decouverte: {}
-            )
-            .opacity(0.45)
-            .allowsHitTesting(false)
-            .overlay(alignment: .bottom) {
-                Text("Je prépare ton plan…")
-                    .dsPolice(15, .semibold)
-                    .foregroundStyle(Color.dsSecondaire)
-                    .padding(.horizontal, 20)
-                    .frame(minHeight: 44)
-                    .verreClair()
-                    .padding(.bottom, 24)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Je prépare ton plan")
+            enPreparation
         } else {
-            // Pas de cul-de-sac : un seul bouton, qui relance l'analyse.
-            VStack(spacing: Theme.spacingMD) {
-                KiwiSigne(taille: 72)
-                Text("Ton plan n'est pas encore prêt")
+            // Pas de cul-de-sac : ce qui s'est passé, et un bouton qui relance.
+            ScrollView {
+                DSEtatVide(
+                    icone: dashboardVM.errorMessageV2 == nil ? "leaf" : "wifi.exclamationmark",
+                    titre: "Ton plan n'est pas encore prêt",
+                    texte: dashboardVM.errorMessageV2 ?? "Il se prépare à partir de ton bilan, en deux à trois minutes.",
+                    bouton: "Préparer mon plan"
+                ) {
+                    Task { await dashboardVM.triggerAnalysis() }
+                }
+                .padding(DS.marge)
+            }
+        }
+    }
+
+    /// Le plan se prépare : les formes de la page, sans aucun faux contenu.
+    private var enPreparation: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.interCarte) {
+                Text("Je prépare ton plan. Tu peux continuer à explorer l'app.")
                     .font(.dsSousTitre)
                     .tracking(DSTracking.sousTitre)
                     .foregroundStyle(Color.dsSecondaire)
-                Button {
-                    Task { await dashboardVM.triggerAnalysis() }
-                } label: {
-                    Text("Préparer mon plan")
-                        .dsPolice(17, .semibold)
-                        .foregroundStyle(Color.white)
-                        .padding(.horizontal, 28)
-                        .frame(minHeight: 52)
-                        .verrePrincipal()
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: DS.interCarte) {
+                    RoundedRectangle(cornerRadius: Verre.rayonCarteFlottante, style: .continuous)
+                        .fill(Color.dsRemplissage)
+                        .frame(height: 280)
+                    ForEach(0..<2, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: DS.rayonCarte, style: .continuous)
+                            .fill(Color.dsRemplissage)
+                            .frame(height: 76)
+                    }
                 }
-                .buttonStyle(.dsPress)
+                .dsSquelette(true)
+                .accessibilityHidden(true)
             }
+            .padding(DS.marge)
         }
     }
 }
@@ -394,7 +404,7 @@ struct RecommendationsContentView: View {
                 out.append(PlanNutritionSolution(
                     asset: food.asset,
                     label: food.label,
-                    note: "Riche en \(n.label.lowercased())",
+                    note: "Riche en \(NomNutriment.minusculeInitiale(n.label))",
                     // Rien d'inventé : un champ vide n'est pas affiché.
                     qty: "",
                     moment: n.solution?.quand ?? "",
@@ -521,11 +531,6 @@ struct RecommendationsContentView: View {
             return KiwiProse.phrases(Array(causes.prefix(2)))
         }
         return "On regarde ce qui pourrait l'expliquer sur ton profil."
-    }
-
-    private func objectifIntro(impact: String?) -> String {
-        if let impact, !impact.isEmpty { return impact }
-        return "Voici sur quoi agir pour t'en rapprocher."
     }
 
     // MARK: - Helpers
