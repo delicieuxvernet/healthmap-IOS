@@ -1299,7 +1299,7 @@ final class DashboardViewModel: ObservableObject {
         questionnaireOuvert = false
         guard filmEnCours else { return }
         Task {
-            try? await Task.sleep(for: .milliseconds(900))
+            try? await Task.sleep(for: .milliseconds(600))
             questionnaireSorti()
         }
     }
