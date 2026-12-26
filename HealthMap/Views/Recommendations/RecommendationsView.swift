@@ -1,33 +1,39 @@
 import SwiftUI
 import Combine
 
-// MARK: - Plan · une idée de repas, puis « Comprendre » pour explorer le graphe.
+// MARK: - L'onglet Plan
 //
-// Un graphe à trois anneaux, sans scroll : l'objectif au centre, les symptômes
-// suivis autour, les leviers (apports et habitudes) en périphérie, reliés à ce
-// qu'ils font bouger. Les solutions restent CACHÉES jusqu'au toucher : on
-// choisit un nœud, le bandeau le résume, et il ouvre la feuille — la cause en
-// une phrase citant les vraies valeurs du bilan, puis 3 leviers (nutrition,
-// compléments, habitudes) de 2 puces chacun, le délai d'effet, un seul bouton.
+// Avant le bilan : la découverte, sur le graphe d'exemple. Après : « Ton plan »
+// (`PlanSemaineView`), ce que tu fais cette semaine. Le graphe de liens
+// (`PlanGraphScreen`) s'ouvre derrière « Comprendre mon plan » ; il reste
+// l'écran d'accueil quand ni geste ni idée de repas ne sont sûrs pour le profil.
 //
-// Les bindings au ViewModel sont conservés : le contenu est dérivé de
-// dashboardVM.aiAnalysis (symptomesAnalyse, objectifsAnalyse, priorityActions,
-// nutriments + solutions) et du catalogue de sources d'aliments (Fluent3D).
-// La mise en page vit dans `PlanGraphScreen` (PlanGraphComponents.swift),
-// partagée avec le repli sur contrat v2 ; le modèle dans `Core/PlanGraph.swift`.
+// Le contenu du graphe est dérivé de l'analyse (`aiAnalysis`, ou le contrat v2 à
+// défaut) et du catalogue d'aliments ; le modèle est dans `Core/PlanGraph.swift`.
 struct RecommendationsView: View {
     @EnvironmentObject var dashboardVM: DashboardViewModel
     @ObservedObject private var subscriptionService = SubscriptionService.shared
-    /// « Comprendre mon plan » : le graphe, poussé par-dessus les gestes.
+    /// « Comprendre mon plan » : le graphe, poussé par-dessus la page.
     @State private var montreGraphe = false
 
-    /// L'étude du bilan quand elle porte des gestes : en Premium, c'est elle
-    /// que l'onglet montre d'abord (`PlanGestesView`).
-    private var etudeDuPlan: EtudeProfil? {
-        guard dashboardVM.bilanComplete, subscriptionService.isPremium,
-              let etude = dashboardVM.analysisV2?.etude,
+    /// Les gestes chiffrés du bilan, quand il en porte.
+    private var etudeAvecGestes: EtudeProfil? {
+        guard dashboardVM.bilanComplete, let etude = dashboardVM.analysisV2?.etude,
               !LectureEtude.gestesDuPlan(etude).isEmpty else { return nil }
         return etude
+    }
+
+    /// Reins fragiles, traitement, chirurgie : le serveur ne propose aucun
+    /// geste. L'app ne propose donc pas non plus de recette.
+    private var avis: String? {
+        dashboardVM.bilanComplete ? dashboardVM.analysisV2?.etude?.avis : nil
+    }
+
+    /// Le compte à qui une idée de repas peut être proposée sans risque.
+    private var compteDesIdees: String? {
+        guard dashboardVM.bilanComplete, avis == nil,
+              IdeeJournal.suggestionsAutorisees(PlanRepas.profil(dashboardVM.profile)) else { return nil }
+        return AuthService.shared.cachedCurrentUserIdString
     }
 
     /// Topics dérivés du contrat v2 (repli quand `aiAnalysis` v7 manque).
@@ -41,29 +47,7 @@ struct RecommendationsView: View {
             ZStack {
                 DSPageBackground()
 
-                // Le titre vit dans la page (34 / 700, 18 pt sous la zone
-                // sûre), comme sur Progrès : il reste en tête de TOUS les
-                // états (découverte, plan, chargement, vide).
-                if let etude = etudeDuPlan {
-                    // Premium, bilan étudié : les gestes chiffrés d'abord.
-                    PlanGestesView(etude: etude) { montreGraphe = true }
-                } else if dashboardVM.bilanComplete,
-                   let compte = AuthService.shared.cachedCurrentUserIdString,
-                   IdeeJournal.suggestionsAutorisees(PlanRepas.profil(dashboardVM.profile)) {
-                    PlanAssietteView(compte: compte) { montreGraphe = true }
-                        .id(compte)
-                } else {
-                    // Avant le bilan ou si une idée générique n'est pas sûre,
-                    // conserver la découverte et les chemins du plan initial.
-                    VStack(spacing: 0) {
-                        DSLargeTitle(titre: "Plan")
-                            .padding(.top, DS.hautTitreOnglet)
-                            .padding(.horizontal, DS.marge)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        contenu
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }
+                page
             }
             .kiwiTabBarBottomInset()
             .navigationDestination(isPresented: $montreGraphe) { graphePousse }
@@ -88,6 +72,33 @@ struct RecommendationsView: View {
             // reste déclaré, c'est le nom de l'écran dans la pile.
             .navigationTitle("Plan")
             .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    /// Le titre vit dans la page (34 / 700, 18 pt sous la zone sûre), comme sur
+    /// Progrès : il reste en tête de tous les états.
+    @ViewBuilder
+    private var page: some View {
+        let premium = subscriptionService.isPremium
+        let etude = premium ? etudeAvecGestes : nil
+        let compte = compteDesIdees
+        if etude != nil || compte != nil || avis != nil {
+            PlanSemaineView(
+                etude: etude,
+                gestesReserves: premium ? 0 : LectureEtude.gestesDuPlan(etudeAvecGestes).count,
+                avis: avis,
+                compte: compte
+            ) { montreGraphe = true }
+                .id(compte ?? "")
+        } else {
+            VStack(spacing: 0) {
+                DSLargeTitle(titre: "Ton plan")
+                    .padding(.top, DS.hautTitreOnglet)
+                    .padding(.horizontal, DS.marge)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                contenu
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 
@@ -128,47 +139,46 @@ struct RecommendationsView: View {
             // plus jamais vide quand le Bilan, lui, s'affiche).
             RecommendationsV2ContentView(topics: v2Topics).kiwiEntrance()
         } else if dashboardVM.isLoadingAnalysis || dashboardVM.isLoadingAnalysisV2 {
-            // Jamais d'écran vide : le graphe d'exemple, estompé, tient la
-            // place pendant que le vrai plan se prépare (non touchable).
-            let exemples = planTopicsDecouverte()
-            PlanGraphScreen(
-                topics: exemples.filter { $0.kind != .apport },
-                apports: exemples.filter { $0.kind == .apport },
-                decouverte: {}
-            )
-            .opacity(0.45)
-            .allowsHitTesting(false)
-            .overlay(alignment: .bottom) {
-                Text("Je prépare ton plan…")
-                    .dsPolice(15, .semibold)
-                    .foregroundStyle(Color.dsSecondaire)
-                    .padding(.horizontal, 20)
-                    .frame(minHeight: 44)
-                    .verreClair()
-                    .padding(.bottom, 24)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Je prépare ton plan")
+            enPreparation
         } else {
-            // Pas de cul-de-sac : un seul bouton, qui relance l'analyse.
-            VStack(spacing: Theme.spacingMD) {
-                KiwiSigne(taille: 72)
-                Text("Ton plan n'est pas encore prêt")
+            // Pas de cul-de-sac : ce qui s'est passé, et un bouton qui relance.
+            ScrollView {
+                DSEtatVide(
+                    icone: dashboardVM.errorMessageV2 == nil ? "leaf" : "wifi.exclamationmark",
+                    titre: "Ton plan n'est pas encore prêt",
+                    texte: dashboardVM.errorMessageV2 ?? "Il se prépare à partir de ton bilan, en deux à trois minutes.",
+                    bouton: "Préparer mon plan"
+                ) {
+                    Task { await dashboardVM.triggerAnalysis() }
+                }
+                .padding(DS.marge)
+            }
+        }
+    }
+
+    /// Le plan se prépare : les formes de la page, sans aucun faux contenu.
+    private var enPreparation: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.interCarte) {
+                Text("Je prépare ton plan. Tu peux continuer à explorer l'app.")
                     .font(.dsSousTitre)
                     .tracking(DSTracking.sousTitre)
                     .foregroundStyle(Color.dsSecondaire)
-                Button {
-                    Task { await dashboardVM.triggerAnalysis() }
-                } label: {
-                    Text("Préparer mon plan")
-                        .dsPolice(17, .semibold)
-                        .foregroundStyle(Color.white)
-                        .padding(.horizontal, 28)
-                        .frame(minHeight: 52)
-                        .verrePrincipal()
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: DS.interCarte) {
+                    RoundedRectangle(cornerRadius: Verre.rayonCarteFlottante, style: .continuous)
+                        .fill(Color.dsRemplissage)
+                        .frame(height: 280)
+                    ForEach(0..<2, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: DS.rayonCarte, style: .continuous)
+                            .fill(Color.dsRemplissage)
+                            .frame(height: 76)
+                    }
                 }
-                .buttonStyle(.dsPress)
+                .dsSquelette(true)
+                .accessibilityHidden(true)
             }
+            .padding(DS.marge)
         }
     }
 }
@@ -189,7 +199,8 @@ struct RecommendationsContentView: View {
             topics: topics,
             apports: apportTopics,
             causes: PlanGraphScreen.causes(depuis: dashboardVM.analysisV2),
-            registre: dashboardVM.registre
+            registre: dashboardVM.registre,
+            preuves: PlanGraphScreen.preuves(depuis: dashboardVM.analysisV2)
         )
             .onReceive(dashboardVM.$aiAnalysis) { newAnalysis in
                 if let newAnalysis {
@@ -227,19 +238,15 @@ struct RecommendationsContentView: View {
         // partagé (corrige le doublon de solutions d'une carte à l'autre).
         var pool = aTravailler
 
-        // Apports pertinents cités dans le texte IA ET réellement insuffisants.
-        // `fallbackToDeficiencies` : pour un SYMPTÔME, à défaut de correspondance
-        // on retombe sur les apports les plus faibles (lien défendable). Pour un
-        // OBJECTIF, JAMAIS : on n'injecte pas un apport hors-sujet sous un titre
-        // comme « Mieux dormir » — la carte s'appuie alors sur ses leviers de vie.
-        func focus(matching text: String, fallbackToDeficiencies: Bool) -> [EnrichedNutrient] {
-            let matched = nutrientsMentioned(in: text).filter { e in pool.contains { $0.id == e.id } }
-            let picked: [EnrichedNutrient]
-            if matched.isEmpty {
-                picked = fallbackToDeficiencies ? Array(pool.prefix(2)) : []
-            } else {
-                picked = Array(matched.prefix(2))
-            }
+        // Ce que le bilan rattache à chaque symptôme (id ou nom → apports).
+        let liens = PlanGraphScreen.causes(depuis: dashboardVM.analysisV2)
+
+        // Apports cités par le bilan pour CE sujet ET réellement insuffisants.
+        // Sinon rien : attacher l'apport le plus bas à un symptôme que rien n'y
+        // relie, c'était affirmer un lien qui n'existe pas (2.2.0).
+        func focus(matching text: String, ids: [String] = []) -> [EnrichedNutrient] {
+            let cites = Set(ids + nutrientsMentioned(in: text).map(\.id))
+            let picked = Array(pool.filter { cites.contains($0.id) }.prefix(2))
             for n in picked { pool.removeAll { $0.id == n.id } }
             return picked
         }
@@ -252,7 +259,8 @@ struct RecommendationsContentView: View {
                 kind: .symptome,
                 name: prettify(name),
                 intro: symptomeIntro(s),
-                focus: focus(matching: (s.causesProbables ?? []).joined(separator: " "), fallbackToDeficiencies: true)
+                focus: focus(matching: (s.causesProbables ?? []).joined(separator: " "),
+                             ids: liens[PlanGraphScreen.cle(prettify(name))] ?? [])
             ))
         }
 
@@ -270,7 +278,7 @@ struct RecommendationsContentView: View {
                 intro: levierText.map { "Ton levier principal\u{202F}: \($0)." }
                     ?? "Voici comment t'en rapprocher au quotidien.",
                 introTeasing: levierText != nil ? "Voici comment t'en rapprocher au quotidien." : nil,
-                focus: focus(matching: ((o.leviers ?? []) + (o.freins ?? [])).joined(separator: " "), fallbackToDeficiencies: false)
+                focus: focus(matching: ((o.leviers ?? []) + (o.freins ?? [])).joined(separator: " "))
             ))
         }
 
@@ -286,7 +294,7 @@ struct RecommendationsContentView: View {
             name: name,
             intro: intro,
             introTeasing: introTeasing,
-            ritual: ritual(for: focus, kind: kind),
+            ritual: [],
             nutrition: nutritionSolutions(for: focus),
             habitudes: habits(for: focus, kind: kind, objectifName: name),
             complements: supplementSolutions(for: focus),
@@ -295,90 +303,6 @@ struct RecommendationsContentView: View {
             // Délai d'effet : celui de l'analyse, ou rien.
             delai: focus.compactMap { $0.solution?.delai }.first { !$0.isEmpty }
         )
-    }
-
-    // MARK: - Rituel matin / midi / soir
-    // Dérivé du moment de prise de la solution IA quand il est connu ; sinon
-    // exemple borné (le créneau « à jeun / avec vitamine C / pas de thé-café »
-    // est un repère générique, jamais un dosage inventé). cf. gaps.
-    private func ritual(for nutrients: [EnrichedNutrient], kind: PlanTopic.Kind) -> [PlanRitualStep] {
-        // Aucun apport ciblé (objectif d'hygiène de vie) : on reste sur des
-        // leviers de mode de vie, sans parachuter de nutriment.
-        guard !nutrients.isEmpty else {
-            return [
-                PlanRitualStep(slot: .matin, title: "Matin", detail: "15 min de lumière\ndehors"),
-                PlanRitualStep(slot: .journee, title: "Journée", detail: "20 min\nde marche"),
-                PlanRitualStep(slot: .soir, title: "Soir", detail: "Écrans coupés\n1 h avant le lit")
-            ]
-        }
-
-        // Chaque apport a son créneau d'absorption. On construit le rituel
-        // AUTOUR d'eux : le créneau qui leur convient, un aliment concret qui
-        // les apporte, et la règle d'association qui compte vraiment.
-        let ids = nutrients.map(\.id)
-        let principal = nutrients[0]
-
-        var matin = repereRituel(for: principal, slot: .matin)
-        var midi = nutrients.count > 1
-            ? repereRituel(for: nutrients[1], slot: .journee)
-            : "\(alimentConcret(principal))\nau déjeuner"
-        var soir = nutrients.count > 2
-            ? repereRituel(for: nutrients[2], slot: .soir)
-            : "Repas léger\net coucher régulier"
-
-        // Interactions qui changent réellement l'absorption : elles prennent le
-        // pas sur le repère générique du créneau concerné.
-        if ids.contains("iron") {
-            midi = "Fer + vitamine C\n(kiwi, poivron)"
-            soir = "Thé et café\nà distance du fer"
-        }
-        if ids.contains("calcium") && ids.contains("iron") {
-            soir = "Calcium le soir,\nloin du fer"
-        }
-        if ids.contains("magnesium") {
-            soir = "Magnésium au dîner\npour la récupération"
-        }
-        if ids.contains("vitD") {
-            matin = "Vitamine D au petit-déj\navec un peu de gras"
-        }
-        if kind == .objectif && nutrients.count < 2 {
-            midi = "20 min de marche\naprès le déjeuner"
-        }
-
-        return [
-            PlanRitualStep(slot: .matin, title: "Matin", detail: matin),
-            PlanRitualStep(slot: .journee, title: kind == .objectif ? "Journée" : "Midi", detail: midi),
-            PlanRitualStep(slot: .soir, title: "Soir", detail: soir)
-        ]
-    }
-
-    /// Repère concret pour UN apport sur un créneau : quand le prendre et avec
-    /// quoi. Les règles suivent l'absorption connue de chaque nutriment — aucun
-    /// dosage n'est inventé, on parle aliments et moments.
-    private func repereRituel(for n: EnrichedNutrient, slot: PlanRitualStep.Slot) -> String {
-        let aliment = alimentConcret(n)
-        switch n.id {
-        case "vitD":      return "Vitamine D au petit-déj\navec un peu de gras"
-        case "vitB12":    return "\(aliment)\nau petit-déjeuner"
-        case "iron":      return "\(aliment)\navec de la vitamine C"
-        case "calcium":   return "\(aliment)\nà distance du fer"
-        case "magnesium": return "\(aliment)\nen fin de journée"
-        case "omega3":    return "\(aliment)\nau repas principal"
-        case "zinc":      return "\(aliment)\nau déjeuner"
-        case "vitC":      return "\(aliment)\ncru, au repas"
-        case "iodine":    return "\(aliment)\nau repas"
-        case "fiber":     return "\(aliment)\nréparties sur la journée"
-        default:
-            // Moment renvoyé par l'analyse quand il existe, sinon repère neutre.
-            if let quand = n.solution?.quand, !quand.isEmpty { return "\(aliment)\n\(quand)" }
-            return "\(aliment)\nau repas"
-        }
-    }
-
-    /// Premier aliment du catalogue qui couvre cet apport — ce que la personne
-    /// doit réellement mettre dans son assiette.
-    private func alimentConcret(_ n: EnrichedNutrient) -> String {
-        Fluent3D.foodSources(for: n.id).first?.label ?? n.label
     }
 
     // MARK: - Solutions « Par la nutrition »
@@ -394,7 +318,7 @@ struct RecommendationsContentView: View {
                 out.append(PlanNutritionSolution(
                     asset: food.asset,
                     label: food.label,
-                    note: "Riche en \(n.label.lowercased())",
+                    note: "Riche en \(NomNutriment.minusculeInitiale(n.label))",
                     // Rien d'inventé : un champ vide n'est pas affiché.
                     qty: "",
                     moment: n.solution?.quand ?? "",
@@ -407,27 +331,18 @@ struct RecommendationsContentView: View {
         return out
     }
 
-    // MARK: - Solutions « Par les habitudes »
-    private func habitSolutions(for nutrients: [EnrichedNutrient], kind: PlanTopic.Kind) -> [PlanHabitSolution] {
-        var out: [PlanHabitSolution] = [
-            PlanHabitSolution(symbol: "sun.max.fill", text: "Un peu de lumière le matin",
-                              note: "10 min dehors réveillent ton horloge interne"),
-            PlanHabitSolution(symbol: "bed.double.fill", text: "Un sommeil régulier",
-                              note: "Couche-toi à heure fixe pour mieux récupérer")
-        ]
-        if nutrients.contains(where: { $0.id == "iron" }) {
-            out.append(PlanHabitSolution(symbol: "cup.and.saucer.fill", text: "Décale thé et café",
-                                         note: "Loin des repas riches en fer pour mieux l'absorber"))
-        }
-        return Array(out.prefix(3))
-    }
-
-    // MARK: - Habitudes par objectif (leviers d'hygiène de vie)
-    /// Habitudes affichées : pour un OBJECTIF, des leviers d'hygiène de vie ciblés
-    /// par thème (sommeil, énergie, poids, stress, digestion) — jamais une reco
-    /// nutriment hors-sujet. Pour un SYMPTÔME, comportement existant inchangé.
+    // MARK: - « Côté habitudes »
+    /// Pour un OBJECTIF, des leviers d'hygiène de vie ciblés par thème. Pour un
+    /// SYMPTÔME, le geste que l'analyse a écrit pour ses apports, ou rien : un
+    /// conseil de sommeil sous « Ongles cassants » serait hors sujet.
     private func habits(for nutrients: [EnrichedNutrient], kind: PlanTopic.Kind, objectifName: String) -> [PlanHabitSolution] {
-        guard kind == .objectif else { return habitSolutions(for: nutrients, kind: kind) }
+        guard kind == .objectif else {
+            return nutrients.compactMap { n in
+                guard let geste = n.hack?.trimmingCharacters(in: .whitespacesAndNewlines), !geste.isEmpty else { return nil }
+                return PlanHabitSolution(symbol: "lightbulb.fill", text: "Pour \(NomApport.possessif(NomApport.avecArticle(id: n.id, repli: n.label)))",
+                                         note: geste)
+            }
+        }
         return lifestyleHabits(forObjective: objectifName)
     }
 
@@ -465,7 +380,7 @@ struct RecommendationsContentView: View {
                 PlanHabitSolution(symbol: "figure.walk", text: "Marche après les repas",
                                   note: "10 min aident à rester actif au quotidien"),
                 PlanHabitSolution(symbol: "drop.fill", text: "Bois avant de grignoter",
-                                  note: "La soif se confond souvent avec la faim")
+                                  note: "Un verre d'eau, puis vois si tu as encore faim")
             ]
         }
         if has(["stress", "anxi", "calme", "sérén", "seren", "détente", "detente", "zen"]) {
@@ -520,12 +435,7 @@ struct RecommendationsContentView: View {
             // devient une phrase, majuscule et point compris.
             return KiwiProse.phrases(Array(causes.prefix(2)))
         }
-        return "On regarde ce qui pourrait l'expliquer sur ton profil."
-    }
-
-    private func objectifIntro(impact: String?) -> String {
-        if let impact, !impact.isEmpty { return impact }
-        return "Voici sur quoi agir pour t'en rapprocher."
+        return ""
     }
 
     // MARK: - Helpers

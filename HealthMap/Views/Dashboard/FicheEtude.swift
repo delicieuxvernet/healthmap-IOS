@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - L'étude du profil à l'écran (maquette validée le 23 déc. 2026)
 //
 // Les briques partagées par la fiche d'un apport (`ApportV2DetailSheet`) et par
-// « Ton plan » (`PlanGestesView`) : l'anneau qui montre ce qu'un geste ajoute,
+// « Ton plan » (`PlanSemaineView`) : l'anneau qui montre ce qu'un geste ajoute,
 // les causes qui se déplient sur leur étude, les gestes à cocher. Le calcul est
 // dans `Core/LectureEtude.swift`.
 //
@@ -126,7 +126,7 @@ struct CausesEtudeCarte: View {
     @ViewBuilder
     private func ligne(_ facteur: FacteurEtude) -> some View {
         let ouvert = ouverts.contains(facteur.id)
-        if let constat = facteur.constat, !constat.isEmpty {
+        if LectureEtude.aLire(facteur) {
             Button {
                 HapticService.shared.selection()
                 withAnimation(reduceMotion ? nil : .kiwiFluide) {
@@ -139,7 +139,7 @@ struct CausesEtudeCarte: View {
             .accessibilityValue(ouvert ? "déplié" : "replié")
             .accessibilityHint("Montre l'étude")
             if ouvert {
-                encart(constat, source: facteur.source)
+                encart(facteur.constat ?? "", portee: facteur.portee, source: facteur.source)
                     .transition(.opacity)
             }
         } else {
@@ -149,7 +149,7 @@ struct CausesEtudeCarte: View {
 
     private func enTete(_ facteur: FacteurEtude, chevron: Double?) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            SafeFluent3DIcon(name: facteur.icone, size: 32)
+            icone(facteur.icone)
                 .accessibilityHidden(true)
             Text(NomNutriment.majusculeInitiale(facteur.dit ?? ""))
                 .font(.dsSousTitre)
@@ -172,14 +172,32 @@ struct CausesEtudeCarte: View {
         .contentShape(Rectangle())
     }
 
-    private func encart(_ constat: String, source: SourceEtude?) -> some View {
+    /// L'image de la réponse ; sans elle, une bulle : c'est toi qui l'as dit.
+    @ViewBuilder
+    private func icone(_ nom: String?) -> some View {
+        if let nom, !nom.isEmpty {
+            SafeFluent3DIcon(name: nom, size: 32)
+        } else {
+            DSTuileIcone(icone: "text.bubble", taille: 32)
+        }
+    }
+
+    /// Ce que dit l'étude, jusqu'où elle va, et le lien pour la lire.
+    private func encart(_ constat: String, portee: String?, source: SourceEtude?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(constat)
-                .font(.dsSousTitre)
-                .tracking(DSTracking.sousTitre)
-                .foregroundStyle(Color.dsTexte)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
+            if !constat.isEmpty {
+                Text(constat)
+                    .font(.dsSousTitre)
+                    .tracking(DSTracking.sousTitre)
+                    .foregroundStyle(Color.dsTexte)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let portee, !portee.isEmpty {
+                texteSource(portee)
+                    .foregroundStyle(Color.dsSecondaire)
+                    .padding(.top, 8)
+            }
             if let source, let citation = LectureEtude.citation(source) {
                 if let lien = LectureEtude.lien(source) {
                     Link(destination: lien) {
@@ -222,14 +240,12 @@ struct CausesEtudeCarte: View {
 
 // MARK: - Les gestes
 
-/// Des gestes à cocher. Sur la fiche d'un apport, chacun dit ce qu'il ajoute à
-/// cet apport ; sur le plan, ce sont les barres d'en dessous qui le montrent.
+/// Des gestes à cocher : chacun dit ce qu'il ajoute à l'apport de la fiche.
 struct GestesEtudeCarte: View {
     let gestes: [GesteEtude]
     @Binding var coches: Set<String>
     var apport: String? = nil
     let visible: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -277,7 +293,7 @@ struct GestesEtudeCarte: View {
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
-                rond(coche)
+                CocheEtude(coche: coche)
             }
             .padding(.horizontal, DS.paddingCarte)
             .padding(.vertical, 14)
@@ -288,8 +304,16 @@ struct GestesEtudeCarte: View {
         .accessibilityAddTraits(coche ? [.isSelected] : [])
         .accessibilityHint(coche ? "Retire ce geste de l'estimation" : "Ajoute ce geste à l'estimation")
     }
+}
 
-    private func rond(_ coche: Bool) -> some View {
+// MARK: - La coche
+
+/// Un geste compté, ou non. Partagée par la fiche d'un apport et le Plan.
+struct CocheEtude: View {
+    let coche: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
         ZStack {
             Circle()
                 .strokeBorder(Color.dsTertiaire, lineWidth: 1.5)

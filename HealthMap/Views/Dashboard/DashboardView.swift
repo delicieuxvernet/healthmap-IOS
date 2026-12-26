@@ -9,16 +9,12 @@ import SwiftUI
 // repas, sources. Il ne vend plus rien : la carte et la pill Premium ont
 // quitté le Bilan (le paywall vit uniquement dans Réglages).
 //
-// Maquette de référence : « Kiwio - Bilan (standalone) » (iPhone 393 pt).
-// Ordre de lecture Z1 → Z7 :
-//   Z1 en-tête « Bilan » + date + pill Premium
-//   Z2 score du jour compact (anneau 64 pt + phrase de tendance)
-//   Z3 tes apports à renforcer — HÉROS (priorité + jauges)
-//   Z3b points d'attention (interactions du contrat v2)
-//   Z4 tes symptômes suivis (+ CTA « Voir mes solutions »)
-//   Z5 ta série (streak + prochain trophée)
-//   Z6 tes derniers repas
-//   Z7 Kiwio Premium (grande carte verte, non-premium uniquement)
+// Ordre de lecture (2.2.0) :
+//   1 en-tête « Ton bilan » + date
+//   2 le premier apport à suivre, en HÉROS (les deux suivants dessous)
+//   3 « Voir mon plan », l'action principale de la feuille
+//   4 score du jour, points d'attention, alertes non urgentes, prise de sang
+//   5 symptômes suivis, série, derniers repas
 //   puis sources scientifiques (exigence App Review 1.4.1).
 //
 // Source de données : `DashboardViewModel.analysisV2` (contrat API v2) +
@@ -28,6 +24,18 @@ import SwiftUI
 //
 // Inchangé côté sécurité : les red flags URGENTS passent TOUJOURS au-dessus
 // du contenu (une alerte ne doit pas attendre l'IA).
+
+/// Ce que le journal dit du score et des repas : calculé une fois par
+/// chargement, jamais pendant le dessin de l'écran.
+private struct LectureJournalBilan {
+    /// Vrai quand le score affiché est bien celui d'aujourd'hui (sinon c'est
+    /// la moyenne de la semaine, et la carte le dit).
+    let duJour: Bool
+    let score: Int?
+    let delta: Int?
+    let repas: [BilanV7RepasLine]
+}
+
 struct DashboardView: View {
     @EnvironmentObject var viewModel: DashboardViewModel
     @ObservedObject var gamification = GamificationService.shared
@@ -42,6 +50,9 @@ struct DashboardView: View {
     @State private var showTrophies = false
     @State private var showScoreDetail = false
     @State private var showPriseDeSang = false
+    @State private var lecture: LectureJournalBilan?
+    /// L'onglet à ouvrir une fois la feuille refermée.
+    @State private var destination: NavCardDestination?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -57,7 +68,10 @@ struct DashboardView: View {
             // si le bilan v2 n'est pas encore chargé/valide (mainContent n'est
             // alors pas monté). journal/viewModel sont au niveau de la struct.
             .onReceive(NotificationCenter.default.publisher(for: .healthmapMealScanned)) { _ in
-                Task { await journal.load() }
+                Task { await relireJournal() }
+            }
+            .onChange(of: viewModel.apportsEnAlerte) { _, _ in
+                if lecture != nil { lecture = lireJournal() }
             }
             // L'en-tête de l'écran fait office de titre ; la barre ne porte
             // que le bouton de fermeture de la feuille.
@@ -98,6 +112,12 @@ struct DashboardView: View {
                 RecolteDetailSheet(streak: gamification.currentStreak)
             }
         }
+        // L'onglet demandé s'ouvre quand la feuille est VRAIMENT partie, pas
+        // après un délai deviné.
+        .onDisappear {
+            guard let destination else { return }
+            NotificationCenter.default.post(name: .healthmapNavigateToTab, object: destination.rawValue)
+        }
     }
 
     // MARK: - Contenu (v7 si bilan v2 dispo, sinon attente ou découverte)
@@ -129,9 +149,22 @@ struct DashboardView: View {
                         isRetrying: viewModel.isLoadingAnalysisV2,
                         onRetry: { Task { await viewModel.retryBilanV2() } }
                     )
-                } else {
-                    // Analyse pas encore déclenchée (transition post-questionnaire).
+                } else if viewModel.isLoadingAnalysis {
                     FullAnalysisLoadingView()
+                } else {
+                    // Rien ne tourne et rien n'a échoué : l'écran d'attente
+                    // restait là sans fin. On le dit, et on propose la suite.
+                    Spacer(minLength: 0)
+                    DSEtatVide(
+                        icone: "doc.text.magnifyingglass",
+                        titre: "Ton bilan n'est pas encore prêt",
+                        texte: "Tes réponses sont enregistrées. Il ne reste qu'à lancer ton analyse.",
+                        bouton: "Préparer mon bilan"
+                    ) {
+                        Task { await viewModel.triggerAnalysis() }
+                    }
+                    .padding(.horizontal, BilanV7.gutter)
+                    Spacer(minLength: 0)
                 }
             }
         case .decouverte:
@@ -190,8 +223,8 @@ struct DashboardView: View {
                 }
 
                 // Z6 · Tes derniers repas — état vide existant (masquée si vide)
-                if !repasLines.isEmpty {
-                    BilanV7RepasCard(lines: repasLines)
+                if let repas = lecture?.repas, !repas.isEmpty {
+                    BilanV7RepasCard(lines: repas)
                         .staggeredAppear(index: 5)
                 }
 
@@ -207,7 +240,7 @@ struct DashboardView: View {
             // Même verrou anti-dérive horizontale que mainContent.
             .containerRelativeFrame(.horizontal)
         }
-        .task { await journal.load() }
+        .task { await relireJournal() }
         // Funnel découverte (V12f) : 1er affichage du dashboard sans bilan —
         // one-shot, dédupliqué par DecouverteFunnel (UserDefaults).
         .onAppear {
@@ -217,119 +250,12 @@ struct DashboardView: View {
 
     // MARK: - Main Content (langage v7)
     private func mainContent(_ v2: AIAnalysisV2) -> some View {
-        // UN SEUL passage du moteur hebdo par rendu : `todayScore` et
-        // `weekScore.delta` le relançaient chacun de leur côté (deux filtres
-        // sur la quinzaine, sept jours de sous-filtres, la semaine précédente
-        // et le topMover, deux fois).
-        let semaine = weekScore
-        let scoreDuJour = semaine.days.first(where: { $0.isToday })?.score ?? semaine.score
-        return ScrollView {
+        ScrollView {
             VStack(spacing: BilanV7.cardGap) {
-                if !immediateRedFlags.isEmpty {
-                    RedFlagsCardView(flags: immediateRedFlags)
-                }
-
-                // Z1 · En-tête (plus de pill Premium : le paywall vit dans Réglages)
-                BilanV7Header(date: Date(), showsPremiumPill: false) { }
-                    .staggeredAppear(index: 0)
-
-                // Z2 · Score du jour (anneau compact + tendance de la semaine)
-                // `scoreInsight` commente le score GLOBAL du bilan (« 52/100 »),
-                // pas le score du jour de l'anneau (couverture du journal) : les
-                // deux côte à côte se contredisaient (audit captures 23 août).
-                BilanV7ScoreCard(
-                    score: scoreDuJour,
-                    delta: semaine.delta,
-                    insight: nil
-                ) {
-                    HapticService.shared.tap()
-                    showScoreDetail = true
-                }
-                .staggeredAppear(index: 1)
-
-                // Z3 · HÉROS — tes apports à renforcer
-                if let apports = v2.bilan?.apports, !apports.isEmpty {
-                    BilanV7ApportsCard(
-                        apports: Array(apports.prefix(3)),
-                        total: NutrientData.all.count
-                    ) { apport in
-                        selectedApport = apport
-                    }
-                    .staggeredAppear(index: 2)
-                }
-
-                // Z3b · Points d'attention (interactions du contrat).
-                // isPremium : en gratuit la carte nomme le problème (teasing
-                // déterministe), le titre-solution IA reste premium.
-                if !attentionItems.isEmpty {
-                    BilanV7AttentionCard(
-                        items: attentionItems,
-                        isPremium: subscriptionService.isPremium
-                    ) { item in
-                        selectedAttention = item
-                    }
-                    .staggeredAppear(index: 3)
-                }
-
-                // Z3c · Ta prise de sang (Premium, 30 sept. 2026) : ce qui a
-                // été mesuré, ou l'invitation à l'importer.
-                PriseDeSangCarte(
-                    prise: viewModel.priseDeSang,
-                    effets: viewModel.effetsPriseDeSang(),
-                    premium: subscriptionService.isPremium
-                ) {
-                    showPriseDeSang = true
-                }
-                .staggeredAppear(index: 4)
-
-                // Z4 · Tes symptômes suivis + CTA solutions
-                let rows = symptomRows(v2)
-                if !rows.isEmpty {
-                    BilanV7SymptomesCard(
-                        rows: rows,
-                        solutionsCount: solutionsCount(v2),
-                        onTapSymptom: { _ in openTab(.suivi) },
-                        onSolutions: { openTab(.plan) }
-                    )
-                    .staggeredAppear(index: 4)
-                }
-
-                // Z5 · Ta série (masquée en mode zen, comme la récolte v6)
-                if !gamification.isZenMode {
-                    BilanV7SerieCard(streak: gamification.currentStreak) {
-                        showTrophies = true
-                    }
-                    .staggeredAppear(index: 5)
-                }
-
-                // Z6 · Tes derniers repas (bilan du journal — masqué si vide)
-                if !repasLines.isEmpty {
-                    BilanV7RepasCard(lines: repasLines)
-                        .staggeredAppear(index: 6)
-                }
-
-                // Z7 (ex-carte Kiwio Premium) : retirée, le paywall vit
-                // uniquement dans Réglages (refonte 23 août 2026).
-
-                // Indicateur de rafraîchissement (bilan déjà présent)
-                if viewModel.isLoadingAnalysis || viewModel.isLoadingAnalysisV2 {
-                    HStack(spacing: Theme.spacingSM) {
-                        ProgressView().tint(Color.dsAccent)
-                        Text("Mise à jour de l'analyse…")
-                            .font(Theme.captionFont)
-                            .foregroundStyle(Color.dsSecondaire)
-                    }
-                    .padding(.vertical, Theme.spacingSM)
-                }
-
-                // Red flags non urgents (sécurité — inchangé)
-                if !otherRedFlags.isEmpty {
-                    RedFlagsCardView(flags: otherRedFlags)
-                }
-
+                hautDuBilan(v2)
+                suiteDuBilan(v2)
                 // Sources scientifiques (App Store guideline 1.4.1)
                 BilanV7SourcesFooter()
-                    .padding(.top, 4)
             }
             .padding(.horizontal, BilanV7.gutter)
             .padding(.top, Theme.spacingXS)
@@ -339,26 +265,138 @@ struct DashboardView: View {
             // ScrollView → plus de slide latéral vers une marge vide.
             .containerRelativeFrame(.horizontal)
         }
-        .task { await journal.load() }
+        .task { await relireJournal() }
         .refreshable {
             await viewModel.triggerAnalysis()
-            await journal.load()
+            await relireJournal()
         }
     }
 
-    // MARK: - Score du jour (déterministe, repas scannés)
-    /// Recalculé à chaque rendu depuis le journal 14 jours + les apports à
-    /// renforcer du profil (scores locaux < 60, même seuil que le scan).
-    private var weekScore: WeekScoreEngine.WeekScore {
-        WeekScoreEngine.compute(
-            meals: journal.quinzainePersonnelle,
-            weakNutrients: weakNutrientIds
-        )
+    /// Ce qu'on voit sans défiler : le titre, une alerte urgente s'il y en a,
+    /// l'apport par lequel commencer, et l'action qui en découle.
+    @ViewBuilder
+    private func hautDuBilan(_ v2: AIAnalysisV2) -> some View {
+        BilanV7Header(
+            date: Date(),
+            showsPremiumPill: false,
+            miseAJour: viewModel.isLoadingAnalysis || viewModel.isLoadingAnalysisV2
+        ) { }
+        .staggeredAppear(index: 0)
+
+        if !immediateRedFlags.isEmpty {
+            RedFlagsCardView(flags: immediateRedFlags)
+        }
+
+        if let apports = v2.bilan?.apports, !apports.isEmpty {
+            BilanV7ApportsCard(
+                apports: Array(apports.prefix(3)),
+                total: NutrientData.all.count
+            ) { apport in
+                selectedApport = apport
+            }
+            .staggeredAppear(index: 1)
+        }
+
+        DSCapsuleButton(titre: "Voir mon plan", hauteur: Verre.hauteurAction) {
+            openTab(.plan)
+        }
+        .staggeredAppear(index: 2)
     }
 
-    private var weakNutrientIds: [String] {
-        viewModel.apportsEnAlerte
-            .sorted()
+    @ViewBuilder
+    private func suiteDuBilan(_ v2: AIAnalysisV2) -> some View {
+        // `scoreInsight` commente le score GLOBAL du bilan (« 52/100 »), pas le
+        // score du jour de l'anneau (couverture du journal) : les deux côte à
+        // côte se contredisaient (audit captures 23 août).
+        BilanV7ScoreCard(
+            titre: lecture?.duJour == false ? "Ta moyenne de la semaine" : "Ton score du jour",
+            score: lecture?.score,
+            delta: lecture?.delta
+        ) {
+            HapticService.shared.tap()
+            showScoreDetail = true
+        }
+        .dsSquelette(lecture == nil)
+        .staggeredAppear(index: 3)
+
+        // Points d'attention (interactions du contrat). isPremium : en gratuit
+        // la carte nomme le problème (teasing déterministe), le titre-solution
+        // IA reste premium.
+        if !attentionItems.isEmpty {
+            BilanV7AttentionCard(
+                items: attentionItems,
+                isPremium: subscriptionService.isPremium
+            ) { item in
+                selectedAttention = item
+            }
+            .staggeredAppear(index: 4)
+        }
+
+        // Alertes non urgentes : avec les points d'attention, plus en bas de page.
+        if !otherRedFlags.isEmpty {
+            RedFlagsCardView(flags: otherRedFlags)
+                .staggeredAppear(index: 4)
+        }
+
+        // Ta prise de sang (Premium, 30 sept. 2026) : ce qui a été mesuré, ou
+        // l'invitation à l'importer.
+        PriseDeSangCarte(
+            prise: viewModel.priseDeSang,
+            effets: viewModel.effetsPriseDeSang(),
+            premium: subscriptionService.isPremium
+        ) {
+            showPriseDeSang = true
+        }
+        .staggeredAppear(index: 5)
+
+        // Tes symptômes suivis + lien vers les solutions
+        let rows = symptomRows(v2)
+        if !rows.isEmpty {
+            BilanV7SymptomesCard(
+                rows: rows,
+                solutionsCount: solutionsCount(v2),
+                onTapSymptom: { _ in openTab(.suivi) },
+                onSolutions: { openTab(.plan) }
+            )
+            .staggeredAppear(index: 5)
+        }
+
+        // Ta série (masquée en mode zen, comme la récolte v6)
+        if !gamification.isZenMode {
+            BilanV7SerieCard(streak: gamification.currentStreak) {
+                showTrophies = true
+            }
+            .staggeredAppear(index: 6)
+        }
+
+        // Tes derniers repas (bilan du journal, masqué si vide)
+        if let repas = lecture?.repas, !repas.isEmpty {
+            BilanV7RepasCard(lines: repas)
+                .staggeredAppear(index: 6)
+        }
+    }
+
+    // MARK: - Lecture du journal (déterministe, repas scannés)
+    private func relireJournal() async {
+        await journal.load()
+        lecture = lireJournal()
+    }
+
+    /// Un seul passage du moteur hebdo et de la couverture, sur le journal
+    /// 14 jours et les apports à renforcer du profil.
+    private func lireJournal() -> LectureJournalBilan {
+        let faibles = viewModel.apportsEnAlerte.sorted()
+        let semaine = WeekScoreEngine.compute(
+            meals: journal.quinzainePersonnelle,
+            weakNutrients: faibles
+        )
+        let aujourdhui = semaine.days.first(where: { $0.isToday })?.score
+        return LectureJournalBilan(
+            duJour: aujourdhui != nil || semaine.score == nil,
+            score: aujourdhui ?? semaine.score,
+            delta: semaine.delta,
+            repas: lignesDesRepas(focus: faibles)
+        )
     }
 
     // MARK: - Points d'attention (interactions du contrat v2, ≤2)
@@ -420,13 +458,13 @@ struct DashboardView: View {
 
     // MARK: - Bilan des derniers repas (dérivé du journal réel)
     /// Deux lignes maximum, construites sur la couverture 7 jours calculée par
-    /// `SuiviEngineV4` : le nutriment le mieux couvert et celui qui manque le
-    /// plus. Aucune phrase inventée — les chiffres viennent des scans.
-    private var repasLines: [BilanV7RepasLine] {
+    /// `SuiviEngineV4` : l'apport le mieux couvert et celui qui manque le plus.
+    /// Aucune phrase inventée, les chiffres viennent des repas notés.
+    private func lignesDesRepas(focus: [String]) -> [BilanV7RepasLine] {
         guard !journal.fortnight.isEmpty else { return [] }
         let coverage = SuiviEngineV4.nutrientCoverage(
             fortnight: journal.quinzainePersonnelle,
-            focusIds: weakNutrientIds
+            focusIds: focus
         )
         guard !coverage.isEmpty else { return [] }
 
@@ -435,24 +473,18 @@ struct DashboardView: View {
         let worst = coverage.min(by: { $0.pct < $1.pct })
 
         if let best, best.pct >= 60 {
-            lines.append(
-                BilanV7RepasLine(
-                    id: "positif-\(best.id)",
-                    positive: true,
-                    text: "\(best.nom) bien couvert sur tes 7 derniers jours (\(best.pct) % de ton besoin)."
-                )
-            )
+            lines.append(BilanV7RepasLine(id: "positif-\(best.id)", positive: true, text: phrase("Le mieux couvert", best)))
         }
         if let worst, worst.pct < 60, worst.id != best?.id || lines.isEmpty {
-            lines.append(
-                BilanV7RepasLine(
-                    id: "manque-\(worst.id)",
-                    positive: false,
-                    text: "Peu de \(worst.nom.lowercased()) ces 7 derniers jours (\(worst.pct) % de ton besoin)."
-                )
-            )
+            lines.append(BilanV7RepasLine(id: "manque-\(worst.id)", positive: false, text: phrase("Le moins couvert", worst)))
         }
         return lines
+    }
+
+    /// « Le moins couvert ces 7 derniers jours : l'iode, 38 % de ton besoin. »
+    private func phrase(_ rang: String, _ apport: SuiviEngineV4.NutrientCoverage7d) -> String {
+        let nom = NomApport.avecArticle(id: apport.id, repli: apport.nom)
+        return "\(rang) ces 7 derniers jours : \(nom), \(DS.pourcent(apport.pct)) de ton besoin."
     }
 
     private func capitalizedFirst(_ text: String) -> String {
@@ -470,17 +502,12 @@ struct DashboardView: View {
     }
 
     // MARK: - Navigation onglets (mécanisme existant)
-    /// Le Bilan est une feuille : on la referme AVANT de changer d'onglet,
-    /// sinon l'onglet visé s'ouvre derrière elle.
-    private func openTab(_ destination: NavCardDestination) {
+    /// Le Bilan est une feuille : on la referme d'abord, l'onglet visé s'ouvre
+    /// quand elle a disparu (voir `onDisappear`).
+    private func openTab(_ cible: NavCardDestination) {
         HapticService.shared.tap()
+        destination = cible
         dismiss()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            NotificationCenter.default.post(
-                name: .healthmapNavigateToTab,
-                object: destination.rawValue
-            )
-        }
     }
 }
 

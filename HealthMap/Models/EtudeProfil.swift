@@ -42,11 +42,13 @@ struct FacteurEtude: Codable, Hashable, Identifiable {
     var dit: String?
     var icone: String?
     var constat: String?
+    /// Chez qui l'étude a été faite, et ce qu'elle ne prouve pas.
+    var portee: String?
     var source: SourceEtude?
 
     var id: String { dit ?? "" }
 
-    enum CodingKeys: String, CodingKey { case dit, icone, constat, source }
+    enum CodingKeys: String, CodingKey { case dit, icone, constat, portee, source }
 }
 
 struct SourceEtude: Codable, Hashable {
@@ -56,6 +58,30 @@ struct SourceEtude: Codable, Hashable {
     var url: String?
 
     enum CodingKeys: String, CodingKey { case auteurs, annee, type, url }
+}
+
+/// Une réponse du questionnaire qui a compté dans un conseil : ce que des
+/// chercheurs ont vu, chez qui, et la source. Champ facultatif du serveur.
+struct PreuveConseil: Codable, Hashable {
+    /// « Tu bois ton café pendant les repas ».
+    var reponse: String?
+    /// Quand le conseil croise plusieurs réponses.
+    var reponses: [String]?
+    var constat: String?
+    /// Chez qui, et ce que l'étude ne prouve pas.
+    var portee: String?
+    var source: SourceEtude?
+
+    enum CodingKeys: String, CodingKey { case reponse, reponses, constat, portee, source }
+}
+
+/// Le repère public derrière un geste : « Les fruits à coque : une petite
+/// poignée par jour », et sa page.
+struct RepereEtude: Codable, Hashable {
+    var texte: String?
+    var url: String?
+
+    enum CodingKeys: String, CodingKey { case texte, url }
 }
 
 /// Un geste chiffré : « Des noix, chaque jour », 20 g, +60 % du repère.
@@ -71,10 +97,11 @@ struct GesteEtude: Codable, Hashable, Identifiable {
     var effets: [EffetEtude]?
     /// Tous les effets, par apport : seulement sur les gestes du plan.
     var gains: [String: Int]?
+    var repere: RepereEtude?
 
     var id: String { titre ?? texte ?? "" }
 
-    enum CodingKeys: String, CodingKey { case titre, texte, contexte, idee, icone, portion, effets, gains }
+    enum CodingKeys: String, CodingKey { case titre, texte, contexte, idee, icone, portion, effets, gains, repere }
 }
 
 struct EffetEtude: Codable, Hashable {
@@ -111,34 +138,54 @@ extension EtudeProfil {
         version = c.v2Lenient(.version)
         gestes = c.v2LenientArray(.gestes)
         projection = c.v2LenientArray(.projection)
-        avis = c.v2Lenient(.avis)
+        avis = c.v2LenientTexte(.avis)
     }
 }
 
 extension EtudeApport {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        besoin = c.v2Lenient(.besoin)
+        besoin = c.v2LenientTexte(.besoin)
         facteurs = c.v2LenientArray(.facteurs)
         gestes = c.v2LenientArray(.gestes)
-        limite = c.v2Lenient(.limite)
+        limite = c.v2LenientTexte(.limite)
     }
 }
 
 extension FacteurEtude {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        dit = c.v2Lenient(.dit)
+        dit = c.v2LenientTexte(.dit)
         icone = c.v2Lenient(.icone)
-        constat = c.v2Lenient(.constat)
+        constat = c.v2LenientTexte(.constat)
+        portee = c.v2LenientTexte(.portee)
         source = c.v2Lenient(.source)
+    }
+}
+
+extension PreuveConseil {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        reponse = c.v2LenientTexte(.reponse)
+        reponses = c.v2LenientArray(.reponses)
+        constat = c.v2LenientTexte(.constat)
+        portee = c.v2LenientTexte(.portee)
+        source = c.v2Lenient(.source)
+    }
+}
+
+extension RepereEtude {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        texte = c.v2LenientTexte(.texte)
+        url = c.v2LenientTexte(.url)
     }
 }
 
 extension SourceEtude {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        auteurs = c.v2Lenient(.auteurs)
+        auteurs = c.v2LenientTexte(.auteurs)
         annee = c.v2LenientInt(.annee)
         type = c.v2Lenient(.type)
         url = c.v2Lenient(.url)
@@ -148,14 +195,15 @@ extension SourceEtude {
 extension GesteEtude {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        titre = c.v2Lenient(.titre)
-        texte = c.v2Lenient(.texte)
-        contexte = c.v2Lenient(.contexte)
-        idee = c.v2Lenient(.idee)
+        titre = c.v2LenientTexte(.titre)
+        texte = c.v2LenientTexte(.texte)
+        contexte = c.v2LenientTexte(.contexte)
+        idee = c.v2LenientTexte(.idee)
         icone = c.v2Lenient(.icone)
-        portion = c.v2Lenient(.portion)
+        portion = c.v2LenientTexte(.portion)
         effets = c.v2LenientArray(.effets)
-        gains = c.v2Lenient(.gains)
+        gains = c.v2LenientPoints(.gains)
+        repere = c.v2Lenient(.repere)
     }
 }
 

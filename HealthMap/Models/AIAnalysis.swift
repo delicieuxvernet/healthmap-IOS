@@ -65,7 +65,7 @@ struct AnalysisSummary: Codable {
 
 // MARK: - AI Red Flag
 struct AIRedFlag: Codable, Identifiable {
-    var id: String { flag ?? UUID().uuidString }
+    var id: String { flag ?? "" }
     var flag: String?
     var message: String?
     var urgency: String?
@@ -104,7 +104,7 @@ struct AIRisk: Codable, Identifiable {
 
 // MARK: - AI Hypothesis (v1 — arbitrée par validate-hypotheses)
 struct AIHypothesis: Codable, Identifiable {
-    var id: String { hypId ?? UUID().uuidString }
+    var id: String { hypId ?? "" }
     var hypId: String?
     var label: String?
     var mechanism: String?
@@ -130,7 +130,7 @@ struct AIRiskSolution: Codable {
 
 // MARK: - Positive Finding
 struct PositiveFinding: Codable, Identifiable {
-    var id: String { finding ?? UUID().uuidString }
+    var id: String { finding ?? "" }
     var finding: String?
     var nutrientsCovered: [String]?
 
@@ -157,7 +157,7 @@ struct PriorityAction: Codable, Identifiable {
 
 // MARK: - Practical Tip (pepite sante)
 struct PracticalTip: Codable, Identifiable {
-    var id: String { tip ?? hook ?? UUID().uuidString }
+    var id: String { tip ?? hook ?? "" }
     var tip: String?
     var why: String?
     var impact: String?
@@ -235,7 +235,7 @@ struct BloodTests: Codable {
 
 // MARK: - Interaction Detected
 struct InteractionDetected: Codable, Identifiable {
-    var id: String { titre ?? UUID().uuidString }
+    var id: String { titre ?? "" }
     var titre: String?
     var emoji: String?
     var nutriments: [String]?
@@ -259,7 +259,7 @@ struct InteractionDetected: Codable, Identifiable {
 struct SymptomeAnalyse: Codable, Identifiable {
     // Chaîne vide traitée comme absente -> pas de collision d'id entre deux
     // entrées vides dans un ForEach (revue 20 juin).
-    var id: String { (symptome?.isEmpty == false ? symptome : nil) ?? UUID().uuidString }
+    var id: String { (symptome?.isEmpty == false ? symptome : nil) ?? "" }
     var symptome: String?
     var causesProbables: [String]?
     var aVerifier: String?
@@ -273,7 +273,7 @@ struct SymptomeAnalyse: Codable, Identifiable {
 
 // MARK: - Objectif analysé (freins + leviers par objectif déclaré)
 struct ObjectifAnalyse: Codable, Identifiable {
-    var id: String { (objectif?.isEmpty == false ? objectif : nil) ?? UUID().uuidString }
+    var id: String { (objectif?.isEmpty == false ? objectif : nil) ?? "" }
     var objectif: String?
     var freins: [String]?
     var leviers: [String]?
