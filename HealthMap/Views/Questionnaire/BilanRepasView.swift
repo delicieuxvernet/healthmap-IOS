@@ -179,11 +179,8 @@ struct BilanRepasView: View {
             // nécessaire pour qu'ils restent à l'écran.
             .onChange(of: selection) { _, nouvelle in
                 guard nouvelle != nil else { return }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(320))
-                    withAnimation(reduceMotion ? nil : Animation.kiwiFluide) {
-                        defilement.scrollTo(BilanGrilleAliments.idDuTiroir)
-                    }
+                withAnimation(reduceMotion ? nil : Animation.kiwiFluide) {
+                    defilement.scrollTo(BilanGrilleAliments.idDuTiroir)
                 }
             }
         }
@@ -363,11 +360,8 @@ struct BilanCatalogueView: View {
                 }
                 .onChange(of: selection) { _, nouvelle in
                     guard nouvelle != nil else { return }
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(320))
-                        withAnimation(reduceMotion ? nil : Animation.kiwiFluide) {
-                            defilement.scrollTo(BilanGrilleAliments.idDuTiroir)
-                        }
+                    withAnimation(reduceMotion ? nil : Animation.kiwiFluide) {
+                        defilement.scrollTo(BilanGrilleAliments.idDuTiroir)
                     }
                 }
             }

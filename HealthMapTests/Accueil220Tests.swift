@@ -123,3 +123,35 @@ final class Accueil220FilmTests: XCTestCase {
         XCTAssertFalse(try film(un, premiere: "anneaux").estJouable, "Deux constats")
     }
 }
+
+/// Le questionnaire ne perd rien et dit la vérité quand l'envoi échoue.
+@MainActor
+final class Accueil220QuestionnaireTests: XCTestCase {
+
+    func testUnEchecDEnvoiDitQuoiFaire() {
+        XCTAssertEqual(QuestionnaireViewModel.message(pour: URLError(.notConnectedToInternet)), QuestionnaireViewModel.horsLigne)
+        XCTAssertTrue(QuestionnaireViewModel.message(pour: URLError(.timedOut)).contains("trop de temps"))
+        let jeton = NSError(domain: "postgrest", code: 1, userInfo: [NSLocalizedDescriptionKey: "JWT expired"])
+        XCTAssertEqual(QuestionnaireViewModel.message(pour: jeton), QuestionnaireViewModel.sessionExpiree)
+        XCTAssertTrue(QuestionnaireViewModel.estUnJetonExpire(jeton))
+        XCTAssertFalse(QuestionnaireViewModel.estUnJetonExpire(URLError(.timedOut)))
+    }
+
+    /// Un premier bilan réussi ne fait plus passer un second envoi raté pour réussi.
+    func testUnSecondEnvoiRateNePassePasPourReussi() async {
+        let vm = QuestionnaireViewModel()
+        vm.profile.completed = true
+        vm.profile.age = "14"
+        let envoye = await vm.submitQuestionnaire()
+        XCTAssertFalse(envoye)
+        XCTAssertFalse(vm.suiteEnPreparation)
+        XCTAssertFalse(vm.isSubmitting)
+        XCTAssertNotNil(vm.errorMessage)
+    }
+
+    func testLeBrouillonEstRangeParCompte() {
+        let a = UUID().uuidString, b = UUID().uuidString
+        XCTAssertNotEqual(QuestionnaireViewModel.cleDuBrouillon(compte: a), QuestionnaireViewModel.cleDuBrouillon(compte: b))
+        XCTAssertTrue(QuestionnaireViewModel.cleDuBrouillon(compte: a).hasSuffix(a))
+    }
+}

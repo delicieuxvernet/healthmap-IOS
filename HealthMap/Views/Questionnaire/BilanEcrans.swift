@@ -213,6 +213,7 @@ private struct BilanPrenom: View {
     @EnvironmentObject var viewModel: QuestionnaireViewModel
     @Environment(\.teinteBilan) private var teinte
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.bilanEcranPose) private var ecranPose
     @FocusState private var saisie: Bool
 
     private var prenom: String { Prenom.affichable(viewModel.profile.firstName) }
@@ -256,10 +257,9 @@ private struct BilanPrenom: View {
             // Sous « Réduire les animations », la ligne apparaît sans fondu.
             .animation(reduceMotion ? nil : .kiwiSoft, value: prenom.isEmpty)
         }
-        .task {
-            // Le clavier monte une fois l'écran en place, pas pendant qu'il glisse.
-            try? await Task.sleep(for: .milliseconds(450))
-            saisie = true
+        // Le clavier monte une fois l'écran en place, pas pendant qu'il glisse.
+        .onChange(of: ecranPose, initial: true) { _, pose in
+            if pose { saisie = true }
         }
     }
 }
