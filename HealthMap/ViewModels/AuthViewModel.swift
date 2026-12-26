@@ -29,12 +29,9 @@ final class AuthViewModel: ObservableObject {
 
     @Published var errorMessage: String?
 
-    /// Set to `true` by `startRefreshTimer` when an automatic session refresh
-    /// fails because the refresh token has expired or been revoked. Observed
-    /// by `ContentView`, which surfaces a single-shot alert ("Votre session
-    /// a expire...") so the user understands why they were just bounced back
-    /// to the auth screen instead of seeing it as a mysterious app glitch.
-    /// Reset to `false` when the user dismisses the alert.
+    /// La session s'est fermée sans que la personne le demande (jeton révoqué,
+    /// compte supprimé ailleurs). `ContentView` pose alors `AvisDeSession`
+    /// au-dessus de la connexion ; fermé d'un geste, ou à la reconnexion.
     @Published var sessionExpiredNotice = false
 
     // MARK: - Computed
@@ -71,6 +68,9 @@ final class AuthViewModel: ObservableObject {
 
     private var authListenerTask: Task<Void, Never>?
     private var refreshTimer: Task<Void, Never>?
+    /// La personne se déconnecte elle-même (ou supprime son compte) : rien à
+    /// lui expliquer. Sinon, l'app lui dit pourquoi elle revoit la connexion.
+    private var deconnexionVoulue = false
 
     /// Session refresh interval (matches web: 10 minutes)
     private static let sessionRefreshInterval: TimeInterval = 10 * 60
@@ -126,6 +126,15 @@ final class AuthViewModel: ObservableObject {
             for await (event, session) in AuthService.shared.authStateChanges() {
                 guard let self, !Task.isCancelled else { return }
 
+                // Le SDK vient de confirmer la session, mais notre identifiant
+                // de profil n'a pas pu être relu (réseau) : ce n'est pas une
+                // déconnexion, on garde la session de l'appareil.
+                var session = session
+                if session == nil, event == .tokenRefreshed || event == .userUpdated {
+                    session = AuthService.shared.sessionLocale
+                }
+                let etaitConnecte = self.isAuthenticated
+
                 self.session = session
                 self.user = session?.user
                 self.isAuthenticated = session != nil
@@ -154,6 +163,7 @@ final class AuthViewModel: ObservableObject {
                     }
 
                     if event == .signedIn {
+                        self.deconnexionVoulue = false
                         // Clear any stale data from a previous user who may not
                         // have signed out explicitly (e.g. session expired, app
                         // force-closed). This is defense-in-depth on top of the
@@ -183,13 +193,21 @@ final class AuthViewModel: ObservableObject {
                     }
 
                 case .signedOut:
+                    // Session fermée par le serveur (jeton révoqué, compte
+                    // supprimé ailleurs) : on le dit, au lieu de renvoyer à la
+                    // connexion sans un mot.
+                    if etaitConnecte, !self.deconnexionVoulue { self.sessionExpiredNotice = true }
+                    let motif: [String: any Sendable]? = self.sessionExpiredNotice ? ["reason": "session_expired"] : nil
+                    // Avant `reset()` : ensuite, l'événement n'aurait plus de compte.
+                    AnalyticsService.shared.track(.signOutCompleted, properties: motif)
+                    self.deconnexionVoulue = false
                     stopRefreshTimer()
                     clearLocalCaches()
                     ClerkProfileResolver.shared.invalidate()
                     GamificationService.shared.reset()
                     AnalyticsService.shared.reset()
                     await SubscriptionService.shared.reset()
-                    // Mirror the cleanup in `signOut()` — when Clerk emits
+                    // Mirror the cleanup in `signOut()` — when Supabase emits
                     // a sign-out we didn't initiate (token revoked,
                     // server-side delete), the per-flow flags must be
                     // cleared too so the next user can't see stale state.
@@ -198,7 +216,6 @@ final class AuthViewModel: ObservableObject {
                     self.resendAttempts = 0
                     self.pendingAppleNonce = nil
                     LoginThrottleService.shared.reset()
-                    AnalyticsService.shared.track(.signOutCompleted)
                 }
             }
         }
@@ -221,23 +238,16 @@ final class AuthViewModel: ObservableObject {
                     if Task.isCancelled { return }
                 } catch {
                     if Task.isCancelled { return }
-                    let desc = error.localizedDescription.lowercased()
-                    if desc.contains("invalid refresh token") || desc.contains("session_not_found") {
-                        // Surface a user-facing notice BEFORE signing out so
-                        // ContentView's alert is armed by the time the user
-                        // sees AuthView. The Task body inherits the
-                        // @MainActor context from `startRefreshTimer` (which
-                        // lives on the @MainActor-isolated AuthViewModel),
-                        // so this synchronous property write is safe.
-                        // Without this notice, the user is bounced back to
-                        // the login screen with zero context, which they
-                        // perceive as a glitch.
+                    if AuthService.estUnRefusDeSession(error) {
+                        // Le serveur refuse la session : on prévient AVANT de
+                        // déconnecter, l'avis est prêt quand l'écran de
+                        // connexion arrive (`AvisDeSession`).
                         self?.sessionExpiredNotice = true
                         AppLogger.auth.notice("Refresh token invalid — signing out and surfacing notice")
-                        AnalyticsService.shared.track(.signOutCompleted, properties: [
-                            "reason": "session_expired",
-                        ])
-                        await self?.signOut()
+                        // Dans une tâche à part : la déconnexion annule
+                        // celle-ci, et s'annulait donc elle-même en route.
+                        Task { @MainActor [weak self] in await self?.signOut() }
+                        return
                     } else {
                         // Transient errors (network, timeout) — log and let
                         // the next 10-minute tick try again. We don't want
@@ -450,6 +460,7 @@ final class AuthViewModel: ObservableObject {
     func signOut() async {
         isProcessing = true
         errorMessage = nil
+        deconnexionVoulue = true
 
         do {
             try await AuthService.shared.signOut()
@@ -458,8 +469,8 @@ final class AuthViewModel: ObservableObject {
             // regardless of whether the server-side sign-out succeeded.
             // A failed server sign-out still means the user wants to leave:
             // keeping stale state leads to cross-user data leaks.
+            // Rien à dire à l'écran : sur cet appareil, la déconnexion est faite.
             AppLogger.auth.notice("Server sign-out failed: \(error.localizedDescription, privacy: .public)")
-            errorMessage = "Déconnexion partielle. Tes données locales ont bien été effacées."
         }
 
         // Always clear local state, even if server sign-out threw
@@ -511,12 +522,14 @@ final class AuthViewModel: ObservableObject {
     func deleteAccount() async -> Bool {
         isProcessing = true
         errorMessage = nil
+        deconnexionVoulue = true
 
         do {
             try await AuthService.shared.deleteAccount()
             isProcessing = false
             return true
         } catch {
+            deconnexionVoulue = false
             AppLogger.auth.report(error, context: "AuthViewModel deleteAccount")
             errorMessage = "La suppression du compte n'a pas abouti. Réessaie ou écris au support."
             isProcessing = false

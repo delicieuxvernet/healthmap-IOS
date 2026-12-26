@@ -40,7 +40,11 @@ struct ContentView: View {
             .animation(reduceMotion ? .none : .kiwiSoft, value: hasSeenOnboarding)
             .animation(reduceMotion ? .none : .kiwiSoft, value: showLaunch)
             .onChange(of: showLaunch) { _, enCours in
-                if !enCours { LancementMesure.terminer() }
+                // Connecté, le premier écran utile est le Journal : c'est lui
+                // qui arrête le chronomètre (`MainTabView`).
+                if !enCours, !hasSeenOnboarding || !authViewModel.isAuthenticated {
+                    LancementMesure.terminer()
+                }
             }
 
             // Global offline banner — shows above every screen when the phone
@@ -58,21 +62,35 @@ struct ContentView: View {
             // call `ToastService.shared.confirmer(_:)`.
             ToastOverlayView()
                 .zIndex(2)
+
+            // La session a expiré : un avis dans l'arbre, pas une alerte du
+            // système. Elle partait au moment même où les onglets se
+            // démontaient, et iOS l'avalait : on se retrouvait déconnecté sans
+            // un mot.
+            if authViewModel.sessionExpiredNotice {
+                AvisDeSession { authViewModel.sessionExpiredNotice = false }
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    .zIndex(3)
+            }
         }
         .animation(reduceMotion ? .none : .kiwiSoft, value: connectivity.isOnline)
+        .animation(reduceMotion ? .none : .kiwiSoft, value: authViewModel.sessionExpiredNotice)
+        // Le bandeau « Hors ligne » disparaît avec le retour du réseau : c'est
+        // au message court de dire que tout est reparti.
+        .onChange(of: connectivity.isOnline) { _, enLigne in
+            if enLigne, authViewModel.isAuthenticated {
+                ToastService.shared.confirmer("De retour en ligne. Tes données se mettent à jour.")
+            }
+        }
+        .onChange(of: authViewModel.isAuthenticated) { _, connecte in
+            if connecte { authViewModel.sessionExpiredNotice = false }
+        }
         .task {
-            // Premium au démarrage (cold start), non bloquant pour le splash :
-            // l'app connaît l'état d'abonnement et a les offerings en cache même
-            // si le paywall n'a pas encore été ouvert (robustesse RevenueCat).
-            Task {
-                await SubscriptionService.shared.checkPremiumStatus()
-                await SubscriptionService.shared.loadOfferings()
-            }
-            // Le catalogue de recherche (≈ 4 Mo, une fois) : la recherche
-            // d'aliment se fait ensuite dans le téléphone, sans réseau.
-            Task.detached(priority: .utility) {
-                await CatalogueRecherche.shared.preparer()
-            }
+            // Les offres en cache, même si l'écran Premium n'a pas encore été
+            // ouvert (robustesse RevenueCat). L'état de l'abonnement, lui, se
+            // relit à chaque passage au premier plan, lancement compris
+            // (`HealthMapApp`) : le demander ici aussi le demandait deux fois.
+            await SubscriptionService.shared.loadOfferings()
         }
         // Universal Links: when the user taps a `https://healthmap.fr/...`
         // link in Mail, Messages, Safari, or any other app, iOS routes the
@@ -102,22 +120,6 @@ struct ContentView: View {
         .onOpenURL { url in
             guard let lien = LienKiwio(url: url) else { return }
             RouteurWidgets.partage.recevoir(lien)
-        }
-        // Session-expiry notice. `AuthViewModel.startRefreshTimer` flips this
-        // flag right before signing out when the refresh token has been
-        // revoked or expired (10-minute background tick). Surfacing the
-        // alert here on the root means it works regardless of whether the
-        // user is currently in MainTabView (got bounced) or already at
-        // LandingView (cold start with a stale token). The single-shot pattern
-        // (`isPresented:` bool flipped back to false on dismissal) ensures
-        // the alert never re-fires after the user acknowledges it.
-        .alert(
-            "Ta session a expiré",
-            isPresented: $authViewModel.sessionExpiredNotice
-        ) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text("Pour ta sécurité, tu as été déconnecté. Reconnecte-toi pour continuer.")
         }
     }
 
@@ -174,62 +176,60 @@ struct ContentView: View {
 /// vivant, elle passe au-dessus de contenus qui défilent) ; l'alerte tient
 /// dans la pastille rouge de l'icône, le texte reste à l'encre.
 private struct OfflineBanner: View {
-    @State private var showReconnected = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Aux tailles d'accessibilité, le bandeau passe sur plusieurs lignes.
     @Environment(\.dynamicTypeSize) private var tailleTexte
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 8) {
-                VerrePastilleIcone(
-                    symbole: "wifi.slash",
-                    teinte: Color.teinteSymptomes,
-                    taille: 26,
-                    tailleIcone: 12
-                )
-                Text("Hors ligne. Certaines données ne sont pas à jour")
-                    .dsPolice(13, .medium)
-                    .foregroundStyle(Color.dsTexte)
-                    .lineLimit(tailleTexte.isAccessibilitySize ? nil : 1)
-                    .minimumScaleFactor(tailleTexte.isAccessibilitySize ? 1 : 0.85)
-                    .fixedSize(horizontal: false, vertical: tailleTexte.isAccessibilitySize)
-            }
-            .padding(.leading, 6)
-            .padding(.trailing, 14)
-            .padding(.vertical, 6)
-            .verre(.carteFlottante, forme: Capsule(style: .continuous))
-
-            if showReconnected {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 11, weight: .semibold))
-                    Text("Reconnecté. Synchronisation...")
-                        .dsPolice(12, .medium)
-                }
-                .foregroundStyle(Color.teinteKiwiTexte)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .verre(.carteFlottante, forme: Capsule(style: .continuous))
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
+        HStack(spacing: 8) {
+            VerrePastilleIcone(
+                symbole: "wifi.slash",
+                teinte: Color.teinteSymptomes,
+                taille: 26,
+                tailleIcone: 12
+            )
+            Text("Hors ligne. Certaines données ne sont pas à jour")
+                .dsPolice(13, .medium)
+                .foregroundStyle(Color.dsTexte)
+                .lineLimit(tailleTexte.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(tailleTexte.isAccessibilitySize ? 1 : 0.85)
+                .fixedSize(horizontal: false, vertical: tailleTexte.isAccessibilitySize)
         }
+        .padding(.leading, 6)
+        .padding(.trailing, 14)
+        .padding(.vertical, 6)
+        .verre(.carteFlottante, forme: Capsule(style: .continuous))
         .padding(.top, 8)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Hors ligne. Certaines données ne sont pas à jour.")
-        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("healthmapDidReconnect"))) { _ in
-            // Sous « Réduire les animations », la ligne se pose et s'en va
-            // sans glisser.
-            let fondu: Animation? = reduceMotion ? nil : Animation.kiwiSoft
-            withAnimation(fondu) {
-                showReconnected = true
+    }
+}
+
+// MARK: - Session expirée
+/// Dit pourquoi on se retrouve à la porte. Il reste tant qu'on ne l'a pas
+/// fermé, et s'en va de lui-même une fois reconnecté.
+private struct AvisDeSession: View {
+    let onFermer: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            DSTuileIcone(icone: "lock.fill", taille: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Ta session a expiré")
+                    .font(.dsSousTitreFort)
+                    .foregroundStyle(Color.dsTexte)
+                Text("Pour ta sécurité, tu as été déconnecté. Reconnecte-toi pour continuer.")
+                    .font(.dsLegende)
+                    .foregroundStyle(Color.dsSecondaire)
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                withAnimation(fondu) {
-                    showReconnected = false
-                }
-            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            DSCloseButton(action: onFermer)
         }
+        .padding(12)
+        .verreCarteFlottante(rayon: Verre.rayonCarte)
+        .padding(.horizontal, DS.marge)
+        .padding(.top, 8)
     }
 }
 
@@ -271,10 +271,12 @@ struct LaunchScreenView: View {
 struct MainTabView: View {
     @EnvironmentObject var pushService: PushNotificationService
     @EnvironmentObject var authViewModel: AuthViewModel
-    @EnvironmentObject var subscriptionService: SubscriptionService
     @StateObject private var dashboardVM = DashboardViewModel()
-    @StateObject private var questionnaireVM = QuestionnaireViewModel()
-    @ObservedObject private var gamification = GamificationService.shared
+    /// Le questionnaire publie à chaque réponse : la racine le garde en vie
+    /// sans l'observer, sinon les cinq onglets se redessinaient derrière lui.
+    @StateObject private var questionnaire = BoiteMuette(QuestionnaireViewModel())
+    /// Une seule surcouche à la fois (voir `FileDesSurcouches`).
+    @StateObject private var file = FileDesSurcouches()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Currently selected tab. Driven by user taps in the normal flow and by
@@ -314,21 +316,27 @@ struct MainTabView: View {
     /// questionnaire. Les slides sont construits UNE fois, au moment de
     /// présenter — pendant la lecture, plus rien n'est calculé ni chargé.
     @State private var slidesRecap: [RecapSlide] = []
-    @State private var afficheRecap = false
+    /// Le récap vient de se fermer, on lit encore l'état des notifications : le
+    /// tutoriel attend de savoir si l'invitation passe avant lui.
+    @State private var suiteDuRecap = false
 
-    /// Brief du jour : première ouverture de chaque journée (11 sept. 2026).
+    /// Brief du jour, préparé quand on le propose, ouvert quand on le touche.
     @State private var slidesBrief: [BriefSlide] = []
-    @State private var afficheBrief = false
     /// Le récap du jour (sphères de verre, maquette v5.1) : quand il est là,
     /// la couverture du brief le montre à la place des anciens écrans.
     @State private var recapDuJour: RecapDuJour?
     @State private var recapAvecInvitation = false
     @State private var cibleDuRecap: CibleNutritionnelle?
-    /// Ouverture par une notification ou un lien : on respecte l'intention
-    /// (scanner, check-in…) et on garde le brief pour la prochaine ouverture.
-    @State private var briefReporte = false
-    /// Invitation aux notifications, à la fin du récap de questionnaire.
-    @State private var afficheInvitationNotifs = false
+    /// Place que prend le bandeau au-dessus de la barre d'onglets.
+    @State private var hauteurBandeau: CGFloat = 0
+
+    /// Les feuilles que la racine a réellement à l'écran, animation de sortie
+    /// comprise.
+    @State private var feuillesRacine: Set<FeuilleRacine> = []
+    @State private var questionnaireFermeLe = Date.distantPast
+    /// Ce qu'il faut faire une fois la modale sortie (ouvrir une feuille du
+    /// Journal, l'offre) : jamais pendant qu'elle s'en va.
+    @State private var apresLaModale: (() -> Void)?
     @Environment(\.scenePhase) private var scenePhase
 
     /// Tutoriel de première visite du Journal (3 bulles). Il vit ICI, au
@@ -416,21 +424,21 @@ struct MainTabView: View {
         // inconnu (fin du clignotement d'« écrans faux » au démarrage à froid).
         Group {
             if dashboardVM.didFinishInitialLoad {
-                mainInterfaceComplete
+                interfaceEtFile
             } else {
                 LaunchScreenView()
             }
         }
         .animation(reduceMotion ? .none : .kiwiSoft,
                    value: dashboardVM.didFinishInitialLoad)
-        // Le brief se tente ICI, et non dans l'interface : il n'a plus besoin
-        // du réseau, donc plus aucune raison d'attendre la fin du chargement
-        // du profil. C'est bien « la première chose qui apparaît ».
-        //
-        // La couverture est posée au même niveau, sinon elle ne s'ouvrirait
-        // qu'une fois l'écran de lancement passé — le retard qu'on corrige.
-        .task { proposerBrief() }
-        .fullScreenCover(isPresented: $afficheBrief) { couvertureDuBrief }
+        // La couverture du brief est posée ICI, au-dessus de l'interface : elle
+        // ne croise aucune des feuilles que l'interface présente.
+        .fullScreenCover(isPresented: file.presence(.brief), onDismiss: { modaleSortie(.brief) }) {
+            couvertureDuBrief.onAppear { file.modaleApparue(.brief) }
+        }
+        #if DEBUG
+        .task { montrerLeRecapDExemple() }
+        #endif
     }
 
     /// La couverture du matin : le récap du jour (sphères de verre) quand il
@@ -452,9 +460,7 @@ struct MainTabView: View {
     }
 
     private func finDuBrief() {
-        afficheBrief = false
-        // Le brief refermé, l'écran est libre pour l'offre de lancement.
-        proposerLancement()
+        file.refermer(.brief)
     }
 
     /// Conteneur d'onglets maison (remplace `TabView` depuis le 28 juillet).
@@ -507,6 +513,10 @@ struct MainTabView: View {
     private func monterLesAutresOnglets() async {
         do {
             try await Task.sleep(for: .milliseconds(1200))
+            // Le catalogue de recherche (≈ 4 Mo, une fois) : la recherche
+            // d'aliment se fait ensuite dans le téléphone, sans réseau. Ouverte
+            // plus tôt, elle le prépare elle-même.
+            Task.detached(priority: .utility) { await CatalogueRecherche.shared.preparer() }
             for onglet in Tab.allCases where !ongletsMontes.contains(onglet) {
                 try await attendreLeCalme()
                 if !ongletsMontes.contains(onglet) { ongletsMontes.insert(onglet) }
@@ -544,6 +554,7 @@ struct MainTabView: View {
                         }
                     }
                         .environment(\.estOngletActif, actif)
+                        .environment(\.hauteurDuBandeau, tab == .journal ? hauteurBandeau : 0)
                         // Une seule transition, sans flouter les pages déjà montées.
                         .opacity(actif ? 1 : 0)
                         .offset(x: decalage(for: tab))
@@ -551,16 +562,13 @@ struct MainTabView: View {
                         .allowsHitTesting(actif)
                         .accessibilityHidden(!actif)
                 }
-                // Bord haut flouté : le contenu qui défile se fond sous
-                // l'heure au lieu d'y passer net.
+                // Bords haut et bas : le contenu qui défile se fond sous
+                // l'heure et sous la barre au lieu d'y passer net.
                 VerreBordHaut()
+                VerreBordBas()
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .task { await monterLesAutresOnglets() }
-            // Le tutoriel passe d'un onglet à l'autre : tout doit être en place.
-            .onChange(of: tutoriel.etape != nil) { _, enCours in
-                if enCours { ongletsMontes = Set(Tab.allCases) }
-            }
             // Pas de `.clipped()` ici : il rognait les fonds `ignoresSafeArea`
             // des onglets à la ligne de la barre d'état (bande blanche « hors
             // de l'app » en haut de chaque onglet). Rien à rogner par ailleurs :
@@ -581,10 +589,14 @@ struct MainTabView: View {
             )
             ongletsMontes.insert(nouvel)
             tutoriel.ongletChange()
+            laPersonneReprendLaMain()
             if nouvel == .journal { proposerOffre() }
         }
         .ignoresSafeArea(.keyboard)
         .tint(Color.dsAccent)
+        // « Ton brief du jour », « Ton bilan est prêt » : une proposition posée
+        // au-dessus de la barre. La page du Journal réserve sa hauteur.
+        .overlay(alignment: .bottom) { bandeau }
         // Tab bar flottante (langage v4). ⚠️ SURIMPRESSION, pas `safeAreaInset` :
         // depuis le passage au conteneur maison (plus de TabView UIKit), un
         // inset posé ici se propagerait aux écrans — qui réservent DÉJÀ la
@@ -610,54 +622,30 @@ struct MainTabView: View {
         // supérieur ») retiré le 28 juin 2026 : feedback jugé « cheap ».
         // Les badges/XP/séries restent suivis en silence côté GamificationService.
         .onAppear {
-            // Barre de navigation (refonte 23 août 2026) : grand titre 34 / 700
-            // avec tracking optique −0,95, titre inline 17 / 600. Polices
-            // mises à l'échelle par `UIFontMetrics` : Dynamic Type suit.
-            let nav = UINavigationBar.appearance()
-            nav.largeTitleTextAttributes = [
-                .font: UIFontMetrics(forTextStyle: .largeTitle)
-                    .scaledFont(for: UIFont.systemFont(ofSize: 34, weight: .bold)),
-                .kern: -0.95,
-                .foregroundColor: UIColor.label,
-            ]
-            nav.titleTextAttributes = [
-                .font: UIFontMetrics(forTextStyle: .headline)
-                    .scaledFont(for: UIFont.systemFont(ofSize: 17, weight: .semibold)),
-                .foregroundColor: UIColor.label,
-            ]
-
-            // Tab bar appearance
-            let appearance = UITabBarAppearance()
-            appearance.configureWithOpaqueBackground()
-            appearance.backgroundColor = UIColor.systemBackground
-            appearance.stackedLayoutAppearance.normal.iconColor = UIColor.secondaryLabel
-            appearance.stackedLayoutAppearance.normal.titleTextAttributes = [
-                .foregroundColor: UIColor.secondaryLabel,
-                .font: UIFont.systemFont(ofSize: 11, weight: .semibold)
-            ]
-            appearance.stackedLayoutAppearance.selected.iconColor = UIColor(Color.dsAccent)
-            appearance.stackedLayoutAppearance.selected.titleTextAttributes = [
-                .foregroundColor: UIColor(Color.dsAccent),
-                .font: UIFont.systemFont(ofSize: 11, weight: .bold)
-            ]
-            appearance.shadowColor = UIColor.black.withAlphaComponent(0.08)
-            UITabBar.appearance().standardAppearance = appearance
-            UITabBar.appearance().scrollEdgeAppearance = appearance
-
-            gamification.recordCheckin()
+            LancementMesure.terminer()
+            GamificationService.shared.recordCheckin()
+            // Ces centres survivent au compte : ce qu'un autre n'a pas vu ne
+            // doit pas s'ouvrir chez celui-ci.
+            if gratifications.courante != nil { gratifications.courante = nil }
+            if offres.courante != nil { offres.courante = nil }
+            if lancement.courante != nil { lancement.courante = nil }
+            ConfirmationCentre.partage.courante = nil
             // Le Journal est l'accueil : tableau de bord du jour et journal ne
             // font qu'un. Un lien profond ou une notification peut l'écraser.
             // Consume any pending route queued while MainTabView did not exist
             // (e.g. cold start from a notification tap — the delegate fires
             // before SwiftUI has built this view).
+            rafraichirLaFile()
             consumePendingRoute()
 
-            armerTutoriel()
+            demanderLeTutoriel()
             relancerBriefEtRappels()
-            dashboardVM.repriseBilan = questionnaireVM.repriseBilan
+            dashboardVM.repriseBilan = questionnaire.contenu.repriseBilan
         }
-        .sheet(isPresented: $showPaywallFromDeepLink) {
+        .sheet(isPresented: $showPaywallFromDeepLink, onDismiss: { feuilleRefermee(.offre) }) {
             PaywallView()
+                .onAppear { feuillesRacine.insert(.offre) }
+                .onDisappear { feuillesRacine.remove(.offre) }
         }
         // Entrée libre (V12a) : le questionnaire se lance/reprend depuis
         // n'importe quel onglet via `dashboardVM.demarrerBilan()`. Feuille
@@ -665,17 +653,20 @@ struct MainTabView: View {
         // accident) : la sortie passe par sa croix, qui confirme. Le draft est
         // sauvegardé en continu par QuestionnaireViewModel, la reprise se fait
         // à la question en cours. À la fermeture, l'onglet d'origine est intact.
-        .sheet(isPresented: $dashboardVM.questionnaireOuvert) {
+        .sheet(isPresented: $dashboardVM.questionnaireOuvert, onDismiss: questionnaireReferme) {
             // Refonte du 1er octobre 2026 : le parcours en quatre étapes.
             BilanParcoursView()
-                .environmentObject(questionnaireVM)
+                .environmentObject(questionnaire.contenu)
                 .environmentObject(dashboardVM)
                 .healthMapQuestionnaireSheet()
+                .onAppear { feuillesRacine.insert(.questionnaire) }
+                .onDisappear { feuillesRacine.remove(.questionnaire) }
         }
         // Le Journal dit où en est un bilan commencé : on le relit à chaque
         // fermeture de la feuille, et au lancement (brouillon restauré).
         .onChange(of: dashboardVM.questionnaireOuvert) { _, ouvert in
-            if !ouvert { dashboardVM.repriseBilan = questionnaireVM.repriseBilan }
+            if !ouvert { dashboardVM.repriseBilan = questionnaire.contenu.repriseBilan }
+            rafraichirLaFile()
         }
         // Le tutoriel est posé ICI, APRÈS `mainInterface` : son voile couvre
         // donc AUSSI la barre d'onglets flottante (elle-même en overlay de
@@ -687,59 +678,15 @@ struct MainTabView: View {
         .overlayPreferenceValue(TutorielCibleKey.self) { ancres in
             GeometryReader { proxy in
                 TutorielOverlayPrincipal(service: tutoriel, ancres: ancres, proxy: proxy,
-                                         journalVisible: selectedTab == .journal)
+                                         aSonTour: file.active == .tutoriel)
                 EcouteSurcouche(taille: proxy.size) {
                     ancres[.boutonDicter].map { proxy[$0] }
                 }
             }
         }
-        // La gratification après un ajout : surcouche de la racine (le Journal
-        // porte déjà trop de feuilles pour en ouvrir une de plus), donc
-        // par-dessus la barre d'onglets. Jamais pendant les captures.
-        .overlay {
-            if let gratification = gratifications.courante, !estModeCaptures {
-                GratificationOverlay(gratification: gratification, onFermer: {
-                    gratifications.courante = nil
-                    // Le repas vient de compter : le bon moment pour l'offre.
-                    proposerOffre()
-                }, onModifier: {
-                    gratifications.courante = nil
-                    selectedTab = .journal
-                    NotificationCenter.default.post(name: .healthmapOuvrirRepas,
-                                                    object: gratification.creneau.rawValue)
-                })
-                .id(gratification.id)
-                .zIndex(70)
-            }
-        }
-        // L'offre annuelle : même placement que la gratification, donc
-        // par-dessus la barre d'onglets. « Voir l'offre » ouvre le paywall.
-        .overlay {
-            if let offre = offres.courante, !estModeCaptures {
-                OffreAnnuelleOverlay(offre: offre, onFermer: {
-                    offres.courante = nil
-                }, onVoir: {
-                    offres.courante = nil
-                    showPaywallFromDeepLink = true
-                }, onRefuser: {
-                    offres.nePlusProposer()
-                })
-                .zIndex(60)
-            }
-        }
-        // L'offre de lancement : même placement, annoncée à l'arrivée dans
-        // l'app. « Profiter de l'offre » ouvre le paywall.
-        .overlay {
-            if let offre = lancement.courante, !estModeCaptures {
-                OffreLancementOverlay(offre: offre, onFermer: {
-                    lancement.courante = nil
-                }, onVoir: {
-                    lancement.courante = nil
-                    showPaywallFromDeepLink = true
-                })
-                .zIndex(61)
-            }
-        }
+        // Gratification et offres : une seule à la fois, celle que la file a
+        // choisie, par-dessus la barre d'onglets.
+        .overlay { surcoucheDeLaFile }
         // Un repas dicté vient d'être rangé : la pastille le confirme en haut
         // de l'écran, par-dessus tout. La toucher ouvre ce repas. Repartie
         // seule, elle laisse la place à l'offre : un repas dicté compte autant
@@ -753,7 +700,7 @@ struct MainTabView: View {
         // Fix: onAppear doesn't re-fire when the questionnaire is completed
         // inside MainTabView (Bilan tab). This onChange catches the transition.
         .onChange(of: dashboardVM.hasCompletedQuestionnaire) { _, _ in
-            armerTutoriel()
+            demanderLeTutoriel()
         }
         // Le tour d'onglets attend que le bilan soit RÉELLEMENT à l'écran : tant
         // que `analysisV2` est nil, `AnalysisGateView` couvre tout en plein
@@ -761,7 +708,7 @@ struct MainTabView: View {
         // bilan apparaissait enfin — et le recouvrait.
         .onChange(of: dashboardVM.analysisV2 == nil) { _, _ in
             preparerRecap()
-            armerTutoriel()
+            demanderLeTutoriel()
             relancerBriefEtRappels()
         }
         .onChange(of: pushService.pendingRoute) { _, newValue in
@@ -791,14 +738,17 @@ struct MainTabView: View {
         // ce que le téléphone a gardé : « déjà vu aujourd'hui » ne s'applique
         // pas à quelqu'un qui le redemande.
         .onReceive(NotificationCenter.default.publisher(for: .healthmapRevoirBrief)) { _ in
-            guard !afficheBrief, !afficheRecap,
-                  let brief = BriefDuJourBuilder.depuisLeCache() else { return }
-            presenter(brief)
+            guard let brief = BriefDuJourBuilder.depuisLeCache(), preparer(brief) else {
+                // Jamais muet : un bouton sans effet passe pour cassé.
+                ToastService.shared.confirmer("Note un repas aujourd'hui, ton brief sera là demain.")
+                return
+            }
+            ouvrirLeBrief()
         }
         // Relecture demandée depuis les Réglages (onglet, plus une feuille) :
         // la séquence est présentée ICI, par la racine, jamais depuis l'onglet.
         .onReceive(NotificationCenter.default.publisher(for: .healthmapRejouerRecap)) { _ in
-            let slides = dashboardVM.construireRecap(estPremium: subscriptionService.isPremium)
+            let slides = dashboardVM.construireRecap(estPremium: SubscriptionService.shared.isPremium)
             guard !slides.isEmpty else {
                 // Ne jamais rester muet : si la séquence ne peut pas se construire,
                 // on le dit au lieu de laisser croire à un bouton mort.
@@ -806,18 +756,15 @@ struct MainTabView: View {
                 return
             }
             slidesRecap = slides
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                afficheRecap = true
-            }
+            demander(.recapBilan)
         }
         // Le récap se joue par-dessus tout, barre d'onglets comprise : c'est un
         // moment, pas un écran de plus. Il ne s'ouvre QUE s'il y a une séquence
         // — une analyse inexploitable laisse l'utilisateur sur son Bilan, sans
         // rien casser.
-        .fullScreenCover(isPresented: $afficheRecap) {
-            RecapView(slides: slidesRecap) {
-                finDuRecap()
-            }
+        .fullScreenCover(isPresented: file.presence(.recapBilan), onDismiss: recapSorti) {
+            RecapView(slides: slidesRecap) { file.refermer(.recapBilan) }
+                .onAppear { file.modaleApparue(.recapBilan) }
         }
         // BLOCAGE pendant la 1re analyse IA (retour test 20 juin) : tant que le
         // bilan n'est pas prêt, on couvre TOUTE l'app (barre d'onglets comprise)
@@ -838,18 +785,22 @@ struct MainTabView: View {
         // `bilanDejaRecu` (8 oct. 2026) : UNE seule fois par compte, au tout
         // premier bilan. Ensuite l'app ne se bloque plus jamais : le bilan se
         // refait derrière, la carte du Journal dit qu'il arrive.
-        .fullScreenCover(isPresented: Binding(
-            get: {
-                !dashboardVM.gateContournee
-                    && !dashboardVM.bilanDejaRecu
-                    && dashboardVM.analysisV2 == nil
-                    && (dashboardVM.isLoadingAnalysisV2 || dashboardVM.errorMessageV2 != nil)
-            },
-            set: { _ in }
-        )) {
+        .fullScreenCover(
+            isPresented: Binding(get: { attenteDuBilan }, set: { _ in }),
+            onDismiss: { feuilleRefermee(.analyse) }
+        ) {
             AnalysisGateView()
                 .environmentObject(dashboardVM)
+                .onAppear { feuillesRacine.insert(.analyse) }
+                .onDisappear { feuillesRacine.remove(.analyse) }
         }
+    }
+
+    private var attenteDuBilan: Bool {
+        !dashboardVM.gateContournee
+            && !dashboardVM.bilanDejaRecu
+            && dashboardVM.analysisV2 == nil
+            && (dashboardVM.isLoadingAnalysisV2 || dashboardVM.errorMessageV2 != nil)
     }
 
     // MARK: - Brief du jour, invitation, rappels (11 sept. 2026)
@@ -865,6 +816,12 @@ struct MainTabView: View {
             .onChange(of: scenePhase) { _, phase in
                 changementDePhase(phase)
             }
+            // Minuit passe, ou le fuseau change, l'app ouverte : « aujourd'hui »
+            // n'est plus le même jour.
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                dashboardVM.relireSiBesoin()
+                relancerBriefEtRappels()
+            }
             // Un repas noté ce midi annule le rappel de midi du jour.
             .onReceive(NotificationCenter.default.publisher(for: .healthmapMealScanned)) { _ in
                 replanifierRappels()
@@ -878,9 +835,180 @@ struct MainTabView: View {
                 guard lien != nil else { return }
                 DispatchQueue.main.async { servirLienWidget() }
             }
-            .sheet(isPresented: $afficheInvitationNotifs, onDismiss: armerTutoriel) {
+            .sheet(isPresented: file.presence(.invitationNotifs), onDismiss: { modaleSortie(.invitationNotifs) }) {
                 InvitationNotificationsSheet(cible: ciblesDuBilan?.first)
+                    .onAppear { file.modaleApparue(.invitationNotifs) }
             }
+    }
+
+    // MARK: - La file des surcouches
+
+    /// L'interface, et tout ce qui fait avancer la file. Aucune attente : que
+    /// des événements. Expression séparée, pour le vérificateur de types.
+    private var interfaceEtFile: some View {
+        mainInterfaceComplete
+            .background { VeilleurDeSaisie(activite: activiteJournal, onChange: rafraichirLaFile) }
+            .onChange(of: file.active) { _, active in
+                if active == .tutoriel { donnerLaMainAuTutoriel() }
+            }
+            .onChange(of: tutoriel.etape) { _, etape in
+                if etape == nil { file.retirer(.tutoriel) } else { demander(.tutoriel) }
+                rafraichirLaFile()
+            }
+            .onChange(of: gratifications.courante == nil) { _, vide in deposer(.gratification, si: !vide) }
+            .onChange(of: offres.courante == nil) { _, vide in deposer(.offreAnnuelle, si: !vide) }
+            .onChange(of: lancement.courante == nil) { _, vide in deposer(.offreLancement, si: !vide) }
+            .onChange(of: feuillesRacine) { _, _ in rafraichirLaFile() }
+            .onChange(of: showPaywallFromDeepLink) { _, _ in rafraichirLaFile() }
+    }
+
+    private func deposer(_ surcouche: Surcouche, si present: Bool) {
+        if present { demander(surcouche) } else { file.retirer(surcouche) }
+    }
+
+    /// Ce que la personne a sous les yeux, à l'instant.
+    private var ecranCourant: EcranCourant {
+        EcranCourant(
+            surLeJournal: selectedTab == .journal,
+            saisieEnCours: activiteJournal.saisieEnCours,
+            feuilleOuverte: !feuillesRacine.isEmpty || dashboardVM.questionnaireOuvert
+                || showPaywallFromDeepLink || attenteDuBilan,
+            auPremierPlan: scenePhase == .active,
+            tutorielAMontrer: tutoriel.etape?.seMontreALaRacine ?? tutorielArmable,
+            captures: estModeCaptures
+        )
+    }
+
+    private func rafraichirLaFile() { file.actualiser(ecranCourant) }
+
+    private func demander(_ surcouche: Surcouche) {
+        rafraichirLaFile()
+        file.demander(surcouche)
+    }
+
+    /// Autre onglet, ou retour dans l'app : rien ne couvre l'écran. C'est le
+    /// moment de rattraper une modale qu'iOS aurait avalée et un tutoriel
+    /// resté dans une feuille déjà fermée.
+    private func laPersonneReprendLaMain() {
+        if !activiteJournal.saisieEnCours, EcouteCentre.partage.phase == .repos {
+            tutoriel.reprendreLaMain()
+        }
+        rafraichirLaFile()
+        file.reveiller()
+        // La modale avalée emportait avec elle ce qu'il restait à faire.
+        if let suite = apresLaModale, file.active?.nature != .modale {
+            apresLaModale = nil
+            suite()
+        }
+    }
+
+    /// La modale est sortie de l'écran : sa place est libre, et ce qu'elle a
+    /// demandé peut s'ouvrir.
+    private func modaleSortie(_ surcouche: Surcouche) {
+        file.retirer(surcouche)
+        rafraichirLaFile()
+        let suite = apresLaModale
+        apresLaModale = nil
+        suite?()
+        servirLienWidget()
+    }
+
+    private func feuilleRefermee(_ feuille: FeuilleRacine) {
+        feuillesRacine.remove(feuille)
+        rafraichirLaFile()
+        servirLienWidget()
+    }
+
+    /// Le questionnaire est sorti : le film rend la main à la suite.
+    private func questionnaireReferme() {
+        questionnaireFermeLe = Date()
+        dashboardVM.questionnaireSorti()
+        feuilleRefermee(.questionnaire)
+    }
+
+    /// Fait `action` une fois la modale en cours refermée, tout de suite s'il
+    /// n'y en a pas.
+    private func apresAvoirReferme(_ action: @escaping () -> Void) {
+        guard let active = file.active, active.nature == .modale else {
+            action()
+            return
+        }
+        apresLaModale = action
+        file.refermer(active)
+    }
+
+    /// Gratification ou offre : celle dont c'est le tour.
+    @ViewBuilder
+    private var surcoucheDeLaFile: some View {
+        if file.active == .gratification, let gratification = gratifications.courante {
+            GratificationOverlay(gratification: gratification, onFermer: {
+                gratifications.courante = nil
+                file.retirer(.gratification)
+                // Le repas vient de compter : le bon moment pour l'offre.
+                proposerOffre()
+            }, onModifier: {
+                gratifications.courante = nil
+                selectedTab = .journal
+                NotificationCenter.default.post(name: .healthmapOuvrirRepas,
+                                                object: gratification.creneau.rawValue)
+            })
+            .id(gratification.id)
+        } else if file.active == .offreAnnuelle, let offre = offres.courante {
+            OffreAnnuelleOverlay(offre: offre, onFermer: {
+                offres.courante = nil
+            }, onVoir: {
+                offres.courante = nil
+                showPaywallFromDeepLink = true
+            }, onRefuser: {
+                offres.nePlusProposer()
+            })
+        } else if file.active == .offreLancement, let offre = lancement.courante {
+            OffreLancementOverlay(offre: offre, onFermer: {
+                lancement.courante = nil
+            }, onVoir: {
+                lancement.courante = nil
+                showPaywallFromDeepLink = true
+            })
+        }
+    }
+
+    /// Le bandeau dont c'est le tour, au-dessus de la barre d'onglets.
+    @ViewBuilder
+    private var bandeau: some View {
+        if let proposition = file.active, proposition.nature == .bandeau {
+            Group {
+                if proposition == .propositionBilan {
+                    PropositionBandeau(
+                        icone: "sparkles",
+                        titre: "Ton bilan est prêt",
+                        detail: "Touche pour le découvrir",
+                        onOuvrir: {
+                            file.retirer(.propositionBilan)
+                            demander(.recapBilan)
+                        },
+                        onFermer: { file.retirer(.propositionBilan) }
+                    )
+                } else {
+                    PropositionBandeau(
+                        icone: "sun.max.fill",
+                        titre: "Ton brief du jour",
+                        detail: "Ta journée d'hier, et une idée pour aujourd'hui",
+                        onOuvrir: ouvrirLeBrief,
+                        onFermer: {
+                            BriefDuJourStore.marquerVu()
+                            file.retirer(.propositionBrief)
+                        }
+                    )
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { hauteur in
+                hauteurBandeau = hauteur + 8
+            }
+            .padding(.horizontal, KiwiFloatingTabBar.margeLaterale)
+            .padding(.bottom, KiwiFloatingTabBar.insetBas + 8)
+            .onDisappear { hauteurBandeau = 0 }
+            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        }
     }
 
     /// Ouverture, arrivée du bilan : on tente le brief et on recale les rappels.
@@ -900,7 +1028,11 @@ struct MainTabView: View {
         }
         proposerBrief()
         replanifierRappels()
-        proposerLancement()
+        // L'offre de lancement recale ses rappels ; elle ne s'annonce plus à
+        // l'ouverture de l'app (`proposerOffre`).
+        if !estModeCaptures {
+            Task { await lancement.actualiser(presenter: false) }
+        }
         // Les aliments que le brief peut proposer : leur composition est gardée
         // sur le téléphone (une seule demande, puis plus rien), pour que le
         // brief suivant chiffre « +30 % de ton besoin » sans réseau.
@@ -910,22 +1042,21 @@ struct MainTabView: View {
         Task { await SynchroWidgets.synchroniser(dashboardVM) }
     }
 
-    /// Un widget a ouvert l'app sur un écran précis. Comme pour une
-    /// notification, le brief s'efface devant l'intention : on est venu dicter,
-    /// pas lire. Jamais par-dessus le questionnaire, le récap ou le tutoriel.
+    /// Un widget a ouvert l'app sur un écran précis : on est venu dicter, pas
+    /// lire, le brief ouvert s'efface. Derrière le questionnaire, l'attente du
+    /// bilan ou le récap, le lien ATTEND leur fermeture (il se périme seul
+    /// après 90 s) : il était pris, puis jeté.
     private func servirLienWidget() {
-        guard let lien = RouteurWidgets.partage.prendre() else { return }
-        guard !dashboardVM.questionnaireOuvert, !dashboardVM.recapArme, !afficheRecap,
-              tutoriel.etape == nil else { return }
-        briefReporte = true
-        let briefOuvert = afficheBrief
-        afficheBrief = false
-        let versComplements = (lien == LienKiwio.complements)
-        selectedTab = versComplements ? Tab.complements : Tab.journal
-        guard !versComplements, lien != LienKiwio.journal else { return }
-        // Le brief finit de sortir avant qu'une feuille ne monte.
-        DispatchQueue.main.asyncAfter(deadline: .now() + (briefOuvert ? 0.5 : 0.05)) {
-            RouteurWidgets.partage.confierAuJournal(lien)
+        guard RouteurWidgets.partage.enAttente != nil else { return }
+        rafraichirLaFile()
+        guard !file.ecran.feuilleOuverte, !file.contient(.recapBilan),
+              let lien = RouteurWidgets.partage.prendre() else { return }
+        apresAvoirReferme {
+            let versComplements = (lien == LienKiwio.complements)
+            selectedTab = versComplements ? Tab.complements : Tab.journal
+            guard !versComplements, lien != LienKiwio.journal else { return }
+            // Au tour suivant : l'onglet a changé.
+            DispatchQueue.main.async { RouteurWidgets.partage.confierAuJournal(lien) }
         }
     }
 
@@ -940,42 +1071,39 @@ struct MainTabView: View {
         switch phase {
         case .active:
             dashboardVM.relireSiBesoin()
+            laPersonneReprendLaMain()
             relancerBriefEtRappels()
-        case .background:
-            briefReporte = false
         default:
-            break
+            rafraichirLaFile()
         }
     }
 
-    /// « Ajouter mes repas d'hier » : on referme le brief, puis le Journal
-    /// s'ouvre sur la veille (le temps que la couverture finisse de sortir).
+    /// « Ajouter mes repas d'hier » : une fois le brief sorti, le Journal
+    /// s'ouvre sur la veille.
     private func ajouterRepasDHier() {
-        afficheBrief = false
         let cal = Calendar.current
         let hier = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: Date())) ?? Date()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+        apresLaModale = {
             NotificationCenter.default.post(name: .healthmapJournalAllerAuJour, object: hier)
         }
+        file.refermer(.brief)
     }
 
-    /// Fin du récap de questionnaire. Ordre : récap → invitation aux
-    /// notifications → tutoriel. Deux présentations qui se croisent dans le
-    /// même cycle et SwiftUI en avale une : on laisse le récap finir de sortir.
-    private func finDuRecap() {
-        afficheRecap = false
+    /// Le récap du bilan est sorti. Ordre : invitation aux notifications (si
+    /// iOS ne l'a jamais demandé), puis tutoriel. La file les enchaîne, chacun
+    /// attend que le précédent soit refermé.
+    private func recapSorti() {
+        suiteDuRecap = true
         // Le récap tient lieu de brief pour aujourd'hui.
         BriefDuJourStore.marquerVu()
-        let captures = estModeCaptures
+        modaleSortie(.recapBilan)
         Task {
             let statut = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-            if statut == .notDetermined, !captures, BriefDuJourStore.invitationAProposer() {
-                try? await Task.sleep(for: .milliseconds(500))
-                afficheInvitationNotifs = true
-            } else {
-                // Le tour d'onglets attendait la fin du récap : il peut passer.
-                armerTutoriel()
+            suiteDuRecap = false
+            if statut == .notDetermined, !estModeCaptures, BriefDuJourStore.invitationAProposer() {
+                demander(.invitationNotifs)
             }
+            demanderLeTutoriel()
         }
     }
 
@@ -990,36 +1118,23 @@ struct MainTabView: View {
     /// rien d'autre n'occupe l'écran. Le rythme (jamais le premier jour, pas
     /// plus d'une fois tous les trois jours, six cartes au plus, plus jamais
     /// après « Ne plus me proposer ») est tenu par `OffreCentre`.
+    ///
+    /// L'offre de lancement, quand il y en a une, passe avant.
     private func proposerOffre() {
-        guard dashboardVM.premiumVisible, !estModeCaptures, tutoriel.etape == nil,
-              !afficheBrief, !afficheRecap, !afficheInvitationNotifs,
-              !dashboardVM.questionnaireOuvert else { return }
+        rafraichirLaFile()
+        guard offrePossible else { return }
         Task {
-            // Le temps que la gratification redescende ou que l'onglet glisse.
-            try? await Task.sleep(for: .milliseconds(900))
-            guard selectedTab == .journal, gratifications.courante == nil,
-                  !activiteJournal.saisieEnCours, tutoriel.etape == nil,
-                  dashboardVM.premiumVisible else { return }
+            await lancement.actualiser(presenter: true)
+            // Relu après l'attente : une photo a pu commencer entre-temps.
+            guard lancement.courante == nil, offrePossible else { return }
             await offres.proposer()
         }
     }
 
-    /// L'offre de lancement : recale ses deux rappels à chaque ouverture, et
-    /// l'annonce à l'écran quand rien d'autre ne l'occupe (brief, récap,
-    /// tutoriel, questionnaire, gratification). Une fois pour l'annonce, une
-    /// fois pour les derniers jours : tenu par `OffreLancementCentre`.
-    private func proposerLancement() {
-        guard !estModeCaptures else { return }
-        Task {
-            // Le temps que le brief finisse de sortir ou que l'app s'installe.
-            try? await Task.sleep(for: .milliseconds(1200))
-            let ecranLibre = dashboardVM.didFinishInitialLoad
-                && !afficheBrief && !afficheRecap && !afficheInvitationNotifs
-                && !dashboardVM.recapArme && !dashboardVM.questionnaireOuvert
-                && tutoriel.etape == nil && gratifications.courante == nil
-                && offres.courante == nil && !activiteJournal.saisieEnCours
-            await lancement.actualiser(presenter: ecranLibre)
-        }
+    private var offrePossible: Bool {
+        dashboardVM.premiumVisible && !dashboardVM.recapArme && !suiteDuRecap
+            && tutoriel.etape == nil && !file.contient(.tutoriel)
+            && file.estLibre(pour: .offreAnnuelle)
     }
 
     /// Captures d'écran (workflow screenshots.yml) : ni brief ni invitation,
@@ -1028,30 +1143,29 @@ struct MainTabView: View {
         ProcessInfo.processInfo.arguments.contains("-kiwioCaptures")
     }
 
-    /// Présente le brief du jour s'il est temps : une fois par jour, jamais
-    /// par-dessus le récap, le tutoriel, le questionnaire ou la porte
-    /// d'analyse, et pas quand l'app s'ouvre sur une intention précise
-    /// (notification, lien). Appelé à l'apparition, à l'arrivée du bilan et à
-    /// chaque retour au premier plan ; les appels en trop sont sans effet.
-    private func proposerBrief() {
-        #if DEBUG
-        // Captures : `-captureRecapDuJour note|vide|ok` montre un récap
-        // d'exemple, même en mode captures (qui bloque le vrai brief).
-        if !afficheBrief, !RecapDuJourExemple.dejaMontre, let exemple = RecapDuJourExemple.depuisLesArguments() {
-            RecapDuJourExemple.dejaMontre = true
-            recapDuJour = exemple
-            recapAvecInvitation = false
-            cibleDuRecap = nil
-            afficheBrief = true
-            return
-        }
-        #endif
-        guard momentOpportun else { return }
+    #if DEBUG
+    /// Captures : `-captureRecapDuJour note|vide|ok` montre un récap d'exemple.
+    private func montrerLeRecapDExemple() {
+        guard !RecapDuJourExemple.dejaMontre, let exemple = RecapDuJourExemple.depuisLesArguments() else { return }
+        RecapDuJourExemple.dejaMontre = true
+        recapDuJour = exemple
+        recapAvecInvitation = false
+        cibleDuRecap = nil
+        demander(.brief)
+    }
+    #endif
 
-        // 1) Le chemin normal : tout est déjà sur le téléphone, le brief
-        //    s'affiche à l'instant même. Aucune attente, aucun réseau.
+    /// Propose le brief du jour s'il est temps : un bandeau sur le Journal, une
+    /// fois par jour, jamais un écran qui s'ouvre seul. Appelé à l'apparition,
+    /// à l'arrivée du bilan et à chaque retour au premier plan ; les appels en
+    /// trop sont sans effet.
+    private func proposerBrief() {
+        guard briefAttendu else { return }
+
+        // 1) Le chemin normal : tout est déjà sur le téléphone. Aucune
+        //    attente, aucun réseau.
         if let brief = BriefDuJourBuilder.depuisLeCache() {
-            presenter(brief)
+            if preparer(brief) { demander(.propositionBrief) }
             return
         }
 
@@ -1085,33 +1199,37 @@ struct MainTabView: View {
             // Gardé pour les jours suivants : dès demain, ce chemin ne sert plus.
             BriefDuJourStore.memoriserRepas(repas)
             BriefDuJourStore.memoriserPrenom(prenom)
-            guard momentOpportun else { return }
-            presenter(BriefDuJourBuilder.construire(
+            guard briefAttendu, preparer(BriefDuJourBuilder.construire(
                 prenom: prenom, apports: apports, repas: repas, maintenant: maintenant
-            ))
+            )) else { return }
+            demander(.propositionBrief)
         }
     }
 
-    /// Les conditions pour présenter le brief. Relues juste avant l'affichage :
-    /// un récap ou un tutoriel a pu démarrer entre-temps.
-    private var momentOpportun: Bool {
+    /// Faut-il encore proposer le brief ? Le récap du bilan en tient lieu, et
+    /// le tutoriel passe avant.
+    private var briefAttendu: Bool {
         !estModeCaptures
-            && !briefReporte
-            && !afficheBrief
-            && !afficheRecap
-            && !afficheInvitationNotifs
-            && !activiteJournal.saisieEnCours
             && !dashboardVM.recapArme
-            && !dashboardVM.questionnaireOuvert
+            && !file.contient(.recapBilan)
+            && !file.contient(.brief)
             && tutoriel.etape == nil
-            && RouteurWidgets.partage.enAttente == nil
             && !BriefDuJourStore.dejaVuAujourdhui()
     }
 
-    /// Monte les écrans et ouvre le brief. L'invitation aux notifications ne
-    /// s'ajoute que sur un état d'autorisation DÉJÀ observé : le brief ne peut
-    /// pas attendre la réponse d'iOS sans redevenir lent.
-    private func presenter(_ brief: BriefDuJour) {
+    /// Ouvre le brief déjà préparé (bandeau touché, notification de 8 h 30,
+    /// ligne des Réglages).
+    private func ouvrirLeBrief() {
+        BriefDuJourStore.marquerVu()
+        file.retirer(.propositionBrief)
+        demander(.brief)
+    }
+
+    /// Prépare les écrans du brief ; `false` s'il n'a rien à dire. L'invitation
+    /// aux notifications ne s'ajoute que sur un état d'autorisation DÉJÀ
+    /// observé : le brief ne peut pas attendre la réponse d'iOS sans redevenir
+    /// lent.
+    private func preparer(_ brief: BriefDuJour) -> Bool {
         let jamaisDemande = BriefDuJourStore.statutNotificationsMemorise()
             == UNAuthorizationStatus.notDetermined.rawValue
         let invitation = jamaisDemande && BriefDuJourStore.invitationAProposer()
@@ -1126,12 +1244,10 @@ struct MainTabView: View {
             compositions: compositions,
             profil: BriefDuJourStore.profilAlimentaireMemorise()
         ) {
-            BriefDuJourStore.marquerVu()
             recapDuJour = recap
             recapAvecInvitation = invitation
             cibleDuRecap = brief.cible
-            afficheBrief = true
-            return
+            return true
         }
 
         let slides = BriefDuJourBuilder.slides(
@@ -1139,75 +1255,59 @@ struct MainTabView: View {
             proposerInvitation: invitation,
             compositions: compositions
         )
-        guard !slides.isEmpty else { return }
-        BriefDuJourStore.marquerVu()
+        guard !slides.isEmpty else { return false }
         recapDuJour = nil
         slidesBrief = slides
-        afficheBrief = true
+        return true
     }
 
     /// Joue le récap animé si le questionnaire vient d'être terminé et que le
     /// bilan est arrivé. `recapArme` n'est posé que par la fin du questionnaire :
     /// un compte déjà installé ne se prend jamais la séquence à l'ouverture.
+    ///
+    /// Plein écran seulement dans la foulée du questionnaire ou de l'écran
+    /// d'attente. Arrivé plus tard, pendant qu'on explore l'app, il se propose
+    /// d'un bandeau : rien ne s'ouvre sous le doigt de quelqu'un.
     private func preparerRecap() {
-        guard dashboardVM.recapArme, dashboardVM.analysisV2 != nil, !afficheRecap else { return }
-        let slides = dashboardVM.construireRecap(estPremium: subscriptionService.isPremium)
+        guard dashboardVM.recapArme, dashboardVM.analysisV2 != nil,
+              !file.contient(.recapBilan) else { return }
+        let slides = dashboardVM.construireRecap(estPremium: SubscriptionService.shared.isPremium)
         // Séquence vide = analyse inexploitable : on désarme et on laisse le
         // Bilan classique faire son travail. Le récap ne bloque JAMAIS le parcours.
         dashboardVM.recapArme = false
         guard !slides.isEmpty else { return }
-        // Le récap tient lieu de brief aujourd'hui — posé DÈS la préparation :
-        // pendant la demi-seconde d'attente ci-dessous, un retour au premier
-        // plan aurait sinon pu présenter le brief à sa place.
+        // Le récap tient lieu de brief aujourd'hui.
         BriefDuJourStore.marquerVu()
+        file.retirer(.propositionBrief)
         slidesRecap = slides
-        // Le récap s'ouvre à l'instant PRÉCIS où la gate d'analyse se referme
-        // (les deux sont pilotées par l'arrivée de `analysisV2`). Deux
-        // présentations plein écran qui se croisent dans le même cycle et
-        // SwiftUI en avale une : on laisse la première finir de sortir.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            guard !slidesRecap.isEmpty else { return }
-            afficheRecap = true
-        }
+        let dansLaFoulee = !feuillesRacine.isDisjoint(with: [.analyse, .questionnaire])
+            || Date().timeIntervalSince(questionnaireFermeLe) < 3
+        demander(dansLaFoulee ? .recapBilan : .propositionBilan)
     }
 
-    /// Arme le tour d'onglets — une seule fois par compte, et seulement quand
-    /// il y a quelque chose à commenter : questionnaire fait ET bilan affiché
-    /// (la gate d'analyse refermée). Appelé depuis les trois endroits qui
-    /// peuvent réunir ces conditions ; les appels en trop sont sans effet.
-    /// Arme le tutoriel du premier lancement quand le Journal est réellement
-    /// à l'écran : bilan chargé, récap passé, onglet Journal sélectionné.
-    private func armerTutoriel() {
-        guard dashboardVM.hasCompletedQuestionnaire,
-              dashboardVM.analysisV2 != nil,
-              // Le récap passe AVANT le tutoriel : deux surcouches en même
-              // temps, et on ne lit ni l'une ni l'autre.
-              !dashboardVM.recapArme,
-              !afficheRecap,
-              selectedTab == .journal else { return }
-        #if DEBUG
-        // Captures d'écran : `-captureTutoriel` rejoue le tutoriel même sur le
-        // compte d'audit (qui a « déjà vu » l'ancien tour).
-        if ProcessInfo.processInfo.arguments.contains("-captureTutoriel") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                tutoriel.relancerPourCaptures()
-            }
-            return
-        }
-        #endif
-        let dejaVu = hasSeenTabTour || scanTourVu
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1))
-            // Une photo, une dictée ou une feuille est en cours : le voile la
-            // couvrirait. Le tutoriel attend qu'elle soit finie.
-            while activiteJournal.saisieEnCours {
-                try? await Task.sleep(for: .milliseconds(500))
-            }
-            // Parti sur un autre onglet entre-temps : la découpe viserait un
-            // bouton invisible. Le tutoriel reprendra à la prochaine ouverture.
-            guard !afficheRecap, selectedTab == .journal else { return }
-            tutoriel.armer(ancienTourVu: dejaVu)
-        }
+    // MARK: - Tutoriel du premier lancement
+
+    /// Il y a quelque chose à commenter : questionnaire fait ET bilan arrivé,
+    /// récap passé. La file attend, elle, que le Journal soit à l'écran et
+    /// libre (ni photo, ni dictée, ni feuille).
+    private var tutorielArmable: Bool {
+        dashboardVM.hasCompletedQuestionnaire
+            && dashboardVM.analysisV2 != nil
+            && !dashboardVM.recapArme
+            && !suiteDuRecap
+            && tutoriel.resteADire
+    }
+
+    private func demanderLeTutoriel() {
+        guard tutorielArmable else { return }
+        demander(.tutoriel)
+    }
+
+    /// C'est son tour. S'il n'a finalement rien à dire (un compte qui a vu
+    /// l'ancien tour), il rend sa place.
+    private func donnerLaMainAuTutoriel() {
+        tutoriel.armer(ancienTourVu: hasSeenTabTour || scanTourVu)
+        if tutoriel.etape == nil { file.retirer(.tutoriel) }
     }
 
     /// Routes a queued `DeepLinkRoute` to the matching tab or modal, then
@@ -1216,18 +1316,16 @@ struct MainTabView: View {
     /// inside makes both paths safe no-ops when there's nothing queued.
     private func consumePendingRoute() {
         guard let route = pushService.pendingRoute else { return }
-        // Ouverture sur une intention (scanner, check-in, offre…) : le brief
-        // attendra plutôt que de couvrir ce qu'on est venu faire.
-        //
-        // SAUF `dashboard` : c'est la route du rappel de 8h30, « Ton brief du
-        // jour est prêt ». Toucher cette notification et ne rien voir était le
-        // reproche d'Arthur du 19 sept. — ma propre règle supprimait le brief
-        // que la notification venait d'annoncer.
-        briefReporte = (route != .dashboard)
-
         switch route {
         case .dashboard:
             selectedTab = .journal
+            // La notification de 8 h 30, « Ton brief du jour est prêt » : la
+            // personne vient de le demander, il s'ouvre. Si l'écran est pris,
+            // il se propose.
+            if briefAttendu, let brief = BriefDuJourBuilder.depuisLeCache(), preparer(brief) {
+                rafraichirLaFile()
+                if file.ecran.estLibre { ouvrirLeBrief() } else { demander(.propositionBrief) }
+            }
         case .checkin:
             selectedTab = .progres
         case .mealScan:
@@ -1244,7 +1342,7 @@ struct MainTabView: View {
             // Don't force a tab switch on top of the modal — keep the user
             // on whatever tab they were already looking at when the paywall
             // appears so the dismissal feels continuous.
-            showPaywallFromDeepLink = true
+            apresAvoirReferme { showPaywallFromDeepLink = true }
         }
 
         AppLogger.push.info("Consumed deep-link route \(route.rawValue, privacy: .public)")
@@ -1278,4 +1376,15 @@ private struct AnalysisGateView: View {
             }
         }
     }
+}
+
+// MARK: - Boîte muette
+
+/// Garde un modèle en vie sans abonner la vue qui le tient : ce qu'il publie
+/// ne redessine que ceux qui l'observent vraiment.
+@MainActor
+final class BoiteMuette<Contenu: AnyObject>: ObservableObject {
+    let contenu: Contenu
+
+    init(_ contenu: Contenu) { self.contenu = contenu }
 }
