@@ -6,8 +6,8 @@ final class DashboardViewModel: ObservableObject {
 
     // MARK: - Published State
 
-    @Published var profile: UserProfile = .empty
-    @Published var aiAnalysis: MergedAnalysis?
+    @Published var profile: UserProfile = .empty { didSet { oublierLesCalculs() } }
+    @Published var aiAnalysis: MergedAnalysis? { didSet { nutrimentsGardes = nil } }
     /// Bilan v2 (contrat v2) — nourrit le NOUVEL écran Bilan (v6). Le flux v7
     /// (`aiAnalysis`) continue de nourrir Plan/Compléments jusqu'à la vague V4.
     @Published var analysisV2: AIAnalysisV2? {
@@ -47,20 +47,20 @@ final class DashboardViewModel: ObservableObject {
     @Published var isLoadingAnalysis = false
     @Published var isLoadingAnalysisV2 = false
     @Published var healthScore: Int = 0
-    @Published var nutrientScores: [String: Int] = [:]
+    @Published var nutrientScores: [String: Int] = [:] { didSet { nutrimentsGardes = nil } }
     /// Ce que les repas notés des 14 derniers jours ont montré (étape 3 de
     /// l'audit de personnalisation) ; nil tant qu'ils n'en disent pas assez.
-    @Published private(set) var observationsJournal: ObservationsJournal?
+    @Published private(set) var observationsJournal: ObservationsJournal? { didSet { oublierLesCalculs() } }
     /// Les journées de repas notés des 14 derniers jours, au format de
     /// `EstimateurApports` (audit de fiabilité du 8 oct. 2026).
     @Published private(set) var journeesNotees: [JourneeNotee] = []
     /// Les 27 apports estimés en vraies quantités (Ciqual × INCA 3 × ANSES
     /// 2021), journal compris. nil sans questionnaire complet ou si le
     /// référentiel n'est pas lisible (on retombe alors sur l'ancien registre).
-    @Published private(set) var estimation: ResultatEstimation?
+    @Published private(set) var estimation: ResultatEstimation? { didSet { oublierLesCalculs() } }
     /// La prise de sang la plus récente (Premium, 30 sept. 2026) ; nil sans
     /// import. Elle corrige les apports APRÈS le journal (`PriseDeSangApports`).
-    @Published private(set) var priseDeSang: PriseDeSang?
+    @Published private(set) var priseDeSang: PriseDeSang? { didSet { oublierLesCalculs() } }
     @Published var hasCompletedQuestionnaire = false
     /// Passe à `true` une fois le PREMIER `loadProfile` terminé (succès, échec
     /// ou pas de session) — succès OU échec. Tant qu'il est `false`, la racine
@@ -111,6 +111,29 @@ final class DashboardViewModel: ObservableObject {
     private var filmEnCours = false
     private var gateAvantLeFilm = false
     private var attendentLaFinDuFilm: [CheckedContinuation<Void, Never>] = []
+
+    // MARK: - Calculs gardés
+    //
+    // Les cinq onglets relisent le registre, les statuts et les apports à
+    // chaque dessin, plusieurs fois par écran. Ils se refaisaient tous à chaque
+    // lecture (27 apports, leurs sources et leurs phrases) : ils se gardent
+    // jusqu'à ce qu'une de leurs entrées change.
+
+    private var statutsGardes: [String: StatutApport]?
+    private var registreGarde: [String: DetailApport]?
+    private var nutrimentsGardes: [EnrichedNutrient]?
+    private var verdictsGardes: [String: String]?
+
+    private func oublierLesCalculs() {
+        statutsGardes = nil
+        registreGarde = nil
+        nutrimentsGardes = nil
+        verdictsGardes = nil
+    }
+
+    /// La dernière lecture réussie des repas de la quinzaine : passé minuit,
+    /// la fenêtre a glissé d'un jour.
+    private var journalLuLe: Date?
 
     // MARK: - Injected Services
 
@@ -195,6 +218,13 @@ final class DashboardViewModel: ObservableObject {
     /// Audit de fiabilité du 8 oct. 2026 : le Plan et le PDF lisaient un autre
     /// chiffre que la fiche.
     var nutrients: [EnrichedNutrient] {
+        if let nutrimentsGardes { return nutrimentsGardes }
+        let calcules = calculerLesNutriments()
+        nutrimentsGardes = calcules
+        return calcules
+    }
+
+    private func calculerLesNutriments() -> [EnrichedNutrient] {
         guard let merged = aiAnalysis else { return localNutrients }
         return merged.nutrients.map { nutriment in
             guard let score = nutrientScores[nutriment.id] else { return nutriment }
@@ -335,7 +365,8 @@ final class DashboardViewModel: ObservableObject {
         // esprit que le garde-fou de 10 s d'`AuthViewModel.isLoading`.
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(8))
-            self?.didFinishInitialLoad = true
+            guard let self, !self.didFinishInitialLoad else { return }
+            self.didFinishInitialLoad = true
         }
         observeReconnect()
     }
@@ -536,8 +567,9 @@ final class DashboardViewModel: ObservableObject {
     private func poserLeProfilDuServeur(_ ligne: ProfileRow, userId: String) {
         loadedEmail = ligne.email ?? loadedEmail
         let lu = Self.profil(depuis: ligne)
-        profile = lu
-        hasCompletedQuestionnaire = lu.completed
+        // Le plus souvent, le serveur confirme la copie : rien à redessiner.
+        if profile != lu { profile = lu }
+        if hasCompletedQuestionnaire != lu.completed { hasCompletedQuestionnaire = lu.completed }
         // La copie montrait un bilan que le serveur ne connaît plus.
         if affichageDepuisLaCopie, !lu.completed { analysisV2 = nil }
         leServeurFaitFoi()
@@ -581,11 +613,20 @@ final class DashboardViewModel: ObservableObject {
         return false
     }
 
-    /// Retour au premier plan : si le profil n'a toujours pas pu être lu au
-    /// serveur, on réessaie sans attendre un changement de réseau.
-    func relireSiBesoin() {
-        guard didFinishInitialLoad, !profilLu, userIdCourant != nil else { return }
-        Task { await loadProfile() }
+    /// Retour au premier plan, ou minuit passé : si le profil n'a toujours pas
+    /// pu être lu au serveur, on réessaie sans attendre un changement de
+    /// réseau. Sinon, un nouveau jour fait glisser la quinzaine de repas : on la
+    /// relit, sans quoi le registre restait calé sur la veille.
+    func relireSiBesoin(maintenant: Date = Date()) {
+        // L'âge d'une prise de sang entre dans les statuts.
+        oublierLesCalculs()
+        guard didFinishInitialLoad, userIdCourant != nil else { return }
+        guard profilLu else {
+            Task { await loadProfile() }
+            return
+        }
+        guard let journalLuLe, !Calendar.current.isDate(journalLuLe, inSameDayAs: maintenant) else { return }
+        Task { await rafraichirApresUnRepas() }
     }
 
     /// Garde le profil sur l'appareil, seulement s'il vient du serveur et que
@@ -622,18 +663,22 @@ final class DashboardViewModel: ObservableObject {
         // Bug TestFlight 28 : l'ancienne garde laissait healthScore à 0 →
         // célébration « 0/100 » avec croix.
         guard profile.completed else {
-            healthScore = 0
-            nutrientScores = [:]
-            estimation = nil
+            if healthScore != 0 { healthScore = 0 }
+            if !nutrientScores.isEmpty { nutrientScores = [:] }
+            if estimation != nil { estimation = nil }
             return
         }
 
         // Seulement le profil d'un vrai compte (lu au serveur, ou sa copie).
         if profilLu || affichageDepuisLaCopie { EchelleApports.memoriser(profile) }
 
-        estimation = EstimateurApports.partage?.estimer(ProfilEstimation(profile: profile), journees: journeesNotees)
-        nutrientScores = registre.mapValues(\.score)
-        healthScore = scoreGlobal
+        // Ne publie que ce qui a changé : chaque écriture réveille cinq onglets.
+        let nouvelle = EstimateurApports.partage?.estimer(ProfilEstimation(profile: profile), journees: journeesNotees)
+        if estimation != nouvelle { estimation = nouvelle }
+        let scores = registre.mapValues(\.score)
+        if nutrientScores != scores { nutrientScores = scores }
+        let global = scoreGlobal
+        if healthScore != global { healthScore = global }
         alignerBilan()
 
         captureBaselineIfNeeded()
@@ -646,6 +691,13 @@ final class DashboardViewModel: ObservableObject {
     /// rappelant `HealthCalculator.registreApports` : sinon la fiche et le
     /// tableau de bord ne diraient pas le même chiffre.
     var registre: [String: DetailApport] {
+        if let registreGarde { return registreGarde }
+        let calcule = calculerLeRegistre()
+        registreGarde = calcule
+        return calcule
+    }
+
+    private func calculerLeRegistre() -> [String: DetailApport] {
         // Apport estimé : la prise de sang ne déplace plus le chiffre (une
         // quantité estimée reste une quantité) ; elle ne change que le statut,
         // porté par `statuts` et par le détail (audit des écrans, 8 oct. 2026).
@@ -688,6 +740,13 @@ final class DashboardViewModel: ObservableObject {
     /// le magnésium, que le corps tient serrés dans le sang. Un apport affiché
     /// à 100 % est « à ton besoin » sur tous les écrans (`coherent`).
     var statuts: [String: StatutApport] {
+        if let statutsGardes { return statutsGardes }
+        let calcules = calculerLesStatuts()
+        statutsGardes = calcules
+        return calcules
+    }
+
+    private func calculerLesStatuts() -> [String: StatutApport] {
         guard let estimation else { return [:] }
         var sortie = estimation.apports.mapValues { $0.statut.coherent(avecCouverture: LectureEstimation.couverture($0)) }
         guard let priseDeSang, PriseDeSangApports.fraicheur(priseDeSang) > 0 else { return sortie }
@@ -704,13 +763,17 @@ final class DashboardViewModel: ObservableObject {
         return sortie
     }
 
-    /// Les apports dont l'app peut AFFIRMER qu'ils sont à renforcer (statut
-    /// « à renforcer » de l'estimateur, ou prise de sang sous le repère).
-    /// Sans estimation, l'ancien seuil (sous 60). Ordre du catalogue.
     /// « Ton apport en magnésium semble bas. » : la phrase de l'estimateur,
     /// par apport, avec le statut retenu (prise de sang comprise). Elle prime
     /// sur le verdict rédigé par l'analyse, écrit sur d'autres chiffres.
     var verdictsEstimes: [String: String] {
+        if let verdictsGardes { return verdictsGardes }
+        let calcules = calculerLesVerdicts()
+        verdictsGardes = calcules
+        return calcules
+    }
+
+    private func calculerLesVerdicts() -> [String: String] {
         guard let estimation else { return [:] }
         let statuts = self.statuts
         var sortie: [String: String] = [:]
@@ -722,6 +785,9 @@ final class DashboardViewModel: ObservableObject {
         return sortie
     }
 
+    /// Les apports dont l'app peut AFFIRMER qu'ils sont à renforcer (statut
+    /// « à renforcer » de l'estimateur, ou prise de sang sous le repère).
+    /// Sans estimation, l'ancien seuil (sous 60). Ordre du catalogue.
     var apportsEnAlerte: [String] {
         let statuts = self.statuts
         guard !statuts.isEmpty else { return nutrients.filter { $0.score < 60 }.map(\.id) }
@@ -734,11 +800,20 @@ final class DashboardViewModel: ObservableObject {
         guard var bilan = analysisV2, var apports = bilan.bilan?.apports, !apports.isEmpty else { return }
         let statuts = self.statuts
         guard !statuts.isEmpty else { return }
+        let couverts = ScoreGlobal.couverts(statuts)
+        var change = bilan.score != healthScore || bilan.besoinsNourris != couverts
         for index in apports.indices {
             guard let id = apports[index].id else { continue }
-            if let statut = statuts[id] { apports[index].statut = statut.statutV2 }
-            if let score = nutrientScores[id] { apports[index].pctBesoin = score }
+            if let statut = statuts[id]?.statutV2, apports[index].statut != statut {
+                apports[index].statut = statut
+                change = true
+            }
+            if let score = nutrientScores[id], apports[index].pctBesoin != score {
+                apports[index].pctBesoin = score
+                change = true
+            }
         }
+        guard change else { return }
         bilan.bilan?.apports = apports
         // Le score aussi : un bilan écrit avant le 23 déc. 2026 porte l'ancien
         // score en points. Sa phrase est retirée si elle cite l'ancien chiffre.
@@ -747,7 +822,7 @@ final class DashboardViewModel: ObservableObject {
             bilan.bilan?.scoreInsight = nil
         }
         bilan.score = healthScore
-        bilan.besoinsNourris = ScoreGlobal.couverts(statuts)
+        bilan.besoinsNourris = couverts
         alignementEnCours = true
         analysisV2 = bilan
         alignementEnCours = false
@@ -843,7 +918,7 @@ final class DashboardViewModel: ObservableObject {
 
     /// Retient, pour ce compte et pour toujours, qu'un bilan est arrivé.
     private func marquerBilanRecu() {
-        bilanDejaRecu = true
+        if !bilanDejaRecu { bilanDejaRecu = true }
         guard let userIdCourant else { return }
         UserDefaults.standard.set(true, forKey: Self.cleBilanRecu(userIdCourant))
     }
@@ -923,15 +998,18 @@ final class DashboardViewModel: ObservableObject {
         // quand la base la connaît, ce que le repas avait enregistré sinon.
         let compositions = await CompositionsStore.shared.completer(pour: repas)
         poserLesRepas(repas, compositions: compositions)
+        journalLuLe = Date()
         return true
     }
 
     private func poserLesRepas(_ repas: [MealJournalService.MealRecord], compositions: Compositions) {
-        journeesNotees = LectureEstimation.journees(MesuresRepas.journees(repas: repas, compositions: compositions))
-        observationsJournal = JournalApports.observations(
+        let journees = LectureEstimation.journees(MesuresRepas.journees(repas: repas, compositions: compositions))
+        if journeesNotees != journees { journeesNotees = journees }
+        let observations = JournalApports.observations(
             repas: MesuresRepas.repasPrecises(repas, compositions: compositions),
             profil: profile
         )
+        if observationsJournal != observations { observationsJournal = observations }
     }
 
     /// Un repas vient d'être noté, modifié ou retiré : les chiffres se refont

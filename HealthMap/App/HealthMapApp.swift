@@ -28,6 +28,10 @@ struct HealthMapApp: App {
         // 2. Structured logging is now ready.
         AppLogger.app.info("HealthMap launching (env: \(AppConfig.shared.environment.rawValue, privacy: .public), version: \(AppConfig.shared.versionTag, privacy: .public))")
 
+        // Le dernier profil, le dernier bilan et les repas récents se décodent
+        // hors du fil principal pendant qu'iOS prépare la fenêtre.
+        CopieDeDemarrage.precharger()
+
         // 3. Configure Supabase (auth + DB + Edge Functions + Storage).
         //    Supabase Auth gère persistence Keychain + refresh token nativement.
         //    Migration depuis Clerk : 2026-06-06.
@@ -35,6 +39,9 @@ struct HealthMapApp: App {
 
         // 4. Cache HTTP partagé (photos des produits dans la recherche) : celui
         //    par défaut (512 Ko en mémoire) les retéléchargeait à chaque frappe.
+        //    Il reste ici : une session réseau garde le cache qui existait à sa
+        //    création, le poser plus tard serait sans effet. Rien n'est lu sur
+        //    le disque avant la première image.
         URLCache.shared = URLCache(memoryCapacity: 32 * 1024 * 1024,
                                    diskCapacity: 150 * 1024 * 1024)
 

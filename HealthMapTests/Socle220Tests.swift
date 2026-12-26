@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import HealthMap
 
@@ -200,6 +201,71 @@ final class Socle220Tests: XCTestCase {
         file.retirer(.brief)
         XCTAssertNil(file.active)
         XCTAssertTrue(file.estLibre(pour: .offreAnnuelle))
+    }
+
+    // MARK: Lancement
+
+    /// La lecture d'avance ne montre jamais une copie périmée ni effacée.
+    func testLaLectureDAvanceSuitLesEcritures() {
+        let compte = "22022022-2222-3333-4444-555555555555"
+        CopieDeDemarrage.toutEffacer()
+        var profil = UserProfile.empty
+        profil.firstName = "Avant"
+        CopieDeDemarrage.memoriser(profil: profil, userId: compte)
+        CopieDeDemarrage.attendreLesEcritures()
+
+        CopieDeDemarrage.precharger()
+        XCTAssertEqual(CopieDeDemarrage.profil(userId: compte)?.profil.firstName, "Avant")
+
+        profil.firstName = "Apres"
+        CopieDeDemarrage.memoriser(profil: profil, userId: compte)
+        CopieDeDemarrage.attendreLesEcritures()
+        XCTAssertEqual(CopieDeDemarrage.profil(userId: compte)?.profil.firstName, "Apres")
+
+        CopieDeDemarrage.precharger()
+        CopieDeDemarrage.toutEffacer()
+        CopieDeDemarrage.attendreLesEcritures()
+        XCTAssertNil(CopieDeDemarrage.profil(userId: compte))
+    }
+
+    /// Recalculer sans rien de nouveau ne réveille aucun onglet.
+    @MainActor
+    func testUnCalculIdentiqueNePublieRien() {
+        let vm = DashboardViewModel()
+        vm.profile = profilComplet()
+        vm.computeLocalScores()
+        let (registre, statuts, score) = (vm.registre, vm.statuts, vm.healthScore)
+
+        var publications = 0
+        let abonnement = vm.objectWillChange.sink { publications += 1 }
+        vm.computeLocalScores()
+        abonnement.cancel()
+
+        XCTAssertEqual(publications, 0)
+        XCTAssertEqual(vm.registre.mapValues(\.score), registre.mapValues(\.score))
+        XCTAssertEqual(vm.statuts, statuts)
+        XCTAssertEqual(vm.healthScore, score)
+    }
+
+    /// Les calculs gardés suivent le profil : changer une réponse les refait.
+    @MainActor
+    func testLesCalculsGardesSuiventLeProfil() {
+        let vm = DashboardViewModel()
+        vm.profile = profilComplet()
+        vm.computeLocalScores()
+        let avant = vm.registre.mapValues(\.score)
+        vm.profile.completed = false
+        vm.computeLocalScores()
+        XCTAssertTrue(vm.statuts.isEmpty)
+        vm.profile.completed = true
+        vm.computeLocalScores()
+        XCTAssertEqual(vm.registre.mapValues(\.score), avant)
+    }
+
+    private func profilComplet() -> UserProfile {
+        var profil = UserProfile.empty
+        profil.completed = true
+        return profil
     }
 
     // MARK: Le film de fin de questionnaire

@@ -40,7 +40,11 @@ struct ContentView: View {
             .animation(reduceMotion ? .none : .kiwiSoft, value: hasSeenOnboarding)
             .animation(reduceMotion ? .none : .kiwiSoft, value: showLaunch)
             .onChange(of: showLaunch) { _, enCours in
-                if !enCours { LancementMesure.terminer() }
+                // Connecté, le premier écran utile est le Journal : c'est lui
+                // qui arrête le chronomètre (`MainTabView`).
+                if !enCours, !hasSeenOnboarding || !authViewModel.isAuthenticated {
+                    LancementMesure.terminer()
+                }
             }
 
             // Global offline banner — shows above every screen when the phone
@@ -82,18 +86,11 @@ struct ContentView: View {
             if connecte { authViewModel.sessionExpiredNotice = false }
         }
         .task {
-            // Premium au démarrage (cold start), non bloquant pour le splash :
-            // l'app connaît l'état d'abonnement et a les offerings en cache même
-            // si le paywall n'a pas encore été ouvert (robustesse RevenueCat).
-            Task {
-                await SubscriptionService.shared.checkPremiumStatus()
-                await SubscriptionService.shared.loadOfferings()
-            }
-            // Le catalogue de recherche (≈ 4 Mo, une fois) : la recherche
-            // d'aliment se fait ensuite dans le téléphone, sans réseau.
-            Task.detached(priority: .utility) {
-                await CatalogueRecherche.shared.preparer()
-            }
+            // Les offres en cache, même si l'écran Premium n'a pas encore été
+            // ouvert (robustesse RevenueCat). L'état de l'abonnement, lui, se
+            // relit à chaque passage au premier plan, lancement compris
+            // (`HealthMapApp`) : le demander ici aussi le demandait deux fois.
+            await SubscriptionService.shared.loadOfferings()
         }
         // Universal Links: when the user taps a `https://healthmap.fr/...`
         // link in Mail, Messages, Safari, or any other app, iOS routes the
@@ -516,6 +513,10 @@ struct MainTabView: View {
     private func monterLesAutresOnglets() async {
         do {
             try await Task.sleep(for: .milliseconds(1200))
+            // Le catalogue de recherche (≈ 4 Mo, une fois) : la recherche
+            // d'aliment se fait ensuite dans le téléphone, sans réseau. Ouverte
+            // plus tôt, elle le prépare elle-même.
+            Task.detached(priority: .utility) { await CatalogueRecherche.shared.preparer() }
             for onglet in Tab.allCases where !ongletsMontes.contains(onglet) {
                 try await attendreLeCalme()
                 if !ongletsMontes.contains(onglet) { ongletsMontes.insert(onglet) }
@@ -620,6 +621,7 @@ struct MainTabView: View {
         // supérieur ») retiré le 28 juin 2026 : feedback jugé « cheap ».
         // Les badges/XP/séries restent suivis en silence côté GamificationService.
         .onAppear {
+            LancementMesure.terminer()
             GamificationService.shared.recordCheckin()
             // Ces centres survivent au compte : ce qu'un autre n'a pas vu ne
             // doit pas s'ouvrir chez celui-ci.
@@ -812,6 +814,12 @@ struct MainTabView: View {
             // rappels se recalent sur ce qui a été noté depuis.
             .onChange(of: scenePhase) { _, phase in
                 changementDePhase(phase)
+            }
+            // Minuit passe, ou le fuseau change, l'app ouverte : « aujourd'hui »
+            // n'est plus le même jour.
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                dashboardVM.relireSiBesoin()
+                relancerBriefEtRappels()
             }
             // Un repas noté ce midi annule le rappel de midi du jour.
             .onReceive(NotificationCenter.default.publisher(for: .healthmapMealScanned)) { _ in
