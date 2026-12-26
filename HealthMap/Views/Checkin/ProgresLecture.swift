@@ -98,13 +98,13 @@ enum ProgresLecture {
     static let reponsesPourLaCourbe = 3
 
     /// La phrase d'une ligne de « Ce que tu ressens ».
-    static func phraseRessenti(reponses: Int, depuis: String?, verdict: String, mieux: Bool,
+    static func phraseRessenti(reponses combien: Int, depuis: String?, verdict: String, mieux: Bool,
                                libelleMieux: String, verrouille: Bool) -> String {
-        guard reponses > 0 else { return "Une réponse par jour suffit" }
+        guard combien > 0 else { return "Une réponse par jour suffit" }
         // En gratuit : combien de réponses, jamais dans quel sens, et pas de
         // courbe promise.
-        if verrouille { return "\(reponses) réponse\(reponses > 1 ? "s" : "") notée\(reponses > 1 ? "s" : "")" }
-        let reste = reponsesPourLaCourbe - reponses
+        if verrouille { return "\(combien) réponse\(combien > 1 ? "s" : "") notée\(combien > 1 ? "s" : "")" }
+        let reste = reponsesPourLaCourbe - combien
         if reste > 0 {
             return "Encore \(reste) réponse\(reste > 1 ? "s" : "") et ta courbe apparaît"
         }
