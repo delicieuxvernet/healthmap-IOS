@@ -96,7 +96,7 @@ final class PushNotificationService: NSObject, ObservableObject {
     func requestAuthorizationIfNeeded() async -> Bool {
         await refreshAuthorizationStatus()
         guard authorizationStatus == .notDetermined else {
-            return authorizationStatus == .authorized
+            return [.authorized, .provisional, .ephemeral].contains(authorizationStatus)
         }
 
         do {
