@@ -488,6 +488,7 @@ final class DashboardViewModel: ObservableObject {
 
         // Compute local scores immediately (deterministic, no async needed)
         computeLocalScores()
+        noterLeScoreDuJour()
 
         // Cross-platform sync: merge streaks from web (healthmap.fr)
         // Runs concurrently — does not block AI analysis loading
@@ -1019,6 +1020,7 @@ final class DashboardViewModel: ObservableObject {
         guard profile.completed, let session = await AuthService.shared.currentSession else { return }
         await chargerJournal(userId: session.user.id.uuidString)
         computeLocalScores()
+        noterLeScoreDuJour()
         // Le repas noté a corrigé le registre : « Tes apports » et le conseil
         // du jour des widgets suivent.
         SynchroWidgets.apportsRecalcules(self)
@@ -1040,6 +1042,34 @@ final class DashboardViewModel: ObservableObject {
         priseDeSang = prise
     }
     #endif
+
+    // MARK: - Un point par jour dans l'historique du score
+
+    /// Le score à garder dans l'historique, ou `nil` s'il est provisoire :
+    /// copie de l'appareil, journal ou prise de sang pas encore lus, calcul de
+    /// repli dans l'ancienne échelle.
+    var scoreAEnregistrer: Int? {
+        guard profilLu, !affichageDepuisLaCopie, donneesDuBilanChargees, !donneesDuBilanIncompletes,
+              profile.completed, estimation != nil,
+              let score = ScoreGlobal.valeur(couvertures: nutrientScores, statuts: statuts), score > 0
+        else { return nil }
+        return score
+    }
+
+    /// En arrière-plan : ni l'écran ni l'analyse n'attendent.
+    private func noterLeScoreDuJour() {
+        #if DEBUG
+        // Les captures d'écran n'écrivent rien en base.
+        if ProcessInfo.processInfo.arguments.contains("-kiwioCaptures") { return }
+        #endif
+        guard let compte = compteAGarder(nil), let score = scoreAEnregistrer else { return }
+        let bas = apportsEnAlerte
+            .compactMap { id in nutrientScores[id].map { (id: id, score: $0) } }
+            .sorted { $0.score < $1.score }
+        Task(priority: .utility) {
+            await ScoreHistoryService.shared.noterLeJour(userId: compte, score: score, apportsBas: bas)
+        }
+    }
 
     // MARK: - Capture one-time de la baseline nutriments
 

@@ -61,16 +61,20 @@ enum CopieDeDemarrage {
         lecteur.async {
             let noms = (try? FileManager.default.contentsOfDirectory(atPath: dossier.path)) ?? []
             for nom in noms {
-                let fichier = dossier.appendingPathComponent(nom)
                 if nom.hasSuffix("-\(Piece.profil.rawValue).json") {
-                    prets[nom] = decoder(Profil.self, fichier)
+                    preparer(Profil.self, nom)
                 } else if nom.hasSuffix("-\(Piece.bilan.rawValue).json") {
-                    prets[nom] = decoder(AIAnalysisV2.self, fichier)
+                    preparer(AIAnalysisV2.self, nom)
                 } else if nom.hasSuffix("-\(Piece.repas.rawValue).json") {
-                    prets[nom] = decoder([Repas].self, fichier)
+                    preparer([Repas].self, nom)
                 }
             }
         }
+    }
+
+    private static func preparer<T: Decodable>(_ type: T.Type, _ nom: String) {
+        guard let valeur = decoder(type, dossier.appendingPathComponent(nom)) else { return }
+        prets[nom] = valeur
     }
 
     // MARK: Lecture (à l'ouverture, sans réseau)

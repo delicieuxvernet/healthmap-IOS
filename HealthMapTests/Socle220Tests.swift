@@ -268,6 +268,67 @@ final class Socle220Tests: XCTestCase {
         return profil
     }
 
+    // MARK: Historique du score
+
+    private func historique() throws -> ScoreHistoryService {
+        let nom = "socle220.historique"
+        let defauts = try XCTUnwrap(UserDefaults(suiteName: nom))
+        defauts.removePersistentDomain(forName: nom)
+        return ScoreHistoryService(defauts: defauts)
+    }
+
+    private func jour(_ texte: String) throws -> Date {
+        try XCTUnwrap(DateFormatters.yyyyMMdd.date(from: texte))
+    }
+
+    func testUnSeulPointParJourEtParCompte() throws {
+        let service = try historique()
+        let matin = try jour("2026-12-26")
+        service.garderSurLAppareil(userId: "a", score: 62, maintenant: matin)
+        service.garderSurLAppareil(userId: "a", score: 70, maintenant: matin.addingTimeInterval(3600))
+        service.garderSurLAppareil(userId: "b", score: 40, maintenant: matin)
+        XCTAssertEqual(service.pointsGardes(userId: "a"), [.init(jour: "2026-12-26", score: 62)])
+        XCTAssertEqual(service.pointsGardes(userId: "b"), [.init(jour: "2026-12-26", score: 40)])
+    }
+
+    func testUnScoreNulNeSeNotePas() throws {
+        let service = try historique()
+        XCTAssertNil(service.garderSurLAppareil(userId: "a", score: 0, maintenant: Date()))
+        XCTAssertNil(service.garderSurLAppareil(userId: "", score: 50, maintenant: Date()))
+        XCTAssertTrue(service.pointsGardes(userId: "a").isEmpty)
+    }
+
+    func testLHistoriqueSArreteAQuatreVingtDixPoints() throws {
+        let service = try historique()
+        let debut = try jour("2026-12-26")
+        for n in 0..<120 {
+            let date = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: n, to: debut))
+            service.garderSurLAppareil(userId: "a", score: 50, maintenant: date)
+        }
+        XCTAssertEqual(service.pointsGardes(userId: "a").count, 90)
+    }
+
+    /// Le serveur passe avant l'appareil, et l'écart ne parle pas de semaine
+    /// pour deux jours.
+    func testLeJourEnDoubleEtLEcart() throws {
+        let service = try historique()
+        let lundi = ScoreSnapshot(date: try jour("2026-12-28"), score: 60, source: ScoreHistoryService.echelle)
+        let double = ScoreSnapshot(date: try jour("2026-12-28"), score: 10, source: "appareil")
+        let mercredi = ScoreSnapshot(date: try jour("2026-12-30"), score: 65, source: ScoreHistoryService.echelle)
+        let releves = ScoreHistoryService.unParJour([lundi, double, mercredi])
+        XCTAssertEqual(releves.map(\.score), [65, 60])
+        XCTAssertEqual(service.getScoreDelta(history: releves).text, "+5 points en 2 jours")
+    }
+
+    /// Avant toute lecture au serveur, le score est provisoire.
+    @MainActor
+    func testUnScoreProvisoireNeSEnregistrePas() {
+        let vm = DashboardViewModel()
+        vm.profile = profilComplet()
+        vm.computeLocalScores()
+        XCTAssertNil(vm.scoreAEnregistrer)
+    }
+
     // MARK: Le film de fin de questionnaire
 
     /// Quelqu'un ferme le questionnaire en plein film : la suite reprend.
