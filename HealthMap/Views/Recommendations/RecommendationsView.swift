@@ -199,7 +199,8 @@ struct RecommendationsContentView: View {
             topics: topics,
             apports: apportTopics,
             causes: PlanGraphScreen.causes(depuis: dashboardVM.analysisV2),
-            registre: dashboardVM.registre
+            registre: dashboardVM.registre,
+            preuves: PlanGraphScreen.preuves(depuis: dashboardVM.analysisV2)
         )
             .onReceive(dashboardVM.$aiAnalysis) { newAnalysis in
                 if let newAnalysis {
@@ -237,19 +238,15 @@ struct RecommendationsContentView: View {
         // partagé (corrige le doublon de solutions d'une carte à l'autre).
         var pool = aTravailler
 
-        // Apports pertinents cités dans le texte IA ET réellement insuffisants.
-        // `fallbackToDeficiencies` : pour un SYMPTÔME, à défaut de correspondance
-        // on retombe sur les apports les plus faibles (lien défendable). Pour un
-        // OBJECTIF, JAMAIS : on n'injecte pas un apport hors-sujet sous un titre
-        // comme « Mieux dormir » — la carte s'appuie alors sur ses leviers de vie.
-        func focus(matching text: String, fallbackToDeficiencies: Bool) -> [EnrichedNutrient] {
-            let matched = nutrientsMentioned(in: text).filter { e in pool.contains { $0.id == e.id } }
-            let picked: [EnrichedNutrient]
-            if matched.isEmpty {
-                picked = fallbackToDeficiencies ? Array(pool.prefix(2)) : []
-            } else {
-                picked = Array(matched.prefix(2))
-            }
+        // Ce que le bilan rattache à chaque symptôme (id ou nom → apports).
+        let liens = PlanGraphScreen.causes(depuis: dashboardVM.analysisV2)
+
+        // Apports cités par le bilan pour CE sujet ET réellement insuffisants.
+        // Sinon rien : attacher l'apport le plus bas à un symptôme que rien n'y
+        // relie, c'était affirmer un lien qui n'existe pas (2.2.0).
+        func focus(matching text: String, ids: [String] = []) -> [EnrichedNutrient] {
+            let cites = Set(ids + nutrientsMentioned(in: text).map(\.id))
+            let picked = Array(pool.filter { cites.contains($0.id) }.prefix(2))
             for n in picked { pool.removeAll { $0.id == n.id } }
             return picked
         }
@@ -262,7 +259,8 @@ struct RecommendationsContentView: View {
                 kind: .symptome,
                 name: prettify(name),
                 intro: symptomeIntro(s),
-                focus: focus(matching: (s.causesProbables ?? []).joined(separator: " "), fallbackToDeficiencies: true)
+                focus: focus(matching: (s.causesProbables ?? []).joined(separator: " "),
+                             ids: liens[PlanGraphScreen.cle(prettify(name))] ?? [])
             ))
         }
 
@@ -280,7 +278,7 @@ struct RecommendationsContentView: View {
                 intro: levierText.map { "Ton levier principal\u{202F}: \($0)." }
                     ?? "Voici comment t'en rapprocher au quotidien.",
                 introTeasing: levierText != nil ? "Voici comment t'en rapprocher au quotidien." : nil,
-                focus: focus(matching: ((o.leviers ?? []) + (o.freins ?? [])).joined(separator: " "), fallbackToDeficiencies: false)
+                focus: focus(matching: ((o.leviers ?? []) + (o.freins ?? [])).joined(separator: " "))
             ))
         }
 
@@ -296,7 +294,7 @@ struct RecommendationsContentView: View {
             name: name,
             intro: intro,
             introTeasing: introTeasing,
-            ritual: ritual(for: focus, kind: kind),
+            ritual: [],
             nutrition: nutritionSolutions(for: focus),
             habitudes: habits(for: focus, kind: kind, objectifName: name),
             complements: supplementSolutions(for: focus),
@@ -305,90 +303,6 @@ struct RecommendationsContentView: View {
             // Délai d'effet : celui de l'analyse, ou rien.
             delai: focus.compactMap { $0.solution?.delai }.first { !$0.isEmpty }
         )
-    }
-
-    // MARK: - Rituel matin / midi / soir
-    // Dérivé du moment de prise de la solution IA quand il est connu ; sinon
-    // exemple borné (le créneau « à jeun / avec vitamine C / pas de thé-café »
-    // est un repère générique, jamais un dosage inventé). cf. gaps.
-    private func ritual(for nutrients: [EnrichedNutrient], kind: PlanTopic.Kind) -> [PlanRitualStep] {
-        // Aucun apport ciblé (objectif d'hygiène de vie) : on reste sur des
-        // leviers de mode de vie, sans parachuter de nutriment.
-        guard !nutrients.isEmpty else {
-            return [
-                PlanRitualStep(slot: .matin, title: "Matin", detail: "15 min de lumière\ndehors"),
-                PlanRitualStep(slot: .journee, title: "Journée", detail: "20 min\nde marche"),
-                PlanRitualStep(slot: .soir, title: "Soir", detail: "Écrans coupés\n1 h avant le lit")
-            ]
-        }
-
-        // Chaque apport a son créneau d'absorption. On construit le rituel
-        // AUTOUR d'eux : le créneau qui leur convient, un aliment concret qui
-        // les apporte, et la règle d'association qui compte vraiment.
-        let ids = nutrients.map(\.id)
-        let principal = nutrients[0]
-
-        var matin = repereRituel(for: principal, slot: .matin)
-        var midi = nutrients.count > 1
-            ? repereRituel(for: nutrients[1], slot: .journee)
-            : "\(alimentConcret(principal))\nau déjeuner"
-        var soir = nutrients.count > 2
-            ? repereRituel(for: nutrients[2], slot: .soir)
-            : "Repas léger\net coucher régulier"
-
-        // Interactions qui changent réellement l'absorption : elles prennent le
-        // pas sur le repère générique du créneau concerné.
-        if ids.contains("iron") {
-            midi = "Fer + vitamine C\n(kiwi, poivron)"
-            soir = "Thé et café\nà distance du fer"
-        }
-        if ids.contains("calcium") && ids.contains("iron") {
-            soir = "Calcium le soir,\nloin du fer"
-        }
-        if ids.contains("magnesium") {
-            soir = "Magnésium au dîner\npour la récupération"
-        }
-        if ids.contains("vitD") {
-            matin = "Vitamine D au petit-déj\navec un peu de gras"
-        }
-        if kind == .objectif && nutrients.count < 2 {
-            midi = "20 min de marche\naprès le déjeuner"
-        }
-
-        return [
-            PlanRitualStep(slot: .matin, title: "Matin", detail: matin),
-            PlanRitualStep(slot: .journee, title: kind == .objectif ? "Journée" : "Midi", detail: midi),
-            PlanRitualStep(slot: .soir, title: "Soir", detail: soir)
-        ]
-    }
-
-    /// Repère concret pour UN apport sur un créneau : quand le prendre et avec
-    /// quoi. Les règles suivent l'absorption connue de chaque nutriment — aucun
-    /// dosage n'est inventé, on parle aliments et moments.
-    private func repereRituel(for n: EnrichedNutrient, slot: PlanRitualStep.Slot) -> String {
-        let aliment = alimentConcret(n)
-        switch n.id {
-        case "vitD":      return "Vitamine D au petit-déj\navec un peu de gras"
-        case "vitB12":    return "\(aliment)\nau petit-déjeuner"
-        case "iron":      return "\(aliment)\navec de la vitamine C"
-        case "calcium":   return "\(aliment)\nà distance du fer"
-        case "magnesium": return "\(aliment)\nen fin de journée"
-        case "omega3":    return "\(aliment)\nau repas principal"
-        case "zinc":      return "\(aliment)\nau déjeuner"
-        case "vitC":      return "\(aliment)\ncru, au repas"
-        case "iodine":    return "\(aliment)\nau repas"
-        case "fiber":     return "\(aliment)\nréparties sur la journée"
-        default:
-            // Moment renvoyé par l'analyse quand il existe, sinon repère neutre.
-            if let quand = n.solution?.quand, !quand.isEmpty { return "\(aliment)\n\(quand)" }
-            return "\(aliment)\nau repas"
-        }
-    }
-
-    /// Premier aliment du catalogue qui couvre cet apport — ce que la personne
-    /// doit réellement mettre dans son assiette.
-    private func alimentConcret(_ n: EnrichedNutrient) -> String {
-        Fluent3D.foodSources(for: n.id).first?.label ?? n.label
     }
 
     // MARK: - Solutions « Par la nutrition »
@@ -417,27 +331,18 @@ struct RecommendationsContentView: View {
         return out
     }
 
-    // MARK: - Solutions « Par les habitudes »
-    private func habitSolutions(for nutrients: [EnrichedNutrient], kind: PlanTopic.Kind) -> [PlanHabitSolution] {
-        var out: [PlanHabitSolution] = [
-            PlanHabitSolution(symbol: "sun.max.fill", text: "Un peu de lumière le matin",
-                              note: "10 min dehors réveillent ton horloge interne"),
-            PlanHabitSolution(symbol: "bed.double.fill", text: "Un sommeil régulier",
-                              note: "Couche-toi à heure fixe pour mieux récupérer")
-        ]
-        if nutrients.contains(where: { $0.id == "iron" }) {
-            out.append(PlanHabitSolution(symbol: "cup.and.saucer.fill", text: "Décale thé et café",
-                                         note: "Loin des repas riches en fer pour mieux l'absorber"))
-        }
-        return Array(out.prefix(3))
-    }
-
-    // MARK: - Habitudes par objectif (leviers d'hygiène de vie)
-    /// Habitudes affichées : pour un OBJECTIF, des leviers d'hygiène de vie ciblés
-    /// par thème (sommeil, énergie, poids, stress, digestion) — jamais une reco
-    /// nutriment hors-sujet. Pour un SYMPTÔME, comportement existant inchangé.
+    // MARK: - « Côté habitudes »
+    /// Pour un OBJECTIF, des leviers d'hygiène de vie ciblés par thème. Pour un
+    /// SYMPTÔME, le geste que l'analyse a écrit pour ses apports, ou rien : un
+    /// conseil de sommeil sous « Ongles cassants » serait hors sujet.
     private func habits(for nutrients: [EnrichedNutrient], kind: PlanTopic.Kind, objectifName: String) -> [PlanHabitSolution] {
-        guard kind == .objectif else { return habitSolutions(for: nutrients, kind: kind) }
+        guard kind == .objectif else {
+            return nutrients.compactMap { n in
+                guard let geste = n.hack?.trimmingCharacters(in: .whitespacesAndNewlines), !geste.isEmpty else { return nil }
+                return PlanHabitSolution(symbol: "lightbulb.fill", text: "Pour \(NomApport.possessif(NomApport.avecArticle(id: n.id, repli: n.label)))",
+                                         note: geste)
+            }
+        }
         return lifestyleHabits(forObjective: objectifName)
     }
 
@@ -475,7 +380,7 @@ struct RecommendationsContentView: View {
                 PlanHabitSolution(symbol: "figure.walk", text: "Marche après les repas",
                                   note: "10 min aident à rester actif au quotidien"),
                 PlanHabitSolution(symbol: "drop.fill", text: "Bois avant de grignoter",
-                                  note: "La soif se confond souvent avec la faim")
+                                  note: "Un verre d'eau, puis vois si tu as encore faim")
             ]
         }
         if has(["stress", "anxi", "calme", "sérén", "seren", "détente", "detente", "zen"]) {
@@ -530,7 +435,7 @@ struct RecommendationsContentView: View {
             // devient une phrase, majuscule et point compris.
             return KiwiProse.phrases(Array(causes.prefix(2)))
         }
-        return "On regarde ce qui pourrait l'expliquer sur ton profil."
+        return ""
     }
 
     // MARK: - Helpers

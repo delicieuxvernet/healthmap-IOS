@@ -139,7 +139,7 @@ struct CausesEtudeCarte: View {
             .accessibilityValue(ouvert ? "déplié" : "replié")
             .accessibilityHint("Montre l'étude")
             if ouvert {
-                encart(constat, source: facteur.source)
+                encart(constat, portee: facteur.portee, source: facteur.source)
                     .transition(.opacity)
             }
         } else {
@@ -149,7 +149,7 @@ struct CausesEtudeCarte: View {
 
     private func enTete(_ facteur: FacteurEtude, chevron: Double?) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            SafeFluent3DIcon(name: facteur.icone, size: 32)
+            icone(facteur.icone)
                 .accessibilityHidden(true)
             Text(NomNutriment.majusculeInitiale(facteur.dit ?? ""))
                 .font(.dsSousTitre)
@@ -172,7 +172,18 @@ struct CausesEtudeCarte: View {
         .contentShape(Rectangle())
     }
 
-    private func encart(_ constat: String, source: SourceEtude?) -> some View {
+    /// L'image de la réponse ; sans elle, une bulle : c'est toi qui l'as dit.
+    @ViewBuilder
+    private func icone(_ nom: String?) -> some View {
+        if let nom, !nom.isEmpty {
+            SafeFluent3DIcon(name: nom, size: 32)
+        } else {
+            DSTuileIcone(icone: "text.bubble", taille: 32)
+        }
+    }
+
+    /// Ce que dit l'étude, jusqu'où elle va, et le lien pour la lire.
+    private func encart(_ constat: String, portee: String?, source: SourceEtude?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(constat)
                 .font(.dsSousTitre)
@@ -180,6 +191,11 @@ struct CausesEtudeCarte: View {
                 .foregroundStyle(Color.dsTexte)
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
+            if let portee, !portee.isEmpty {
+                texteSource(portee)
+                    .foregroundStyle(Color.dsSecondaire)
+                    .padding(.top, 8)
+            }
             if let source, let citation = LectureEtude.citation(source) {
                 if let lien = LectureEtude.lien(source) {
                     Link(destination: lien) {

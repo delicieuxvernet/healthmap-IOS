@@ -126,7 +126,7 @@ final class PlanGraphTests: XCTestCase {
             apports: estimes, registre: [:]
         )
         XCTAssertEqual(g.noeuds.filter { $0.genre == .apport }.map(\.id), ["magnesium", "iron"])
-        XCTAssertEqual(g.resume(de: "iron"), "À affiner · touche 1 symptôme")
+        XCTAssertEqual(g.resume(de: "iron"), "À affiner · lié à 1 symptôme")
         XCTAssertEqual(PlanGraphTeintes.libelle(.apport, anneau: 2, score: 80, statut: .aRenforcer), "Apport à renforcer")
         XCTAssertEqual(PlanGraphTeintes.libelle(.apport, anneau: 2, score: 30, statut: .peuPrecise), "Apport")
     }
@@ -136,8 +136,9 @@ final class PlanGraphTests: XCTestCase {
     func testLeResumeDitUnEtatJamaisUnGeste() {
         let g = graphe(symptomes: [Sujet(id: "ongles", nom: "Ongles cassants", apports: ["iron"]),
                                    Sujet(id: "fatigue", nom: "Fatigue", apports: ["iron"])])
-        XCTAssertEqual(g.resume(de: "iron"), "À 42 % · touche 2 symptômes")
-        XCTAssertEqual(g.resume(de: "ongles"), "1 apport en cause")
+        // 2.2.0 : « lié à », jamais « en cause ». Un lien n'est pas une cause.
+        XCTAssertEqual(g.resume(de: "iron"), "À 42 % · lié à 2 symptômes")
+        XCTAssertEqual(g.resume(de: "ongles"), "Lié à 1 apport")
         XCTAssertEqual(g.resume(de: PlanGraph.idCentre), "2 symptômes sur le chemin")
     }
 

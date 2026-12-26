@@ -2,10 +2,14 @@ import SwiftUI
 
 // MARK: - Le Plan en graphe : la vue (maquette du 20 septembre 2026)
 //
-// Trois couleurs, et la couleur porte le sens : VERT = l'objectif, BLEU = ce que
-// la personne ressent, GRIS = les leviers. Un trait épais = un lien fort. Rien
-// n'est écrit sur le graphe en dehors des noms : la profondeur est derrière le
-// toucher.
+// Trois teintes, et la teinte porte le sens : ORANGE = l'objectif, ROSE (la
+// teinte des symptômes) = ce que la personne ressent, BLANC = les leviers. Un
+// apport porte son niveau en anneau. Un trait épais = un lien fort. Rien n'est
+// écrit en dehors des noms : la profondeur est derrière le toucher.
+//
+// Les noms (2.2.0) sont dessinés PAR-DESSUS les disques et les liens, sur une
+// plaque de la couleur du fond, du côté où passent le moins de liens : plus un
+// seul trait en travers d'un mot.
 //
 // Ce qui bouge : une PHYSIQUE à la façon d'Obsidian (`PlanGraphPhysique`) —
 // les bulles se repoussent, les tiges les retiennent ; on attrape une bulle, ses
@@ -22,7 +26,7 @@ import SwiftUI
 // physique ni ses réglages :
 //   - un nœud qui n'est ni choisi ni le centre garde sa teinte, en pâle ; le
 //     choisir l'allume (pleine couleur, halo, rebond 1 → 0,86 → 1,1 → 1) ;
-//   - les liens du nœud choisi passent au vert et à 3 pt, en 0,3 s ;
+//   - les liens du nœud choisi passent à l'orange et à 3 pt, en 0,3 s ;
 //   - à l'arrivée sur l'onglet, les nœuds éclosent depuis l'objectif (0,3 → 1,
 //     0,09 s d'écart) et les liens se tracent (0,6 s chacun) ;
 //   - la carte du bas est une plaque de verre qui flotte, et son contenu
@@ -32,10 +36,10 @@ enum PlanGraphTeintes {
     static let objectif = Color.dsAccent
     /// Un objectif secondaire au repos : l'orange pâle Aube.
     static let objectifPale = Color.teinteKiwiPale
-    /// Le bleu de la palette (`#4E82E5`), et sa version pâle au repos.
-    static let symptome = Color.teinteProteines
-    static let symptomePale = Color.teinteProteinesPale
-    static let levier = Color.dsTrait
+    /// La teinte des symptômes, la même que dans Progrès, et son pâle au repos.
+    static let symptome = Color.teinteSymptomes
+    static let symptomePale = Color.teinteSymptomes.opacity(0.16)
+    static let levier = Color.dsTertiaire
     static let levierFonce = Color.dsTertiaire
 
     /// Un lien au repos. La maquette dit `rgba(60,60,67,.16)`, mais sur le fond
@@ -45,24 +49,28 @@ enum PlanGraphTeintes {
     static let lienFroid = Color.dsTertiaire.opacity(0.5)
     /// Le nom du centre, ou d'un nœud relié au nœud choisi : `rgba(60,60,67,.75)`.
     static let nomVoisin = Color.dsSecondaire
-    /// Le nom d'un nœud hors du voisinage : `rgba(60,60,67,.35)`.
-    static let nomEstompe = Color.dsSecondaire.opacity(0.4)
+    /// Le nom d'un nœud hors du voisinage : en retrait, mais toujours lisible.
+    static let nomEstompe = Color.dsSecondaire.opacity(0.8)
+
+    /// L'anneau d'un apport : où il en est de son repère. Rien sur un exemple,
+    /// ni pour une estimation « à affiner ».
+    static func anneau(_ noeud: PlanGraph.Noeud) -> (part: Double, teinte: Color)? {
+        guard noeud.genre == .apport, noeud.statut != .peuPrecise, let score = noeud.score else { return nil }
+        return (Double(min(100, max(0, score))) / 100, couleur(score: score, statut: noeud.statut).color)
+    }
+
+    /// Le statut décide de la couleur ; sans lui, les seuils du bilan.
+    static func couleur(score: Int, statut: StatutApport?) -> StatutV2 {
+        statut?.statutV2 ?? (score < 40 ? .aCombler : (score < 70 ? .aRenforcer : .couvre))
+    }
 
     /// Le libellé de catégorie (« Symptôme suivi », « Ton objectif »).
     static func encre(_ genre: PlanGraph.Genre) -> Color {
         switch genre {
         case .objectif: return .teinteKiwiTexte
-        case .symptome: return symptome
+        case .symptome: return Color.teinteSymptomesTexte
         case .apport, .habitude: return Color.dsSecondaire
         }
-    }
-
-    /// Le même libellé en tête d'une feuille. Sur ce verre presque blanc, le
-    /// bleu de la palette ne tient pas le contraste d'un texte de 15 pt : un
-    /// symptôme y prend la version foncée de sa teinte, comme tout libellé de
-    /// catégorie. (La carte du Plan, elle, garde le bleu de la maquette.)
-    static func encreSurFeuille(_ genre: PlanGraph.Genre) -> Color {
-        genre == .symptome ? Color.teinteProteinesTexte : encre(genre)
     }
 
     /// L'icône dans sa pastille : la teinte elle-même, pas sa version foncée.
@@ -185,12 +193,15 @@ struct PlanGraphView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
+        // Ce qui ne dépend pas du temps se calcule ici, pas trente fois par
+        // seconde dans l'horloge.
+        let allumes = exemple ? Set(graphe.noeuds.map(\.id)) : graphe.voisinage(de: selection)
+        let auDessus = graphe.nomsAuDessus()
+        return GeometryReader { geo in
             TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || !actif)) { contexte in
                 let t = reduceMotion ? 0 : contexte.date.timeIntervalSinceReferenceDate
                 let points = positions(dans: geo.size, t: t)
                 let echelle = PlanGraph.echelle(pour: geo.size)
-                let allumes = exemple ? Set(graphe.noeuds.map(\.id)) : graphe.voisinage(de: selection)
                 // L'état est lu ICI, pendant le rendu de la vue, puis confié au
                 // dessin : la toile ne lit aucun état par elle-même.
                 let trace = Trace(heure: t, debut: debutEntree, choisi: selection,
@@ -213,11 +224,11 @@ struct PlanGraphView: View {
                             PlanGraphNoeudView(
                                 noeud: noeud,
                                 symbole: symbole(noeud),
+                                niveau: exemple ? nil : PlanGraphTeintes.anneau(noeud),
                                 choisi: !exemple && noeud.id == selection,
                                 // Le centre reste allumé ; un graphe d'exemple
                                 // l'est tout entier (rien ne s'y choisit).
                                 plein: exemple || noeud.anneau == 0,
-                                estompe: !allumes.contains(noeud.id),
                                 echelle: echelle
                             ) {
                                 guard noeud.id != selection else { return }
@@ -253,6 +264,10 @@ struct PlanGraphView: View {
                             .position(point)
                         }
                     }
+
+                    // Les noms, au-dessus de tout le reste.
+                    noms(points: points, echelle: echelle, largeur: geo.size.width,
+                         allumes: allumes, auDessus: auDessus)
                 }
             }
         }
@@ -265,6 +280,30 @@ struct PlanGraphView: View {
             selectionAvant = ancienne
             heureDuChoix = Date().timeIntervalSinceReferenceDate
         }
+    }
+
+    /// Tous les noms, chacun du côté le plus dégagé de son disque.
+    private func noms(points: [String: CGPoint], echelle: CGFloat, largeur: CGFloat,
+                      allumes: Set<String>, auDessus: Set<String>) -> some View {
+        ForEach(Array(graphe.noeuds.enumerated()), id: \.element.id) { rang, noeud in
+            if let point = points[noeud.id] {
+                let rayon: CGFloat = PlanGraphPhysique.rayon(anneau: noeud.anneau, echelle: echelle)
+                // Au-dessus seulement s'il y a la place de deux lignes.
+                let dessus: Bool = auDessus.contains(noeud.id) && point.y - rayon > 44
+                let x: CGFloat = min(max(point.x, 46), max(46, largeur - 46))
+                let y: CGFloat = dessus ? point.y - rayon - 5 : point.y + rayon + 5
+                PlanGraphNomView(nom: noeud.nom,
+                                 fort: noeud.anneau == 0,
+                                 choisi: !exemple && noeud.id == selection,
+                                 estompe: !allumes.contains(noeud.id),
+                                 dessus: dessus)
+                    .modifier(PlanEclosion(visible: entre,
+                                           delai: Self.retardDesNoeuds + Double(rang) * Self.pasDesNoeuds))
+                    .position(x: x, y: y)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private static let espace = "planGraphe"
@@ -389,11 +428,11 @@ private struct PlanEclosion: ViewModifier {
 private struct PlanGraphNoeudView: View {
     let noeud: PlanGraph.Noeud
     let symbole: String
+    /// Le niveau d'un apport, en anneau autour du disque.
+    let niveau: (part: Double, teinte: Color)?
     let choisi: Bool
     /// Toujours en pleine couleur : le centre, ou un graphe d'exemple.
     let plein: Bool
-    /// Hors du voisinage du nœud choisi : son nom s'efface.
-    let estompe: Bool
     let echelle: CGFloat
     let action: () -> Void
 
@@ -413,9 +452,6 @@ private struct PlanGraphNoeudView: View {
     /// Côté de la cible tactile (au moins 44 pt).
     private var cote: CGFloat { max(DS.cibleTactile, rayon * 2) }
 
-    /// Le nom se pose 6 pt sous le disque.
-    private var decalageDuNom: CGFloat { cote / 2 + rayon + 6 }
-
     /// Le halo déborde de 9 pt autour du disque.
     private var diametreDuHalo: CGFloat { rayon * 2 + 18 }
 
@@ -428,18 +464,15 @@ private struct PlanGraphNoeudView: View {
     }
 
     private var couleurDeLIcone: Color {
-        guard estLevier else { return Color.white }
-        return choisi ? Color.dsTexte : PlanGraphTeintes.levierFonce
+        if estLevier { return choisi ? Color.dsTexte : Color.dsSecondaire }
+        // Au repos, le fond est pâle : l'icône prend l'encre de sa teinte.
+        return allume ? Color.white : PlanGraphTeintes.encre(noeud.genre)
     }
 
-    /// Choisi : l'encre. Le centre et les voisins du nœud choisi : 75 %.
-    /// Le reste : 35 %.
-    private var couleurDuNom: Color {
-        if choisi { return Color.dsTexte }
-        return (plein || !estompe) ? PlanGraphTeintes.nomVoisin : PlanGraphTeintes.nomEstompe
+    private var contour: Color {
+        if estLevier { return choisi ? PlanGraphTeintes.levierFonce : Color.dsTrait }
+        return allume ? Color.clear : PlanGraphTeintes.icone(noeud.genre).opacity(0.55)
     }
-
-    private var tailleDuNom: CGFloat { (noeud.anneau == 0 || choisi) ? 15 : 14 }
 
     var body: some View {
         Button(action: action) {
@@ -454,14 +487,15 @@ private struct PlanGraphNoeudView: View {
                     .animation(reduceMotion ? nil : Animation.timingCurve(0.3, 1.6, 0.5, 1, duration: 0.5), value: choisi)
                     .opacity(choisi ? 1 : 0)
                     .animation(Animation.kiwiSnap, value: choisi)
+                // Un fond plein sous la teinte pâle : un lien ne passe jamais
+                // au travers d'un disque.
                 Circle()
-                    .fill(remplissage)
-                    .overlay {
-                        if estLevier {
-                            Circle().stroke(choisi ? PlanGraphTeintes.levierFonce : Color.dsTrait, lineWidth: 1.5)
-                        }
-                    }
+                    .fill(Color.dsCarte)
+                    .overlay { Circle().fill(remplissage) }
+                    .overlay { Circle().strokeBorder(contour, lineWidth: 1.5) }
+                    .overlay { anneauDuNiveau }
                     .frame(width: rayon * 2, height: rayon * 2)
+                    .shadow(color: Verre.encreOmbre.opacity(0.14), radius: 5, y: 3)
                     .animation(Animation.kiwiSnap, value: allume)
                 Image(systemName: symbole)
                     .font(.system(size: rayon * 0.9, weight: .medium))
@@ -473,21 +507,6 @@ private struct PlanGraphNoeudView: View {
             // La cible tactile fait au moins 44 pt, quel que soit le rayon.
             .frame(width: cote, height: cote)
             .contentShape(Rectangle())
-            // Le libellé vit SOUS le disque, en surcouche : c'est le DISQUE
-            // que `.position` centre sur le point, pas le bloc disque + nom.
-            .overlay(alignment: .top) {
-                Text(noeud.nom)
-                    .font(.system(size: tailleDuNom, weight: choisi ? .bold : .medium))
-                    .foregroundStyle(couleurDuNom)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-                    .frame(width: 120)
-                    .fixedSize()
-                    .offset(y: decalageDuNom)
-                    .animation(Animation.kiwiSnap, value: choisi)
-                    .animation(Animation.kiwiSnap, value: estompe)
-            }
         }
         .buttonStyle(.plain)
         .onChange(of: choisi) { _, maintenant in
@@ -495,6 +514,54 @@ private struct PlanGraphNoeudView: View {
         }
         .accessibilityLabel("\(PlanGraphTeintes.libelle(noeud.genre, anneau: noeud.anneau, score: noeud.score, statut: noeud.statut)), \(noeud.nom)")
         .accessibilityAddTraits(choisi ? [.isButton, .isSelected] : .isButton)
+    }
+
+    @ViewBuilder
+    private var anneauDuNiveau: some View {
+        if let niveau {
+            Circle()
+                .trim(from: 0, to: CGFloat(niveau.part))
+                .stroke(niveau.teinte, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .padding(1.5)
+        }
+    }
+}
+
+// MARK: - Le nom d'un nœud
+
+/// Sur une plaque de la couleur du fond, qui épouse le texte : les liens
+/// s'interrompent autour du mot au lieu de le barrer. Le bord collé au disque
+/// est celui du point donné par `.position`.
+private struct PlanGraphNomView: View {
+    let nom: String
+    let fort: Bool
+    let choisi: Bool
+    let estompe: Bool
+    let dessus: Bool
+
+    private var couleur: Color {
+        if choisi || fort { return Color.dsTexte }
+        return estompe ? PlanGraphTeintes.nomEstompe : PlanGraphTeintes.nomVoisin
+    }
+
+    var body: some View {
+        Text(nom)
+            .dsPolice(fort || choisi ? 15 : 14, choisi ? .bold : (fort ? .semibold : .medium))
+            // Neuf noms dans un écran : au-delà, ils se recouvriraient. Le nom
+            // choisi est redit en grand dans la carte du bas.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .foregroundStyle(couleur)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(Color.dsFond.opacity(0.86), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: 124)
+            .frame(height: 0, alignment: dessus ? .bottom : .top)
+            .animation(Animation.kiwiSnap, value: choisi)
+            .animation(Animation.kiwiSnap, value: estompe)
     }
 }
 
@@ -735,7 +802,7 @@ struct PlanHabitudeSheet: View {
                     DSCloseButton { dismiss() }
                 }
 
-                Text("Tu l'as indiqué dans ton questionnaire. C'est l'un des facteurs qui pèsent sur tes apports : le voici, avec ce qu'il touche.")
+                Text("Tu l'as indiqué dans ton questionnaire. Voici les apports sur lesquels cette habitude pèse dans ton bilan.")
                     .font(.dsCorps)
                     .tracking(DSTracking.corps)
                     .foregroundStyle(Color.dsSecondaire)
@@ -744,16 +811,14 @@ struct PlanHabitudeSheet: View {
                     .kiwiEntrance(1)
 
                 PlanTitreDeBloc(symbole: "point.3.connected.trianglepath.dotted",
-                                texte: "À quoi c'est relié",
-                                teinte: Color.dsAccent,
-                                encre: Color.teinteKiwiTexte)
+                                texte: "Ce qu'elle touche")
                 DSGroupedList {
                     ForEach(Array(apports.enumerated()), id: \.element.noeud.id) { index, lien in
                         if index > 0 { DSSeparator() }
                         Button { onVoirApport(lien.noeud) } label: {
                             DSRow(titre: lien.noeud.nom,
                                   sousTitre: Self.libelleForce(lien.force),
-                                  valeur: lien.noeud.score.map { DS.pourcent($0) })
+                                  valeur: lien.noeud.statut == .peuPrecise ? nil : lien.noeud.score.map { DS.pourcent($0) })
                         }
                         .buttonStyle(.dsPress)
                     }
@@ -772,7 +837,7 @@ struct PlanHabitudeSheet: View {
     }
 
     static func libelleForce(_ force: Int) -> String {
-        force >= 3 ? "lien fort" : (force == 2 ? "lien moyen" : "lien faible")
+        force >= 3 ? "Pèse beaucoup" : (force == 2 ? "Pèse un peu" : "Pèse peu")
     }
 }
 
@@ -792,6 +857,9 @@ struct PlanGraphScreen: View {
     var causes: [String: [String]] = [:]
     /// Le registre des apports : c'est de lui que viennent les habitudes.
     var registre: [String: DetailApport] = [:]
+    /// Les réponses qui ont compté, par apport et par sujet du plan (id ou
+    /// nom). Vide tant que le bilan n'en envoie pas.
+    var preuves: [String: [PreuveConseil]] = [:]
     /// Mode découverte (V12c) : renseigné quand le bilan n'est pas fait. Le
     /// graphe est un EXEMPLE estompé, rien ne s'y sélectionne, et tout toucher
     /// appelle ce closure, qui lance le bilan.
@@ -811,7 +879,7 @@ struct PlanGraphScreen: View {
         topic.id.replacingOccurrences(of: "dec_app_", with: "").replacingOccurrences(of: "app_", with: "")
     }
 
-    private static func cle(_ texte: String) -> String {
+    static func cle(_ texte: String) -> String {
         texte.folding(options: .diacriticInsensitive, locale: .current).lowercased()
     }
 
@@ -825,6 +893,27 @@ struct PlanGraphScreen: View {
             if let nom = symptome.nom { causes[cle(nom)] = apports }
         }
         return causes
+    }
+
+    /// Les réponses qui ont compté : celles des apports, rangées sous leur id,
+    /// et celles des sujets du plan, sous leur id et leur titre.
+    static func preuves(depuis analyse: AIAnalysisV2?) -> [String: [PreuveConseil]] {
+        var preuves: [String: [PreuveConseil]] = [:]
+        for apport in analyse?.bilan?.apports ?? [] {
+            guard let id = apport.id, let liste = apport.preuves, !liste.isEmpty else { continue }
+            preuves[id] = liste
+        }
+        for section in analyse?.plan?.sections ?? [] {
+            guard let liste = section.preuves, !liste.isEmpty else { continue }
+            if let id = section.id { preuves[id] = liste }
+            if let titre = section.titre { preuves[cle(titre)] = liste }
+        }
+        return preuves
+    }
+
+    private func preuves(pour topic: PlanTopic) -> [PreuveConseil] {
+        let id = topic.kind == .apport ? Self.idApport(topic) : topic.id
+        return preuves[id] ?? preuves[Self.cle(topic.name)] ?? []
     }
 
     private var graphe: PlanGraph {
@@ -851,12 +940,12 @@ struct PlanGraphScreen: View {
         )
     }
 
-    /// Le nœud choisi — par défaut le levier le plus bas, celui par lequel
-    /// commencer ; à défaut le premier symptôme, puis le centre.
+    /// Le nœud choisi. Par défaut, l'apport par lequel commencer : le graphe
+    /// les range déjà par statut puis par niveau. À défaut le premier symptôme,
+    /// puis le centre.
     private func choisi(dans graphe: PlanGraph) -> PlanGraph.Noeud? {
         if let noeud = graphe.noeud(selection) { return noeud }
-        let apportsDuGraphe = graphe.noeuds.filter { $0.genre == .apport }
-        return apportsDuGraphe.min { ($0.score ?? 100) < ($1.score ?? 100) }
+        return graphe.noeuds.first { $0.genre == .apport }
             ?? graphe.noeuds.first { $0.anneau == 1 }
             ?? graphe.noeuds.first
     }
@@ -960,7 +1049,7 @@ struct PlanGraphScreen: View {
         .padding(.bottom, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .sheet(item: $activeTopic) { topic in
-            PlanNoeudSheet(topic: topic, liens: liens(de: topic, dans: graphe)) {
+            PlanNoeudSheet(topic: topic, liens: liens(de: topic, dans: graphe), preuves: preuves(pour: topic)) {
                 // Levier « Par les compléments » : ferme la porte et bascule sur
                 // l'onglet Compléments (la chaîne bilan → recommandation).
                 activeTopic = nil
@@ -1003,18 +1092,19 @@ struct PlanGraphScreen: View {
             let comment: String
             switch voisin.genre {
             case .apport:
-                let score = voisin.score ?? 0
-                etat = DS.pourcent(score)
-                teinte = score < 40 ? Color.dsAComblerTexte : (score < 70 ? Color.dsARenforcerTexte : Color.teinteKiwiTexte)
-                comment = topic.kind == .objectif ? "un apport qui compte pour ton objectif" : "un des apports en cause"
+                // Une estimation « à affiner » ne cite pas de chiffre.
+                let precis = voisin.statut == .peuPrecise ? nil : voisin.score
+                etat = precis.map { DS.pourcent($0) } ?? "à affiner"
+                teinte = precis.map { PlanGraphTeintes.couleur(score: $0, statut: voisin.statut).inkColor } ?? Color.dsSecondaire
+                comment = topic.kind == .objectif ? "un apport lié à ton objectif" : "un apport lié à ce signe"
             case .habitude:
                 etat = "\(PointsApport.signe(voisin.points ?? 0)) points"
                 teinte = Color.dsAComblerTexte
                 comment = "pèse sur cet apport, d'après tes réponses"
             case .symptome:
                 etat = "suivi"
-                teinte = PlanGraphTeintes.symptome
-                comment = topic.kind == .apport ? "un signe que cet apport peut expliquer" : "sur le chemin de ton objectif"
+                teinte = PlanGraphTeintes.encre(.symptome)
+                comment = topic.kind == .apport ? "un signe lié à cet apport" : "sur le chemin de ton objectif"
             case .objectif:
                 etat = "objectif"
                 teinte = Color.teinteKiwiTexte
@@ -1041,20 +1131,17 @@ struct PlanGraphScreen: View {
 
     /// Aucun symptôme ni objectif exploitable dans l'analyse.
     private var emptyState: some View {
-        VStack(spacing: 10) {
-            KiwiSigne(taille: 72)
-            Text("Rien à signaler pour l'instant")
-                .font(.dsHeadline)
-                .tracking(DSTracking.corps)
-                .foregroundStyle(Color.dsTexte)
-            Text("Ton plan s'enrichira au fil de tes bilans et de tes scans.")
-                .font(.dsSousTitre)
-                .tracking(DSTracking.sousTitre)
-                .foregroundStyle(Color.dsSecondaire)
-                .multilineTextAlignment(.center)
+        ScrollView {
+            DSEtatVide(
+                icone: "leaf",
+                titre: "Rien à relier pour l'instant",
+                texte: "Ajoute un objectif ou un symptôme dans ton profil : Kiwio montrera les apports qui y sont liés.",
+                bouton: "Ouvrir mon profil"
+            ) {
+                NotificationCenter.default.post(name: .healthmapNavigateToTab,
+                                                object: NavCardDestination.profil.rawValue)
+            }
+            .padding(DS.marge)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
-
