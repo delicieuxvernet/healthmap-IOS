@@ -150,7 +150,7 @@ struct BilanSemaineSheet: View {
         let sousTitre: String = {
             if estMacro {
                 let atteints = max(0, manque.joursMesures - manque.joursBas)
-                return atteints == 0 ? "jamais à ton objectif cette semaine" : "à ton objectif \(atteints) jours sur \(manque.joursMesures)"
+                return atteints == 0 ? "jamais à ton objectif cette semaine" : "à ton objectif \(atteints) jour\(atteints > 1 ? "s" : "") sur \(manque.joursMesures)"
             }
             return manque.joursBas > 1 ? "bas \(manque.joursBas) jours sur \(manque.joursMesures)" : "à suivre cette semaine"
         }()
@@ -190,7 +190,7 @@ struct BilanSemaineSheet: View {
         HStack(alignment: .top, spacing: 12) {
             BilanSemaineIllustration(nom: habitude.illustration, taille: 44)
             VStack(alignment: .leading, spacing: 3) {
-                Text(habitude.estUnAtout ? "ÇA PAIE" : "ÇA FREINE")
+                Text(habitude.estUnAtout ? "POINT FORT" : "À AJUSTER")
                     .dsPolice(11, .bold)
                     .tracking(0.4)
                     .foregroundStyle(habitude.estUnAtout ? Color.teinteKiwiTexte : Color.teinteEnergieTexte)
@@ -332,9 +332,10 @@ struct BilanSemaineCarte: View {
 
     private var titre: String {
         switch etat {
-        case .pret, .verrouille: return "Ton bilan de la semaine est prêt"
+        case .pret: return "Ton bilan de la semaine est prêt"
         case .enPreparation: return "Ton bilan de la semaine se prépare"
-        case .enCours, .erreur: return "Ton bilan de la semaine"
+        // En gratuit rien n'est encore écrit : on ne dit pas « prêt ».
+        case .enCours, .erreur, .verrouille: return "Ton bilan de la semaine"
         }
     }
 
