@@ -33,6 +33,9 @@ final class MealJournalViewModel: ObservableObject {
     /// rechargement suivant.
     @Published private(set) var jourLePlusRecentCharge: Date = Calendar.current.startOfDay(for: Date())
     @Published private(set) var chargeLArchive = false
+    /// La dernière lecture des repas a échoué : la page le dit et propose de
+    /// réessayer, au lieu de montrer un jour vide comme si rien n'était noté.
+    @Published private(set) var lectureEchouee = false
 
     /// Composition pour 100 g des aliments du journal (`CompositionsStore`) :
     /// ce qui permet de lire tous les micronutriments d'un repas déjà noté.
@@ -92,6 +95,7 @@ final class MealJournalViewModel: ObservableObject {
     // tombe dès que `fortnight`, `archives` ou `selectedDay` bougent.
     private let cal = Calendar.autoupdatingCurrent
     private var cacheDayMeals: [MealJournalService.MealRecord]?
+    private var cacheDayRepas: [RepasDuCreneau]?
     private var cacheDayTotaux: (kcal: Int, prot: Double, carb: Double, fat: Double, fiber: Double)?
     private var cacheDayNutrientIds: [String]?
     private var cacheDayMicroPct: [String: Int] = [:]
@@ -119,6 +123,7 @@ final class MealJournalViewModel: ObservableObject {
         cacheIdee = nil
         cachePersonnel = nil
         cacheDayMeals = nil
+        cacheDayRepas = nil
         cacheDayTotaux = nil
         cacheDayNutrientIds = nil
         cacheDayMicroPct = [:]
@@ -230,6 +235,7 @@ final class MealJournalViewModel: ObservableObject {
             archives.removeAll { ids.contains($0.id) || ($0.consumedAt >= from && $0.consumedAt < to) }
             fortnight = all
             quinzaineChargee = true
+            lectureEchouee = false
             CopieDeDemarrage.memoriser(repas: all, userId: userId)
             // Le brief du jour se calcule sur cette même quinzaine : on la garde
             // sur le téléphone pour qu'il s'affiche demain matin SANS attendre
@@ -249,6 +255,7 @@ final class MealJournalViewModel: ObservableObject {
             // aussi, sinon un ajout ou un retrait n'y apparaissait pas.
             if selectedDay < from { await relireLArchive(du: selectedDay) }
         } catch {
+            lectureEchouee = true
             AppLogger.database.warning("Journal load failed: \(error.localizedDescription, privacy: .public)")
         }
         isLoading = false
@@ -474,6 +481,15 @@ final class MealJournalViewModel: ObservableObject {
         return jour
     }
 
+    /// Les moments du jour où quelque chose est noté, dans l'ordre de lecture :
+    /// une ligne par moment. Calculé une fois par état, comme `dayMeals`.
+    var dayRepas: [RepasDuCreneau] {
+        if let cacheDayRepas { return cacheDayRepas }
+        let lignes = RepasDuCreneau.lignes(dayMeals)
+        cacheDayRepas = lignes
+        return lignes
+    }
+
     /// Les cinq totaux du jour en UNE passe. Ils étaient calculés chacun de leur
     /// côté, donc cinq parcours de `dayMeals` au lieu d'un.
     private var dayTotaux: (kcal: Int, prot: Double, carb: Double, fat: Double, fiber: Double) {
@@ -610,6 +626,7 @@ final class MealJournalViewModel: ObservableObject {
             let horsFenetre = try await service.loadRange(userId: userId, from: from, to: to)
             let dejaLa = Set(repasCharges.map(\.id))
             archives.append(contentsOf: horsFenetre.filter { !dejaLa.contains($0.id) })
+            lectureEchouee = false
             await chargerCompositions()
             if versLePasse {
                 jourLePlusAncienCharge = min(jourLePlusAncienCharge, debutMois)
@@ -617,6 +634,7 @@ final class MealJournalViewModel: ObservableObject {
                 jourLePlusRecentCharge = max(jourLePlusRecentCharge, finMois)
             }
         } catch {
+            lectureEchouee = true
             AppLogger.database.warning("Archive journal indisponible: \(error.localizedDescription, privacy: .public)")
         }
     }
@@ -710,6 +728,33 @@ final class MealJournalViewModel: ObservableObject {
         return isToday
             ? "Vise \(g) g de \(worst.name) de plus aujourd'hui."
             : "Il manquait \(g) g de \(worst.name) ce jour-là."
+    }
+}
+
+// MARK: - Un moment du jour (la liste « Tes repas »)
+
+/// Tout ce qui a été noté pour UN moment de la journée. Pur et testable.
+struct RepasDuCreneau: Identifiable, Equatable {
+    let slot: MealJournalService.MealSlot
+    /// « Poulet rôti, riz, haricots et 2 autres », sinon le nom du moment.
+    let nom: String
+    let kcal: Int
+    let saisies: [MealJournalService.MealRecord]
+
+    var id: MealJournalService.MealSlot { slot }
+
+    static func lignes(_ repas: [MealJournalService.MealRecord]) -> [RepasDuCreneau] {
+        MealJournalService.MealSlot.ordreJournal.compactMap { slot in
+            let saisies = repas.filter { $0.slot == slot }
+            guard !saisies.isEmpty else { return nil }
+            let resume = FicheRepas.resume(saisies.flatMap(\.foods))
+            return RepasDuCreneau(
+                slot: slot,
+                nom: resume.isEmpty ? slot.titreJournal : resume,
+                kcal: saisies.reduce(0) { $0 + $1.macros.calories },
+                saisies: saisies
+            )
+        }
     }
 }
 

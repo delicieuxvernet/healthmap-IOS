@@ -7,14 +7,12 @@ import PhotosUI
 // dictée mains libres) est inchangée. « Écrire » emprunte le chemin d'analyse
 // de la dictée, texte en main au lieu d'un enregistrement.
 
-/// Les cartes que les puces d'en-tête et le tutoriel savent atteindre.
+/// Les cartes que les pastilles et le tutoriel savent atteindre.
 private enum AncreJournal: Hashable {
     case haut
     case saisie
-    case repas
     case poids
     case eau
-    case sang
     case apports
 
     /// La maquette pose la cible (le titre « Poids et eau », la carte de
@@ -811,135 +809,28 @@ struct JournalView: View {
         .verreFeuille()
     }
 
-    // MARK: - Puces d'en-tête (Eau · Poids · Série · Analyses)
+    // MARK: - Pastilles (eau, poids, série)
 
-    /// La série ne s'affiche que lorsqu'elle existe : un « 0 » dans une puce
-    /// n'encourage personne.
-    private var serieVisible: Bool {
-        !gamification.isZenMode && gamification.currentStreak > 0
+    /// La série ne s'affiche que lorsqu'elle existe : un « 0 » n'encourage
+    /// personne.
+    private var serieVisible: Int? {
+        guard !gamification.isZenMode, gamification.currentStreak > 0 else { return nil }
+        return gamification.currentStreak
     }
 
-    /// Les cartes Poids, Eau et Prise de sang n'existent qu'une fois le
-    /// questionnaire fait : avant, leurs puces n'auraient nulle part où mener.
-    private var cartesDuJourPresentes: Bool {
-        dashboardVM.bilanAffichage != .decouverte
+    private var pastilles: some View {
+        JournalPastilles(
+            gobelets: gobeletsEau,
+            poids: ObjectifPoids.affichage((profilRegle ?? dashboardVM.profile).weightDouble),
+            serie: serieVisible,
+            // Le gobelet suivant : le même geste que sur la carte de l'eau.
+            onBoire: { noterEau(gobeletsEau) },
+            onEau: { allerA(.eau) },
+            onPoids: { allerA(.poids) }
+        )
     }
 
-    /// Une rangée de puces de verre qui défile à l'horizontale, d'un bord de
-    /// l'écran à l'autre. Eau, Poids et Analyses mènent à leur carte ; la
-    /// série se lit, elle ne mène nulle part.
-    @ViewBuilder
-    private var puces: some View {
-        if cartesDuJourPresentes || serieVisible {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    if cartesDuJourPresentes {
-                        Button { allerA(.repas) } label: {
-                            Label("Repas", systemImage: "fork.knife")
-                                .font(.dsLegendeMoyenne)
-                                .foregroundStyle(Color.dsTexte)
-                                .padding(.horizontal, DS.interCarte)
-                                .frame(minHeight: DS.cibleTactile)
-                                .verreClair()
-                        }
-                        .buttonStyle(.dsPress)
-                        puceEau
-                        pucePoids
-                    }
-                    if serieVisible {
-                        puceSerie
-                    }
-                    if cartesDuJourPresentes {
-                        puceAnalyses
-                    }
-                }
-                .padding(.horizontal, DS.marge)
-            }
-            // L'ombre du verre déborde de la rangée : elle ne doit pas être rognée.
-            .scrollClipDisabled()
-            .padding(.horizontal, -DS.marge)
-            .padding(.top, 12)
-        }
-    }
-
-    private var puceEau: some View {
-        Button {
-            allerA(.eau)
-        } label: {
-            VerrePuce(
-                libelle: "Eau",
-                valeur: "\(JournalEauCard.litres(gobeletsEau)) L"
-            ) {
-                JournalPuceEau(fraction: Double(gobeletsEau) / Double(max(1, SuiviEau.gobeletsParJour)))
-            }
-            .contentShape(Capsule(style: .continuous))
-        }
-        .buttonStyle(.dsPress)
-        .accessibilityHint("Va à la carte de l'eau")
-    }
-
-    private var pucePoids: some View {
-        let profil = profilRegle ?? dashboardVM.profile
-        return Button {
-            allerA(.poids)
-        } label: {
-            VerrePuce(
-                libelle: "Poids",
-                valeur: "\(ObjectifPoids.affichage(profil.weightDouble)) kg"
-            ) {
-                // La balance est en gris secondaire (60 %), pas dans l'encre
-                // neutre à 75 % de `VerrePastilleIcone` : seule exception de
-                // la maquette.
-                Image(systemName: "scalemass")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Color.dsSecondaire)
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(Verre.remplissage))
-                    .accessibilityHidden(true)
-            }
-            .contentShape(Capsule(style: .continuous))
-        }
-        .buttonStyle(.dsPress)
-        .accessibilityHint("Va à la carte du poids")
-    }
-
-    private var puceSerie: some View {
-        let jours = gamification.currentStreak
-        return VerrePuce(
-            libelle: "Série",
-            valeur: "\(jours) jour\(jours > 1 ? "s" : "")"
-        ) {
-            // La flamme au trait, comme la puce de Progrès et la maquette.
-            VerrePastilleIcone(symbole: "flame", teinte: Color.teinteEnergie)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Série : \(jours) jour\(jours > 1 ? "s" : "")")
-    }
-
-    /// « Nouveau » tant qu'aucune prise de sang n'est importée ; ensuite, la
-    /// date de la dernière.
-    private var puceAnalyses: some View {
-        Button {
-            allerA(.sang)
-        } label: {
-            VerrePuce(
-                libelle: "Analyses",
-                valeur: dashboardVM.priseDeSang.map { $0.dateCourte() } ?? "Nouveau"
-            ) {
-                VerrePastilleIcone(
-                    symbole: "drop.fill",
-                    teinte: Color.dsACombler.opacity(0.85),
-                    taille: 30,
-                    tailleIcone: 15
-                )
-            }
-            .contentShape(Capsule(style: .continuous))
-        }
-        .buttonStyle(.dsPress)
-        .accessibilityHint("Va à la carte de la prise de sang")
-    }
-
-    /// Une puce vient d'être touchée : la page défile jusqu'à sa carte.
+    /// Une pastille vient d'être touchée : la page défile jusqu'à sa carte.
     private func allerA(_ ancre: AncreJournal) {
         HapticService.shared.tap()
         ancreDemandee = ancre
@@ -985,29 +876,48 @@ struct JournalView: View {
         )
     }
 
-    @ViewBuilder
-    private var bilanDuJour: some View {
+    private var etatDuHeros: JournalHeros.Etat {
+        if !journal.dayMeals.isEmpty { return .chiffres }
+        if journal.chargeLArchive || (!journalCharge && journal.fortnight.isEmpty) { return .chargement }
+        return journal.lectureEchouee ? .echec : .vide
+    }
+
+    private var jourDuHeros: JournalHeros.Jour {
+        if isTodaySelected { return .aujourdhui }
+        return journal.selectedDay < Date() ? .passe : .futur
+    }
+
+    /// Où j'en suis : l'anneau du jour, le grand chiffre, les trois macros.
+    private var heros: some View {
         let actives = isTodaySelected ? activeEnergyToday : nil
-        let objectif = mesures.macros?.calories
-        let lignes = lignesMacros
-        JournalBilanCourt(energie: journal.dayCalories,
-                          budget: objectif.map { $0 + (actives ?? 0) },
-                          lignes: lignes, repas: journal.dayMeals, ajout: ajoutRecent,
-                          ouvert: $bilanDeplie)
-            .padding(.top, DS.interCarte)
-        if bilanDeplie {
-            JournalEnergieCard(
-                consommees: journal.dayCalories, objectif: objectif, depensees: actives,
-                isToday: isTodaySelected, macros: lignes, santeLiee: healthLinked,
-                onActivite: {
-                    HapticService.shared.tap()
-                    showActivite = true
-                },
-                impulsion: impulsionKcal, ajoutRecent: ajoutRecent
-            )
-            .padding(.top, DS.interCarte)
-            .transition(.opacity)
-        }
+        return JournalHeros(
+            etat: etatDuHeros,
+            jour: jourDuHeros,
+            creneau: creneau,
+            kcal: journal.dayCalories,
+            budget: mesures.macros.map { $0.calories + (actives ?? 0) },
+            macros: lignesMacros,
+            depense: actives,
+            santeLiee: healthLinked,
+            ajout: isTodaySelected ? ajoutRecent : nil,
+            horsConnexion: journal.lectureEchouee,
+            impulsion: impulsionKcal,
+            ouvert: $bilanDeplie,
+            onNoter: { repasOuvert = creneau },
+            onActivite: {
+                HapticService.shared.tap()
+                showActivite = true
+            },
+            onReessayer: { Task { await reessayer() } }
+        )
+    }
+
+    /// La dernière lecture a échoué : on relit la quinzaine, puis le jour
+    /// affiché s'il est plus loin.
+    private func reessayer() async {
+        HapticService.shared.tap()
+        await journal.load()
+        await journal.chargerArchiveSiBesoin(pour: journal.selectedDay)
     }
 
     private var journalContent: some View {
@@ -1017,8 +927,6 @@ struct JournalView: View {
             enTete
                 .padding(.top, DS.marge)
                 .repereDeDefilement(.haut, retrait: 0)
-
-            puces
 
             // La photo en attente d'analyse vit ici, sous le titre. La dictée,
             // elle, n'est plus dans la page : la bulle d'écoute surgit au-dessus
@@ -1036,61 +944,21 @@ struct JournalView: View {
 
             captureBlock
 
-            if let idee = ideeDuMoment, viewModel.selectedImage == nil,
-               !viewModel.photoEnPreparation, !viewModel.isAnalyzing {
-                JournalATable(idee: idee, creneau: creneau, chercher: {
-                    recherche = RechercheJournal(texte: idee.plat.recherche, slot: creneau)
-                }, passer: {
-                    withAnimation(reduceMotion ? nil : .kiwiVif) { ideeEcartee = creneau }
-                })
-                .id(idee.plat.rawValue + creneau.rawValue)
-            }
-
-            saisieBloc
-                .padding(.top, DS.paddingCarte)
-                .repereDeDefilement(.saisie, retrait: DS.paddingCarte - AncreJournal.ecartSousLeBord)
-
             if dashboardVM.bilanAffichage == .decouverte {
                 // Avant le questionnaire : la saisie d'abord (l'entrée est
                 // libre), puis la population à la place des chiffres perso.
+                saisieAncree
                 avantQuestionnaire
             } else {
-                bilanDuJour
-                enTeteRepas
-                    .repereDeDefilement(.repas, retrait: DS.interCarte)
-                repasMosaique
-
-                // Réservé au Premium, comme toute la partie micronutriments :
-                // le bandeau nomme les apports bas.
-                let tableau = tableauMicros
-                if !dashboardVM.premiumVisible, let premiere = tableau.alertes.first {
-                    JournalMicrosAlerte(alertes: tableau.alertes) {
-                        HapticService.shared.tap()
-                        ouvrirMicro(premiere)
-                    }
-                    .padding(.top, 14)
-                }
-
-                microsSection(tableau)
-
-                poidsEtEau
-
-                // La prise de sang, sortie de « Autres façons d'ajouter » où
-                // personne ne la voyait (1er oct. 2026) : une carte à elle,
-                // juste avant les apports qu'elle corrige.
-                PriseDeSangCarte(
-                    prise: dashboardVM.priseDeSang,
-                    effets: dashboardVM.effetsPriseDeSang(),
-                    premium: subscriptionService.isPremium,
-                    identifiant: "journal.priseDeSang"
-                ) {
-                    showPriseDeSang = true
-                }
-                .padding(.top, DS.interCarte)
-                // La puce « Analyses » mène ici : la carte, marge non comprise.
-                .repereDeDefilement(.sang, retrait: DS.interCarte - AncreJournal.ecartSousLeBord)
-
-                apportsSection
+                // 1. Où j'en suis. 2. Noter. 3. Mes repas. Le reste vient après.
+                heros
+                    .kiwiEntrance(0)
+                    .padding(.top, DS.paddingCarte)
+                saisieAncree
+                pastilles
+                    .padding(.top, DS.interCarte)
+                repasDuJour
+                suiteDuJournal
             }
 
             Color.clear.frame(height: 24)
@@ -1154,6 +1022,58 @@ struct JournalView: View {
         }
     }
 
+    private var saisieAncree: some View {
+        saisieBloc
+            .padding(.top, DS.paddingCarte)
+            .repereDeDefilement(.saisie, retrait: DS.paddingCarte - AncreJournal.ecartSousLeBord)
+    }
+
+    /// Après les repas : l'idée du moment, les micronutriments, le poids et
+    /// l'eau, la prise de sang, les apports à suivre.
+    @ViewBuilder
+    private var suiteDuJournal: some View {
+        if let idee = ideeDuMoment, viewModel.selectedImage == nil,
+           !viewModel.photoEnPreparation, !viewModel.isAnalyzing {
+            JournalATable(idee: idee, creneau: creneau, chercher: {
+                recherche = RechercheJournal(texte: idee.plat.recherche, slot: creneau)
+            }, passer: {
+                withAnimation(reduceMotion ? nil : .kiwiVif) { ideeEcartee = creneau }
+            })
+            .padding(.top, DS.interCarte)
+            .id(idee.plat.rawValue + creneau.rawValue)
+        }
+
+        // Réservé au Premium, comme toute la partie micronutriments : le
+        // bandeau nomme les apports bas.
+        let tableau = tableauMicros
+        if !dashboardVM.premiumVisible, let premiere = tableau.alertes.first {
+            JournalMicrosAlerte(alertes: tableau.alertes) {
+                HapticService.shared.tap()
+                ouvrirMicro(premiere)
+            }
+            .padding(.top, DS.avantSection)
+        }
+
+        microsSection(tableau)
+
+        poidsEtEau
+
+        // La prise de sang, sortie de « Autres façons d'ajouter » où personne
+        // ne la voyait (1er oct. 2026) : une carte à elle, juste avant les
+        // apports qu'elle corrige.
+        PriseDeSangCarte(
+            prise: dashboardVM.priseDeSang,
+            effets: dashboardVM.effetsPriseDeSang(),
+            premium: subscriptionService.isPremium,
+            identifiant: "journal.priseDeSang"
+        ) {
+            showPriseDeSang = true
+        }
+        .padding(.top, DS.interCarte)
+
+        apportsSection
+    }
+
     // MARK: - Avant le questionnaire (découverte)
 
     /// La porte vers le questionnaire, les ordres de grandeur français à la
@@ -1172,8 +1092,7 @@ struct JournalView: View {
             .padding(.top, 18)
 
         if !journal.dayMeals.isEmpty {
-            enTeteRepas
-            repasMosaique
+            repasDuJour
         }
     }
 
@@ -1401,7 +1320,7 @@ struct JournalView: View {
         SuiviEau.noter(gobeletsEau, userId: uid, jour: journal.selectedDay)
     }
 
-    // MARK: - Macros (quatre colonnes de la carte Énergie, surplus lu selon l'objectif)
+    // MARK: - Macros (surplus lu selon l'objectif)
 
     private var veutDuMuscle: Bool { dashboardVM.profile.goals.contains("muscle") }
 
@@ -1415,46 +1334,18 @@ struct JournalView: View {
         )
     }
 
-    // MARK: - Le jour, en mosaïque (les quatre repas)
+    // MARK: - Tes repas
 
-    private var enTeteRepas: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(journal.dayLabel)
-                .font(.dsSection)
-                .tracking(DSTracking.section)
-                .foregroundStyle(Color.dsTexte)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            if journal.dayCalories > 0 {
-                Text("\(DS.entier(journal.dayCalories)) kcal")
-                    .font(.dsValeurLigne)
-                    .foregroundStyle(Color.dsSecondaire)
-                    // Le total du jour compte quand un repas vient d'entrer.
-                    .contentTransition(.numericText())
-                    .animation(reduceMotion ? nil : Animation.kiwiCompteur, value: journal.dayCalories)
-            }
-        }
-        .padding(.top, DS.avantSection - 8)
-        .padding(.bottom, DS.interCarte)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    private var repasMosaique: some View {
-        JournalRepasMosaique(
-            repas: MealJournalService.MealSlot.ordreJournal.map { slot in
-                JournalRepasMosaique.Repas(
-                    slot: slot,
-                    kcal: journal.dayCalories(in: slot),
-                    vide: journal.dayRows(in: slot).isEmpty
-                )
-            },
+    private var repasDuJour: some View {
+        JournalRepasDuJour(
+            repas: journal.dayRepas,
+            enCours: isTodaySelected ? creneau : nil,
+            // Jour en cours de lecture : les lignes respirent au lieu de
+            // montrer des moments faussement vides.
+            chargement: etatDuHeros == .chargement,
             entree: entree,
             onOuvrir: { slot in repasOuvert = slot }
         )
-        // Jour en cours de chargement depuis l'archive : les repas respirent
-        // au lieu de montrer des créneaux faussement vides.
-        .dsSquelette(journal.chargeLArchive)
     }
 
     // MARK: - Saisie (sur la page)
