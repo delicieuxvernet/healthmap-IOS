@@ -612,6 +612,11 @@ struct JournalView: View {
             Button("Choisir dans la galerie") { showPhotoLibrary = true }
             Button("Annuler", role: .cancel) {}
         }
+        // Posée ici et non sur la carte : l'achat fait, la carte change de
+        // visage et emportait la feuille avec elle.
+        .sheet(isPresented: $porteMicros) {
+            PaywallView(source: "journal_micros")
+        }
         // Un widget a demandé un geste du Journal (dicter, photographier, un
         // repas précis). `@Published` émet AVANT d'écrire sa valeur : on la lit
         // au tour suivant. Posé ici, hors de la longue chaîne du `body`.
@@ -1142,22 +1147,15 @@ struct JournalView: View {
     private func microsSection(_ tableau: TableauMicros) -> some View {
         if dashboardVM.premiumVisible {
             // Porte Premium (décision d'Arthur du 1er octobre 2026) : en
-            // gratuit, la page d'un micronutriment n'est pas atteignable. Depuis le 7
-            // octobre (variante B), la carte n'est plus floutée : la liste se
-            // lit, noms nets, et chaque ligne dit « Débloquer avec Premium » ;
-            // aucun chiffre de la personne n'est affiché.
-            JournalMicrosCard(
+            // gratuit, la page d'un micronutriment n'est pas atteignable. La
+            // carte dit ce que Premium calcule, une seule porte y mène.
+            DSSectionHeader(titre: "Micronutriments")
+            JournalMicrosApercu(
                 tableau: tableau,
-                onLigne: { _ in porteMicros = true },
-                verrouille: true,
-                titrePorte: PremiumOffre.titreEssai(offerings: subscriptionService.offerings,
-                                                    produits: subscriptionService.directProducts),
+                offre: PremiumOffre.titreEssai(offerings: subscriptionService.offerings,
+                                               produits: subscriptionService.directProducts),
                 onDebloquer: { porteMicros = true }
             )
-            .padding(.top, DS.interCarte)
-            .sheet(isPresented: $porteMicros) {
-                PaywallView(source: "journal_micros")
-            }
         } else {
             JournalMicrosCard(tableau: tableau) { ligne in
                 HapticService.shared.tap()
