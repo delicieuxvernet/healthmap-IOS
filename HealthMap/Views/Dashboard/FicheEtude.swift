@@ -126,7 +126,7 @@ struct CausesEtudeCarte: View {
     @ViewBuilder
     private func ligne(_ facteur: FacteurEtude) -> some View {
         let ouvert = ouverts.contains(facteur.id)
-        if let constat = facteur.constat, !constat.isEmpty {
+        if LectureEtude.aLire(facteur) {
             Button {
                 HapticService.shared.selection()
                 withAnimation(reduceMotion ? nil : .kiwiFluide) {
@@ -139,7 +139,7 @@ struct CausesEtudeCarte: View {
             .accessibilityValue(ouvert ? "déplié" : "replié")
             .accessibilityHint("Montre l'étude")
             if ouvert {
-                encart(constat, portee: facteur.portee, source: facteur.source)
+                encart(facteur.constat ?? "", portee: facteur.portee, source: facteur.source)
                     .transition(.opacity)
             }
         } else {
@@ -185,12 +185,14 @@ struct CausesEtudeCarte: View {
     /// Ce que dit l'étude, jusqu'où elle va, et le lien pour la lire.
     private func encart(_ constat: String, portee: String?, source: SourceEtude?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(constat)
-                .font(.dsSousTitre)
-                .tracking(DSTracking.sousTitre)
-                .foregroundStyle(Color.dsTexte)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
+            if !constat.isEmpty {
+                Text(constat)
+                    .font(.dsSousTitre)
+                    .tracking(DSTracking.sousTitre)
+                    .foregroundStyle(Color.dsTexte)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let portee, !portee.isEmpty {
                 texteSource(portee)
                     .foregroundStyle(Color.dsSecondaire)

@@ -85,6 +85,13 @@ enum LectureEtude {
         return deLEtude + desReponses
     }
 
+    /// Une réponse se déplie quand il y a quelque chose à lire dessous : ce que
+    /// dit l'étude, ou au moins sa source.
+    static func aLire(_ facteur: FacteurEtude) -> Bool {
+        if let constat = facteur.constat, !constat.isEmpty { return true }
+        return facteur.source.flatMap { citation($0) } != nil
+    }
+
     /// « Morck et coll. 1983, essai contrôlé ».
     static func citation(_ source: SourceEtude) -> String? {
         guard let auteurs = source.auteurs, !auteurs.isEmpty else { return nil }

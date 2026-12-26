@@ -56,7 +56,7 @@ struct AttentionDetailSheet: View {
     private var teasing: String {
         AttentionMechanismCatalog.freeTitle(
             for: interaction,
-            neutral: "Une de tes habitudes du quotidien influence directement tes apports."
+            neutral: "Une de tes habitudes du quotidien est liée à tes apports."
         )
     }
 
