@@ -89,8 +89,8 @@ enum AttentionMechanismCatalog {
     /// gêne), jamais le geste correcteur — le titre IA (`tipBold`) est un
     /// conseil actionnable réservé au premium. Chaîne déterministe :
     ///   1. teasing du catalogue quand l'interaction y matche ;
-    ///   2. sinon, 2 nutriments reconnus → « Fer et calcium : deux de tes
-    ///      apports se gênent » ;
+    ///   2. sinon, 2 nutriments reconnus → « Calcium et zinc : deux de tes
+    ///      apports se gênent », ou « sont liés » hors des paires connues ;
     ///   3. sinon, 1 nutriment reconnu → la même phrase générique que le
     ///      pop-up (« Une de tes habitudes… ton apport en fer ») ;
     ///   4. sinon → `neutral` (libellé neutre, surchargé par le pop-up).
@@ -98,16 +98,24 @@ enum AttentionMechanismCatalog {
                           neutral: String = neutralFreeTitle) -> String {
         if let mechanism = entry(for: interaction) { return mechanism.teasing }
 
-        let labels = inferredNutrientIds(from: interaction)
-            .compactMap { NutrientData.definition(for: $0)?.label }
+        let ids = inferredNutrientIds(from: interaction)
+        let labels = ids.compactMap { NutrientData.definition(for: $0)?.label }
         if labels.count >= 2 {
-            return "\(labels[0]) et \(lowercasedFirst(labels[1])) : deux de tes apports se gênent"
+            let lien = pairesQuiSeGenent.contains(Set(ids.prefix(2))) ? "se gênent" : "sont liés"
+            return "\(labels[0]) et \(lowercasedFirst(labels[1])) : deux de tes apports \(lien)"
         }
         if let label = labels.first {
             return "Une de tes habitudes du quotidien influence directement ton apport en \(lowercasedFirst(label))."
         }
         return neutral
     }
+
+    /// Les seules paires dont on peut dire qu'elles « se gênent » (les mêmes que
+    /// `SupplementEngine.knownInteractions`). Pour toute autre paire, l'app dit
+    /// « sont liés » : la vitamine C AIDE le fer, l'inverse était affiché.
+    private static let pairesQuiSeGenent: Set<Set<String>> = [
+        ["calcium", "iron"], ["iron", "zinc"], ["calcium", "zinc"], ["calcium", "magnesium"],
+    ]
 
     /// « Vitamine B12 » → « vitamine B12 » (seule l'initiale passe en
     /// minuscule — un .lowercased() global écraserait « B12 » en « b12 »).

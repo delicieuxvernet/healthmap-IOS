@@ -97,6 +97,19 @@ final class FreeTierTeasingTests: XCTestCase {
         assertNamesProblemOnly(title)
     }
 
+    /// La vitamine C aide le fer : l'app ne doit jamais écrire qu'ils se gênent.
+    func testTwoNutrientsThatHelpEachOtherAreNeverSaidToClash() {
+        let interaction = InteractionV2(
+            tipBold: "Ajoute de la vitamine C à ton repas riche en fer",
+            tipRest: nil,
+            icone: nil
+        )
+        let title = AttentionMechanismCatalog.freeTitle(for: interaction)
+
+        XCTAssertEqual(title, "Fer et vitamine C : deux de tes apports sont liés")
+        assertNamesProblemOnly(title)
+    }
+
     /// Un seul nutriment reconnu → phrase générique qui nomme l'apport,
     /// jamais l'habitude (même wording que le pop-up).
     func testOutOfCatalogWithOneNutrientNamesTheNutrient() {
