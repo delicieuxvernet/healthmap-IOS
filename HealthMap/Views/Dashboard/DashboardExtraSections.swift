@@ -104,7 +104,7 @@ extension DashboardView {
         let message = """
         Mon score nutritionnel Kiwio : \(score)/100
 
-        Decouvre le tien sur https://healthmap.fr
+        Découvre le tien : https://apps.apple.com/fr/app/id6775217627
         """
 
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,

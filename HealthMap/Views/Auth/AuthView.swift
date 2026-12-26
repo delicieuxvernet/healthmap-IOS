@@ -192,7 +192,7 @@ struct AuthView: View {
             // du 9 octobre 2026) : sous les deux premiers chemins, au-dessus
             // du troisième, donc lus quel que soit le choix.
             if isSignUp {
-                Text("En créant ton compte, tu acceptes les [conditions d'utilisation](https://www.healthmap.fr/cgu.html) et tu as lu la [politique de confidentialité](https://healthmap.fr/privacy).")
+                Text("En créant ton compte, tu acceptes les [conditions d'utilisation](https://delicieuxvernet.github.io/kiwio/cgu.html) et tu as lu la [politique de confidentialité](https://delicieuxvernet.github.io/kiwio/confidentialite.html).")
                     .font(.dsLegende)
                     .tracking(DSTracking.legende)
                     .foregroundStyle(Color.dsSecondaire)
