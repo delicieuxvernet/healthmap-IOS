@@ -1175,3 +1175,66 @@ private struct TraitDeRepere: Shape {
         return chemin
     }
 }
+
+// MARK: - Les micronutriments, à part du reste de la page
+
+/// Le tableau des micronutriments lit le profil, les scores, les repas et la
+/// prise de sang : c'est le calcul le plus lourd du Journal. Dans la page, il se
+/// refaisait à chaque toucher, à chaque feuille ouverte, à chaque pas de la
+/// dictée. Ici, il ne suit que les données dont il dépend.
+struct JournalBlocMicros: View, Equatable {
+    @ObservedObject var dashboardVM: DashboardViewModel
+    @ObservedObject var journal: MealJournalViewModel
+    @ObservedObject var subscriptionService: SubscriptionService
+    let onOuvrir: (LigneMicro) -> Void
+    let onDebloquer: () -> Void
+
+    /// Les trois objets sont les mêmes tant que la page vit ; leurs changements
+    /// redessinent ce bloc sans passer par ici.
+    nonisolated static func == (_: JournalBlocMicros, _: JournalBlocMicros) -> Bool { true }
+
+    /// Ce que le calcul lit de la personne. Les scores sont ceux du registre
+    /// (questionnaire, repas notés, prise de sang) : le même chiffre que dans
+    /// Progrès et dans la fiche de l'apport.
+    private var contexte: ContexteMicros {
+        let depense = Double(dashboardVM.physicalMetrics.tdee ?? Int(BesoinsMicros.depenseParDefaut))
+        let profil = dashboardVM.profile
+        return ContexteMicros(
+            besoins: BesoinsMicros.tous(profil: profil, depense: depense),
+            depense: depense,
+            scores: profil.completed ? dashboardVM.nutrientScores : [:],
+            couvertureJournal: dashboardVM.observationsJournal?.couverture ?? [:],
+            joursJournal: dashboardVM.observationsJournal?.jours ?? [:],
+            symptomes: profil.symptoms,
+            estimations: profil.completed ? (dashboardVM.estimation?.apports ?? [:]) : [:],
+            statuts: profil.completed ? dashboardVM.statuts : [:],
+            profil: ProfilEstimation(profile: profil)
+        )
+    }
+
+    var body: some View {
+        let tableau = journal.tableauMicros(contexte) { dashboardVM.registre }
+        VStack(spacing: 0) {
+            if dashboardVM.premiumVisible {
+                // Porte Premium (décision d'Arthur du 1er octobre 2026) : en
+                // gratuit, la page d'un micronutriment n'est pas atteignable.
+                // La carte dit ce que Premium calcule, une seule porte y mène.
+                DSSectionHeader(titre: "Micronutriments")
+                JournalMicrosApercu(
+                    tableau: tableau,
+                    offre: PremiumOffre.titreEssai(offerings: subscriptionService.offerings,
+                                                   produits: subscriptionService.directProducts),
+                    onDebloquer: onDebloquer
+                )
+            } else {
+                // Le bandeau nomme les apports bas ; il mène au premier.
+                if let premiere = tableau.alertes.first {
+                    JournalMicrosAlerte(alertes: tableau.alertes) { onOuvrir(premiere) }
+                        .padding(.top, DS.avantSection)
+                }
+                JournalMicrosCard(tableau: tableau) { ligne in onOuvrir(ligne) }
+                    .padding(.top, DS.interCarte)
+            }
+        }
+    }
+}

@@ -686,6 +686,8 @@ final class MealJournalViewModel: ObservableObject {
     func accueillir(_ repas: MealJournalService.MealRecord) {
         enAttente.append(repas)
         enregistres.insert(repas.id)
+        // La prochaine lecture doit le contenir : jamais une réponse d'avant.
+        Self.signalerEcriture()
     }
 
     /// Le journal a changé (ajout/suppression) → mêmes écouteurs que la fin

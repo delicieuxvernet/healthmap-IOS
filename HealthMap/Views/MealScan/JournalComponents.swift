@@ -415,13 +415,10 @@ struct JournalApportsAttenteCard: View {
                 }
                 .buttonStyle(.dsPress)
             } else {
-                HStack(spacing: 10) {
-                    ProgressView().tint(Color.dsSecondaire)
-                    Text("Ton bilan arrive.")
-                        .font(.dsHeadline)
-                        .tracking(DSTracking.corps)
-                        .foregroundStyle(Color.dsTexte)
-                }
+                Text("Ton bilan arrive.")
+                    .font(.dsHeadline)
+                    .tracking(DSTracking.corps)
+                    .foregroundStyle(Color.dsTexte)
                 Text("On croise tes réponses avec tes habitudes. Compte deux à trois minutes.")
                     .font(.dsSousTitre)
                     .tracking(DSTracking.sousTitre)

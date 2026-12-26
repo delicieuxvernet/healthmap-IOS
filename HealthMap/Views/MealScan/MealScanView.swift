@@ -187,6 +187,9 @@ struct JournalView: View {
     @State private var selectedMicro: LigneMicro?
     /// La page d'un micronutriment est ouverte.
     private var microPoussee: Bool { selectedMicro != nil }
+    /// Geste demandé par un widget pendant que cette page était ouverte : il se
+    /// sert dès qu'elle est redescendue.
+    @State private var lienApresMicro: LienKiwio?
     /// Bilan complet (ex-onglet), présenté par « Tout afficher ».
     @State private var showBilanComplet = false
     /// Prise de sang (Premium) : import + « Tes repères ».
@@ -433,7 +436,11 @@ struct JournalView: View {
                 // La page d'un micronutriment s'ouvre en FEUILLE de verre :
                 // on la referme en la balayant vers le bas (demande d'Arthur
                 // du 3 oct. 2026, plutôt que le retour « ‹ Journal »).
-                .sheet(item: $selectedMicro) { ligne in
+                .sheet(item: $selectedMicro, onDismiss: {
+                    guard let lien = lienApresMicro else { return }
+                    lienApresMicro = nil
+                    servirLienWidget(lien)
+                }) { ligne in
                     pageMicro(ligne)
                 }
                 // Le Bilan complet garde sa propre pile de navigation : on le
@@ -483,6 +490,8 @@ struct JournalView: View {
                         } onLimiteAtteinte: {
                             limiteApresFeuille = .dictees
                         }
+                    } else {
+                        JournalSansCompte()
                     }
                 }
                 .sheet(isPresented: $showTexte, onDismiss: { apresFeuilleVocale() }) {
@@ -505,6 +514,8 @@ struct JournalView: View {
                         } onLimiteAtteinte: {
                             limiteApresFeuille = .ecrits
                         }
+                    } else {
+                        JournalSansCompte()
                     }
                 }
                 .modifier(PhotoPresentations(
@@ -698,15 +709,12 @@ struct JournalView: View {
     /// saisie déjà en cours garde la main.
     private func ouvrirDepuisWidget() {
         guard let lien = RouteurWidgets.partage.prendrePourLeJournal() else { return }
-        guard !saisieOuverte, !dicteeEnCours else { return }
-        // La page d'un micronutriment est poussée : elle se referme d'abord,
-        // le geste demandé se sert sur le Journal une fois revenu.
+        // La page d'un micronutriment est ouverte : elle se referme d'abord, le
+        // geste demandé se sert une fois revenu. Avant la garde du dessous, qui
+        // compte cette page parmi les saisies et jetait le geste.
         guard !microPoussee else {
+            lienApresMicro = lien
             selectedMicro = nil
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(500))
-                servirLienWidget(lien)
-            }
             return
         }
         servirLienWidget(lien)
@@ -1053,10 +1061,17 @@ struct JournalView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             creneau = .from(date: Date())
+            relireActivite()
         }
+        // Cet avis peut arriver hors du fil principal.
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-            ideeEcartee = nil
-            creneau = .from(date: Date())
+            Task { @MainActor in
+                ideeEcartee = nil
+                creneau = .from(date: Date())
+                // Les calories dépensées hier ne comptent pas pour aujourd'hui.
+                activeEnergyToday = nil
+                relireActivite()
+            }
         }
         .onChange(of: estOngletActif) { _, actif in
             if actif {
@@ -1088,7 +1103,6 @@ struct JournalView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .healthmapTabDidChange)) { note in
             guard note.object as? String == NavCardDestination.scanner.rawValue else { return }
-            guard activeEnergyToday == nil else { return }
             Task { activeEnergyToday = await HealthKitService.shared.todayActiveEnergyKcal() }
         }
         // La photo s'affiche en haut de la page : on y va, sinon rien ne
@@ -1128,18 +1142,14 @@ struct JournalView: View {
             .id(idee.plat.rawValue + creneau.rawValue)
         }
 
-        // Réservé au Premium, comme toute la partie micronutriments : le
-        // bandeau nomme les apports bas.
-        let tableau = tableauMicros
-        if !dashboardVM.premiumVisible, let premiere = tableau.alertes.first {
-            JournalMicrosAlerte(alertes: tableau.alertes) {
-                HapticService.shared.tap()
-                ouvrirMicro(premiere)
-            }
-            .padding(.top, DS.avantSection)
-        }
-
-        microsSection(tableau)
+        JournalBlocMicros(
+            dashboardVM: dashboardVM,
+            journal: journal,
+            subscriptionService: subscriptionService,
+            onOuvrir: { ligne in ouvrirMicro(ligne) },
+            onDebloquer: { porteMicros = true }
+        )
+        .equatable()
 
         poidsEtEau
 
@@ -1198,55 +1208,9 @@ struct JournalView: View {
 
     // MARK: - Micronutriments (sous la saisie : un seul chiffre par apport)
 
-    /// Ce que le calcul lit de la personne. Les scores sont ceux du registre
-    /// (questionnaire, repas notés, prise de sang) : le même chiffre que dans
-    /// Progrès et dans la fiche de l'apport.
-    private var contexteMicros: ContexteMicros {
-        let depense = Double(dashboardVM.physicalMetrics.tdee ?? Int(BesoinsMicros.depenseParDefaut))
-        return ContexteMicros(
-            besoins: BesoinsMicros.tous(profil: dashboardVM.profile, depense: depense),
-            depense: depense,
-            scores: dashboardVM.profile.completed ? dashboardVM.nutrientScores : [:],
-            couvertureJournal: dashboardVM.observationsJournal?.couverture ?? [:],
-            joursJournal: dashboardVM.observationsJournal?.jours ?? [:],
-            symptomes: dashboardVM.profile.symptoms,
-            estimations: dashboardVM.profile.completed ? (dashboardVM.estimation?.apports ?? [:]) : [:],
-            statuts: dashboardVM.profile.completed ? dashboardVM.statuts : [:],
-            profil: ProfilEstimation(profile: dashboardVM.profile)
-        )
-    }
-
-    private var tableauMicros: TableauMicros {
-        journal.tableauMicros(contexteMicros) { dashboardVM.registre }
-    }
-
-    /// La carte suit la saisie, à un espace de carte : elle porte son propre
-    /// libellé de catégorie (maquette), il n'y a plus de titre de section
-    /// au-dessus d'elle.
-    @ViewBuilder
-    private func microsSection(_ tableau: TableauMicros) -> some View {
-        if dashboardVM.premiumVisible {
-            // Porte Premium (décision d'Arthur du 1er octobre 2026) : en
-            // gratuit, la page d'un micronutriment n'est pas atteignable. La
-            // carte dit ce que Premium calcule, une seule porte y mène.
-            DSSectionHeader(titre: "Micronutriments")
-            JournalMicrosApercu(
-                tableau: tableau,
-                offre: PremiumOffre.titreEssai(offerings: subscriptionService.offerings,
-                                               produits: subscriptionService.directProducts),
-                onDebloquer: { porteMicros = true }
-            )
-        } else {
-            JournalMicrosCard(tableau: tableau) { ligne in
-                HapticService.shared.tap()
-                ouvrirMicro(ligne)
-            }
-            .padding(.top, DS.interCarte)
-        }
-    }
-
-    /// Un micronutriment vient d'être touché : sa page entre par la droite.
+    /// Un micronutriment vient d'être touché : sa page monte.
     private func ouvrirMicro(_ ligne: LigneMicro) {
+        HapticService.shared.tap()
         selectedMicro = ligne
     }
 
@@ -1523,6 +1487,13 @@ struct JournalView: View {
         ), let remaining = viewModel.scansRemaining else { return nil }
         if remaining <= 0 { return "Scans du jour épuisés, ça se recharge demain." }
         return "\(remaining) scan\(remaining > 1 ? "s" : "") photo restant\(remaining > 1 ? "s" : "") aujourd'hui."
+    }
+
+    /// L'énergie active monte toute la journée : relue à chaque retour dans
+    /// l'app, une fois Apple Santé lié. Elle restait celle du lancement.
+    private func relireActivite() {
+        guard healthLinked, dashboardVM.bilanComplete else { return }
+        Task { activeEnergyToday = await HealthKitService.shared.todayActiveEnergyKcal() }
     }
 
     /// Lie Apple Santé depuis la feuille Activité (même geste que le profil),
@@ -2625,43 +2596,4 @@ final class DicteeBox: ObservableObject {
 @MainActor
 final class GesteDictee: ObservableObject {
     @Published var glissement: CGSize = .zero
-}
-
-// MARK: - Un code-barres sans résultat
-
-/// Deux causes, deux phrases, et la suite : chercher par le nom.
-enum EchecCodeBarres: Equatable {
-    case introuvable(String)
-    case connexion
-
-    var titre: String {
-        switch self {
-        case .introuvable: return "Produit introuvable"
-        case .connexion: return "Connexion impossible"
-        }
-    }
-
-    var message: String {
-        switch self {
-        case .introuvable(let code): return "Aucun produit ne correspond au code \(code). Cherche-le par son nom."
-        case .connexion: return "Le produit n'a pas pu être lu. Vérifie ta connexion et réessaie."
-        }
-    }
-}
-
-struct AlerteCodeBarres: ViewModifier {
-    @Binding var echec: EchecCodeBarres?
-    let chercherParNom: () -> Void
-
-    func body(content: Content) -> some View {
-        content.alert(
-            echec?.titre ?? "",
-            isPresented: Binding(get: { echec != nil }, set: { if !$0 { echec = nil } })
-        ) {
-            Button("Chercher par nom") { chercherParNom() }
-            Button("Fermer", role: .cancel) {}
-        } message: {
-            Text(echec?.message ?? "")
-        }
-    }
 }
