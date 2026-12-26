@@ -122,7 +122,7 @@ struct SuiviView: View {
                 ? ScoreCourbeCalcul.serie(historique, scoreDuJour: dashboardVM.healthScore, jours: 7, maintenant: maintenant)
                 : [],
             jours: ProgresLecture.derniersJours(7, maintenant: maintenant),
-            joursNotes: ProgresLecture.joursNotes(journal.fortnight, maintenant: maintenant),
+            joursNotes: ProgresLecture.joursNotes(journal.fortnight + journal.enAttente, maintenant: maintenant),
             mouvements: verrouille
                 ? []
                 : ProgresDepuisLeDepart.lignes(apports: apports, depart: dashboardVM.baselineApports),
@@ -131,6 +131,35 @@ struct SuiviView: View {
     }
 
     var body: some View {
+        ecran
+            .task { await premiereLecture() }
+            // L'historique se lit dès qu'il a le droit de l'être (bilan fait,
+            // Premium), et se relit si l'un des deux change.
+            .task(id: historiquePermis) { await lireHistorique() }
+            .onChange(of: clesSymptomes, initial: true) { _, _ in relireLesReponses() }
+            // Un repas ajouté dans le Journal ne relance pas `.task` (l'onglet
+            // reste vivant) : on recharge pour que la page l'intègre.
+            .onReceive(NotificationCenter.default.publisher(for: .healthmapMealScanned)) { _ in
+                relireLesRepas()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .healthmapTabDidChange)) { notification in
+                guard notification.object as? String == NavCardDestination.suivi.rawValue else { return }
+                arriveeSurLOnglet()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+                suivreLeJour()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { suivreLeJour() }
+            }
+            // Affichée d'emblée (aperçu, onglet déjà courant) : l'entrée se
+            // joue sans attendre un changement d'onglet.
+            .onAppear {
+                if estOngletActif { jouerLEntree() }
+            }
+    }
+
+    private var ecran: some View {
         NavigationStack {
             ZStack {
                 DSPageBackground()
@@ -159,35 +188,6 @@ struct SuiviView: View {
             .sheet(item: $feuille) { ouverte in
                 contenu(de: ouverte)
             }
-        }
-        .task { await premiereLecture() }
-        // L'historique se lit dès qu'il a le droit de l'être (bilan fait,
-        // Premium), et se relit si l'un des deux change.
-        .task(id: historiquePermis) { await lireHistorique() }
-        .onChange(of: clesSymptomes, initial: true) { _, _ in relireLesReponses() }
-        // Un repas ajouté dans le Journal ne relance pas `.task` (l'onglet
-        // reste vivant) : on recharge pour que la page l'intègre.
-        .onReceive(NotificationCenter.default.publisher(for: .healthmapMealScanned)) { _ in
-            Task {
-                await journal.load()
-                await preparerBilanSemaine()
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .healthmapTabDidChange)) { notification in
-            guard notification.object as? String == NavCardDestination.suivi.rawValue else { return }
-            jouerLEntree()
-            suivreLeJour()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
-            suivreLeJour()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { suivreLeJour() }
-        }
-        // Affichée d'emblée (aperçu, onglet déjà courant) : l'entrée se joue
-        // sans attendre un changement d'onglet.
-        .onAppear {
-            if estOngletActif { jouerLEntree() }
         }
     }
 
@@ -231,11 +231,18 @@ struct SuiviView: View {
 
     // MARK: - Le héros et l'action de l'écran
 
-    private enum Action { case noterUnRepas, faireLePoint }
+    private enum Action { case relireLesRepas, noterUnRepas, faireLePoint }
+
+    /// La dernière lecture des repas a échoué et on n'en connaît aucun : on ne
+    /// dit pas « aucun repas », on propose de relire.
+    private func repasIllisibles(_ d: Donnees) -> Bool {
+        journal.lectureEchouee && d.joursNotes.isEmpty
+    }
 
     /// Une action principale, la plus utile maintenant.
     private func action(_ d: Donnees) -> Action? {
         guard d.lecture != nil else { return nil }
+        if repasIllisibles(d) { return .relireLesRepas }
         if journalLu, d.joursNotes.isEmpty { return .noterUnRepas }
         return !symptomes.isEmpty && !pointFait ? .faireLePoint : nil
     }
@@ -249,6 +256,7 @@ struct SuiviView: View {
             jours: d.jours,
             joursNotes: d.joursNotes,
             lectureDesRepas: !journalLu && d.joursNotes.isEmpty,
+            repasIllisibles: repasIllisibles(d),
             trace: trace
         ) {
             montreEvolution = true
@@ -256,6 +264,10 @@ struct SuiviView: View {
         .kiwiEntrance(0)
 
         switch action(d) {
+        case .relireLesRepas:
+            DSBarreEncre(titre: "Relire mes repas", icone: "arrow.clockwise",
+                         chargement: journal.isLoading) { relireLesRepas() }
+                .padding(.top, DS.interCarte)
         case .noterUnRepas:
             DSBarreEncre(titre: "Noter un repas", icone: "fork.knife") {
                 NotificationCenter.default.post(name: .healthmapNavigateToTab,
@@ -465,6 +477,20 @@ struct SuiviView: View {
         let releves = await ScoreHistoryService.shared.loadHistory(userId: compte)
         guard AuthService.shared.sessionLocale?.user.id.uuidString == compte else { return }
         historique = releves
+    }
+
+    private func relireLesRepas() {
+        Task {
+            await journal.load()
+            await preparerBilanSemaine()
+        }
+    }
+
+    private func arriveeSurLOnglet() {
+        jouerLEntree()
+        suivreLeJour()
+        // Le réseau est peut-être revenu depuis.
+        if journalLu, journal.lectureEchouee, !journal.isLoading { relireLesRepas() }
     }
 
     /// Un nouveau jour : la semaine glisse, la question du jour revient.

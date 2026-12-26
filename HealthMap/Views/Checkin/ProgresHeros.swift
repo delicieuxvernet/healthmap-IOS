@@ -19,6 +19,8 @@ struct ProgresHeros: View {
     let joursNotes: Set<Date>
     /// Les repas ne sont pas encore lus : on ne dit pas « aucun ».
     let lectureDesRepas: Bool
+    /// La lecture a échoué : on ne sait pas, et on le dit.
+    let repasIllisibles: Bool
     let trace: Bool
     let ouvrir: () -> Void
 
@@ -103,9 +105,13 @@ struct ProgresHeros: View {
         return lecture?.precision
     }
 
+    private var phraseDesRepas: String {
+        repasIllisibles ? "Tes repas n'ont pas pu être lus" : ProgresLecture.phraseJoursNotes(joursNotes.count)
+    }
+
     private var pied: some View {
         HStack(spacing: 8) {
-            Text(ProgresLecture.phraseJoursNotes(joursNotes.count))
+            Text(phraseDesRepas)
                 .font(.dsLegende)
                 .foregroundStyle(Color.dsSecondaire)
                 .fixedSize(horizontal: false, vertical: true)
@@ -124,7 +130,7 @@ struct ProgresHeros: View {
         var phrases = ["\(lecture.legende), \(lecture.valeur) sur \(lecture.total)."]
         if let phrase { phrases.append(phrase) }
         if let tendance { phrases.append(tendance.pastille + ".") }
-        if !lectureDesRepas { phrases.append(ProgresLecture.phraseJoursNotes(joursNotes.count) + ".") }
+        if !lectureDesRepas { phrases.append(phraseDesRepas + ".") }
         return phrases.joined(separator: " ")
     }
 }
