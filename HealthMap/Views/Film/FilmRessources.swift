@@ -18,8 +18,10 @@ enum FilmRessources {
         Bundle.main.url(forResource: "film-\(nom)", withExtension: "mp4")
     }
 
-    /// Les clips présents dans l'app : une scène qui en demande un autre se
-    /// joue sur l'horizon.
+    /// Les clips présents dans l'app, lus dans le bundle : un `film-<nom>.mp4`
+    /// ajouté à `Resources/Film` est pris en compte sans toucher au code. Une
+    /// scène qui en demande un autre se joue sur un plan dessiné
+    /// (`FilmMoteur.remplacant`).
     static let clips = Set(FilmMoteur.filmes.keys.filter { url(duClip: $0) != nil })
 
     /// Outfit, la police du film, n'est déclarée que pour lui et au moment où

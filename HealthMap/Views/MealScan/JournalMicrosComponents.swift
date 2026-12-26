@@ -14,10 +14,9 @@ import SwiftUI
 // dans le détail.
 //
 // Toute cette partie est réservée au Premium (décision d'Arthur du même
-// jour) : la porte se pose dans `MealScanView.microsSection`. Depuis le 7
-// octobre 2026, la carte gratuite n'est plus floutée : `verrouille` montre la
-// liste, noms nets, avec « Débloquer avec Premium » sur chaque ligne et aucun
-// chiffre de la personne.
+// jour) : la porte se pose dans `JournalBlocMicros`. En gratuit, la
+// 2.2.0 remplace la liste de cadenas par `JournalMicrosApercu` : les familles,
+// leurs vrais noms, aucun chiffre de la personne, un seul rappel Premium.
 //
 // Un seul chiffre par apport : la part du besoin couverte. C'est le même que
 // dans Progrès et dans la fiche de l'apport.
@@ -155,23 +154,82 @@ struct JournalMicrosAlerte: View {
     }
 }
 
+// MARK: - En gratuit : ce que Premium calcule, et une seule porte
+
+/// Ce que contient le suivi des micronutriments, famille par famille, avec les
+/// vrais noms du catalogue. Rien de la personne n'y paraît : ni chiffre, ni
+/// jauge, ni ordre qui trahirait un apport bas. Un seul rappel Premium suit la
+/// carte, à la place d'un cadenas par ligne.
+struct JournalMicrosApercu: View {
+    let tableau: TableauMicros
+    /// L'offre du moment, lue depuis StoreKit (`PremiumOffre`).
+    let offre: String
+    let onDebloquer: () -> Void
+
+    private var nombre: Int { tableau.toutes.filter { $0.sens != .rapport }.count }
+
+    private func image(_ famille: FamilleMicro) -> String {
+        switch famille {
+        case .vitamines: return Fluent3D.lemon
+        case .mineraux: return Fluent3D.oyster
+        case .acidesGras: return Fluent3D.fish
+        }
+    }
+
+    /// « C, D, B12 » : sous le titre « Vitamines », le mot ne se répète pas.
+    private func noms(_ famille: FamilleMicro) -> String {
+        tableau.toutes
+            .filter { $0.famille == famille && $0.sens != .rapport }
+            .map { $0.nom.hasPrefix("Vitamine ") ? String($0.nom.dropFirst("Vitamine ".count)) : $0.nom }
+            .joined(separator: ", ")
+    }
+
+    var body: some View {
+        VStack(spacing: DS.interCarte) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Pour chacun : ta part du besoin, ce que tes repas en apportent et quoi ajouter.")
+                    .font(.dsSousTitre)
+                    .tracking(DSTracking.sousTitre)
+                    .foregroundStyle(Color.dsSecondaire)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(FamilleMicro.allCases) { famille in
+                    ligne(famille)
+                }
+            }
+            .padding(DS.paddingCarte)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .dsCard()
+
+            DSRappelPremium(titre: "Suis tes \(nombre) micronutriments", texte: offre, action: onDebloquer)
+                .accessibilityIdentifier("journal.micros.debloquer")
+        }
+    }
+
+    private func ligne(_ famille: FamilleMicro) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Fluent3DIcon(name: image(famille), size: 32)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(famille.rawValue)
+                    .font(.dsHeadline)
+                    .tracking(DSTracking.corps)
+                    .foregroundStyle(Color.dsTexte)
+                Text(noms(famille))
+                    .font(.dsLegende)
+                    .tracking(DSTracking.legende)
+                    .foregroundStyle(Color.dsSecondaire)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - La carte
 
 struct JournalMicrosCard: View {
     let tableau: TableauMicros
     let onLigne: (LigneMicro) -> Void
-    /// Compte gratuit (variante B validée par Arthur le 7 octobre 2026) : la
-    /// liste entière se lit, noms nets, pour montrer tout ce que Premium
-    /// apporte ; mais aucune donnée de la personne ne transparaît. Pas de
-    /// chiffre ni de jauge (pas même floutée : sa longueur se devinerait),
-    /// pas de priorités ni de repère « bas » (leur ordre trahirait les
-    /// apports les plus faibles), pas de phrase sur ce qui est bas. Chaque
-    /// ligne porte « Débloquer avec Premium ».
-    var verrouille = false
-    /// Libellé du bouton d'essai, lu depuis StoreKit (`PremiumOffre`).
-    var titrePorte = ""
-    /// Ligne ou bouton touché en gratuit : la page d'abonnement.
-    var onDebloquer: () -> Void = {}
 
     @State private var deplie = false
     @State private var famille: FamilleMicro?
@@ -198,12 +256,6 @@ struct JournalMicrosCard: View {
     /// micronutriment de plus.
     private var nombreDeMicros: Int {
         tableau.toutes.filter { $0.sens != .rapport }.count
-    }
-
-    /// Le nombre du bouton « Voir les … » : en gratuit, celui de la famille
-    /// filtrée, puisque les filtres sont visibles avant le dépli.
-    private var nombreAffiche: Int {
-        verrouille ? listeVerrouillee.filter { $0.sens != .rapport }.count : nombreDeMicros
     }
 
     /// La phrase de tête nomme les priorités qui sont basses, comme la
@@ -250,61 +302,27 @@ struct JournalMicrosCard: View {
         return possessif(ligne).hasPrefix("ta ")
     }
 
-    /// Gratuit : tout le catalogue, dans son ordre, filtré par famille.
-    private var listeVerrouillee: [LigneMicro] {
-        tableau.toutes.filter { famille == nil || $0.famille == famille }
-    }
-
-    /// Gratuit : les six premières lignes, puis « Voir les … ».
-    private static let lignesAvantDepli = 6
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             enTete
 
-            if verrouille {
-                corpsVerrouille
-            } else {
-                if !tableau.priorites.isEmpty {
-                    priorites
-                    DSSeparator()
-                }
-                boutonToutVoir
+            if !tableau.priorites.isEmpty {
+                priorites
+                DSSeparator()
+            }
+            boutonToutVoir
 
-                if deplie {
-                    DSSeparator()
-                    filtres
-                    ForEach(autres) { ligne in
-                        LigneMicroVue(ligne: ligne, enAvant: false) { onLigne(ligne) }
-                    }
-                    legende
+            if deplie {
+                DSSeparator()
+                filtres
+                ForEach(autres) { ligne in
+                    LigneMicroVue(ligne: ligne, enAvant: false) { onLigne(ligne) }
                 }
+                legende
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .dsCard()
-    }
-
-    /// Gratuit : filtres, lignes verrouillées, « Voir les … », puis l'essai.
-    @ViewBuilder
-    private var corpsVerrouille: some View {
-        let liste = listeVerrouillee
-        filtres
-        ForEach(deplie ? liste : Array(liste.prefix(Self.lignesAvantDepli))) { ligne in
-            LigneMicroVue(ligne: ligne, enAvant: false, verrouille: true) { onDebloquer() }
-        }
-        if liste.count > Self.lignesAvantDepli {
-            DSSeparator()
-            boutonToutVoir
-        }
-        DSCapsuleButton(titre: titrePorte) {
-            HapticService.shared.tap()
-            onDebloquer()
-        }
-        .padding(.horizontal, DS.paddingCarte)
-        .padding(.top, 8)
-        .padding(.bottom, DS.paddingCarte)
-        .accessibilityIdentifier("journal.micros.debloquer")
     }
 
     /// L'en-tête de la carte : la catégorie (feuille dans la teinte, libellé
@@ -322,7 +340,7 @@ struct JournalMicrosCard: View {
                         .foregroundStyle(Color.teinteKiwiTexte)
                 }
                 Spacer(minLength: 8)
-                if !verrouille, !tableau.priorites.isEmpty {
+                if !tableau.priorites.isEmpty {
                     Text("touche pour le détail")
                         .font(.system(.caption, design: .default))
                         .foregroundStyle(Color.dsSecondaire)
@@ -330,21 +348,7 @@ struct JournalMicrosCard: View {
                 }
             }
 
-            if verrouille {
-                // Rien sur la personne : ce que la liste contient, et à quoi
-                // elle s'ouvre.
-                Text("\(nombreDeMicros) micronutriments calculés sur tes repas")
-                    .font(.dsHeadline)
-                    .tracking(DSTracking.corps)
-                    .lineSpacing(2)
-                    .foregroundStyle(Color.dsTexte)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Vitamines, minéraux et acides gras. Tes chiffres s'ouvrent avec Premium.")
-                    .font(.dsSousTitre)
-                    .tracking(DSTracking.sousTitre)
-                    .foregroundStyle(Color.dsSecondaire)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if tableau.priorites.isEmpty {
+            if tableau.priorites.isEmpty {
                 Text("Tes micronutriments se calculent à partir de tes repas notés. Une journée assez notée suffit pour un premier chiffre.")
                     .font(.dsSousTitre)
                     .tracking(DSTracking.sousTitre)
@@ -363,7 +367,7 @@ struct JournalMicrosCard: View {
         }
         .padding(.horizontal, DS.paddingCarte)
         .padding(.top, 14)
-        .padding(.bottom, verrouille ? 2 : (tableau.priorites.isEmpty ? 12 : 6))
+        .padding(.bottom, tableau.priorites.isEmpty ? 12 : 6)
     }
 
     /// Les priorités, séparées d'un filet sur toute la largeur de la carte.
@@ -384,7 +388,7 @@ struct JournalMicrosCard: View {
             }
         } label: {
             HStack(spacing: 6) {
-                Text(deplie ? "Masquer le détail" : "Voir les \(nombreAffiche) micronutriments")
+                Text(deplie ? "Masquer le détail" : "Voir les \(nombreDeMicros) micronutriments")
                     .font(.dsSousTitreMoyen)
                     .tracking(DSTracking.sousTitre)
                 Image(systemName: deplie ? "chevron.up" : "chevron.down")
@@ -469,12 +473,11 @@ struct JournalMicrosCard: View {
 // MARK: - Une ligne
 
 /// L'appui d'une ligne de la carte : un fond gris qui s'allume en 0,15 s,
-/// sans changement d'échelle (maquette : `background:#F2F2F7`). Le gris
-/// système 6 vaut #F2F2F7 en clair et suit le mode sombre.
+/// sans changement d'échelle.
 private struct LigneMicroPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(Color(uiColor: .systemGray6).opacity(configuration.isPressed ? 1 : 0))
+            .background(Verre.remplissage.opacity(configuration.isPressed ? 1 : 0))
             .animation(.kiwiSnap, value: configuration.isPressed)
     }
 }
@@ -507,15 +510,11 @@ private struct LigneMicroVue: View {
     let ligne: LigneMicro
     /// Priorité : nom en gras.
     let enAvant: Bool
-    /// Compte gratuit : « Débloquer avec Premium » à la place de la jauge et
-    /// du chiffre, sans repère de statut ni chevron. Rien de la ligne n'est lu.
-    var verrouille = false
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Aux tailles d'accessibilité, la ligne passe sur deux rangs : le nom,
-    /// puis la jauge (ou la pastille Premium). Sur un seul rang, la pastille
-    /// à largeur figée poussait la carte hors de l'écran (AX3).
+    /// puis la jauge : sur un seul rang, la carte sortait de l'écran (AX3).
     @Environment(\.dynamicTypeSize) private var tailleTexte
 
     /// Ce qui s'affiche à droite quand l'apport n'a pas de chiffre.
@@ -531,7 +530,6 @@ private struct LigneMicroVue: View {
     }
 
     private var libelleVocal: String {
-        if verrouille { return "\(ligne.nom), réservé à Kiwio Premium" }
         var morceaux: [String] = [ligne.nom]
         if let niveau = ligne.niveau {
             morceaux.append("\(niveau) pour cent de ton besoin")
@@ -552,13 +550,9 @@ private struct LigneMicroVue: View {
                             nom
                         }
                         HStack(spacing: 10) {
-                            if verrouille {
-                                pastillePremium
-                            } else {
-                                valeur
-                                Spacer(minLength: 8)
-                                DSChevron()
-                            }
+                            valeur
+                            Spacer(minLength: 8)
+                            DSChevron()
                         }
                     }
                     .padding(.vertical, 6)
@@ -567,13 +561,9 @@ private struct LigneMicroVue: View {
                         pastilleDeTeinte
                         nom
                         Spacer(minLength: 8)
-                        if verrouille {
-                            pastillePremium
-                        } else {
-                            valeur
-                            // Le chevron : la ligne entière ouvre le détail, il le dit.
-                            DSChevron()
-                        }
+                        valeur
+                        // Le chevron : la ligne entière ouvre le détail, il le dit.
+                        DSChevron()
                     }
                 }
             }
@@ -586,7 +576,7 @@ private struct LigneMicroVue: View {
         .buttonStyle(LigneMicroPressStyle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(libelleVocal)
-        .accessibilityHint(verrouille ? "Ouvre l'abonnement Premium" : "Ouvre les informations sur cet apport")
+        .accessibilityHint("Ouvre les informations sur cet apport")
     }
 
     /// Le point porte la teinte de l'apport, comme la jauge.
@@ -610,28 +600,10 @@ private struct LigneMicroVue: View {
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
                 .fixedSize(horizontal: false, vertical: true)
-            if !verrouille, ligne.statut != .normal {
+            if ligne.statut != .normal {
                 RepereDeStatut(couleur: ligne.statut.couleurDeRepere)
             }
         }
-    }
-
-    /// « Débloquer avec Premium », dans le vert kiwi de la carte.
-    private var pastillePremium: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 11, weight: .semibold))
-                .accessibilityHidden(true)
-            Text("Débloquer avec Premium")
-                .font(.dsLegendeMoyenne)
-                .tracking(DSTracking.legende)
-                .lineLimit(tailleTexte.isAccessibilitySize ? 2 : 1)
-        }
-        .foregroundStyle(Color.teinteKiwiTexte)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Capsule(style: .continuous).fill(Color.dsVoile))
-        .fixedSize(horizontal: !tailleTexte.isAccessibilitySize, vertical: true)
     }
 
     /// Après un repas, la jauge et le chiffre glissent ENSEMBLE vers leur
@@ -1201,5 +1173,68 @@ private struct TraitDeRepere: Shape {
         chemin.move(to: CGPoint(x: rect.minX, y: rect.midY))
         chemin.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
         return chemin
+    }
+}
+
+// MARK: - Les micronutriments, à part du reste de la page
+
+/// Le tableau des micronutriments lit le profil, les scores, les repas et la
+/// prise de sang : c'est le calcul le plus lourd du Journal. Dans la page, il se
+/// refaisait à chaque toucher, à chaque feuille ouverte, à chaque pas de la
+/// dictée. Ici, il ne suit que les données dont il dépend.
+struct JournalBlocMicros: View, Equatable {
+    @ObservedObject var dashboardVM: DashboardViewModel
+    @ObservedObject var journal: MealJournalViewModel
+    @ObservedObject var subscriptionService: SubscriptionService
+    let onOuvrir: (LigneMicro) -> Void
+    let onDebloquer: () -> Void
+
+    /// Les trois objets sont les mêmes tant que la page vit ; leurs changements
+    /// redessinent ce bloc sans passer par ici.
+    nonisolated static func == (_: JournalBlocMicros, _: JournalBlocMicros) -> Bool { true }
+
+    /// Ce que le calcul lit de la personne. Les scores sont ceux du registre
+    /// (questionnaire, repas notés, prise de sang) : le même chiffre que dans
+    /// Progrès et dans la fiche de l'apport.
+    private var contexte: ContexteMicros {
+        let depense = Double(dashboardVM.physicalMetrics.tdee ?? Int(BesoinsMicros.depenseParDefaut))
+        let profil = dashboardVM.profile
+        return ContexteMicros(
+            besoins: BesoinsMicros.tous(profil: profil, depense: depense),
+            depense: depense,
+            scores: profil.completed ? dashboardVM.nutrientScores : [:],
+            couvertureJournal: dashboardVM.observationsJournal?.couverture ?? [:],
+            joursJournal: dashboardVM.observationsJournal?.jours ?? [:],
+            symptomes: profil.symptoms,
+            estimations: profil.completed ? (dashboardVM.estimation?.apports ?? [:]) : [:],
+            statuts: profil.completed ? dashboardVM.statuts : [:],
+            profil: ProfilEstimation(profile: profil)
+        )
+    }
+
+    var body: some View {
+        let tableau = journal.tableauMicros(contexte) { dashboardVM.registre }
+        VStack(spacing: 0) {
+            if dashboardVM.premiumVisible {
+                // Porte Premium (décision d'Arthur du 1er octobre 2026) : en
+                // gratuit, la page d'un micronutriment n'est pas atteignable.
+                // La carte dit ce que Premium calcule, une seule porte y mène.
+                DSSectionHeader(titre: "Micronutriments")
+                JournalMicrosApercu(
+                    tableau: tableau,
+                    offre: PremiumOffre.titreEssai(offerings: subscriptionService.offerings,
+                                                   produits: subscriptionService.directProducts),
+                    onDebloquer: onDebloquer
+                )
+            } else {
+                // Le bandeau nomme les apports bas ; il mène au premier.
+                if let premiere = tableau.alertes.first {
+                    JournalMicrosAlerte(alertes: tableau.alertes) { onOuvrir(premiere) }
+                        .padding(.top, DS.avantSection)
+                }
+                JournalMicrosCard(tableau: tableau) { ligne in onOuvrir(ligne) }
+                    .padding(.top, DS.interCarte)
+            }
+        }
     }
 }

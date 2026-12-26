@@ -634,12 +634,13 @@ struct ReglagesView: View {
 
 // MARK: - Les adresses légales
 
-/// Les pages légales de Kiwio (publiées sur healthmap.fr le 9 octobre 2026)
-/// et les pages d'Apple. Un seul endroit pour les adresses.
+/// Les pages légales de Kiwio et les pages d'Apple. Un seul endroit pour les
+/// adresses. Hébergées gratuitement par GitHub (dépôt delicieuxvernet/kiwio)
+/// depuis le 26 décembre 2026 : healthmap.fr ne répond plus.
 enum ReglagesLiens {
-    static let cgu = URL(string: "https://www.healthmap.fr/cgu.html")!
-    static let mentionsLegales = URL(string: "https://www.healthmap.fr/mentions-legales.html")!
-    static let confidentialite = URL(string: "https://healthmap.fr/privacy")!
+    static let cgu = URL(string: "https://delicieuxvernet.github.io/kiwio/cgu.html")!
+    static let mentionsLegales = URL(string: "https://delicieuxvernet.github.io/kiwio/mentions-legales.html")!
+    static let confidentialite = URL(string: "https://delicieuxvernet.github.io/kiwio/confidentialite.html")!
     static let eulaApple = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
     /// Les abonnements App Store se remboursent chez Apple.
     static let remboursement = URL(string: "https://reportaproblem.apple.com")!

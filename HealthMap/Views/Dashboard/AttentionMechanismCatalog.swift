@@ -89,8 +89,8 @@ enum AttentionMechanismCatalog {
     /// gêne), jamais le geste correcteur — le titre IA (`tipBold`) est un
     /// conseil actionnable réservé au premium. Chaîne déterministe :
     ///   1. teasing du catalogue quand l'interaction y matche ;
-    ///   2. sinon, 2 nutriments reconnus → « Fer et calcium : deux de tes
-    ///      apports se gênent » ;
+    ///   2. sinon, 2 nutriments reconnus → « Calcium et zinc : deux de tes
+    ///      apports se gênent », ou « sont liés » hors des paires connues ;
     ///   3. sinon, 1 nutriment reconnu → la même phrase générique que le
     ///      pop-up (« Une de tes habitudes… ton apport en fer ») ;
     ///   4. sinon → `neutral` (libellé neutre, surchargé par le pop-up).
@@ -98,16 +98,24 @@ enum AttentionMechanismCatalog {
                           neutral: String = neutralFreeTitle) -> String {
         if let mechanism = entry(for: interaction) { return mechanism.teasing }
 
-        let labels = inferredNutrientIds(from: interaction)
-            .compactMap { NutrientData.definition(for: $0)?.label }
+        let ids = inferredNutrientIds(from: interaction)
+        let labels = ids.compactMap { NutrientData.definition(for: $0)?.label }
         if labels.count >= 2 {
-            return "\(labels[0]) et \(lowercasedFirst(labels[1])) : deux de tes apports se gênent"
+            let lien = pairesQuiSeGenent.contains(Set(ids.prefix(2))) ? "se gênent" : "sont liés"
+            return "\(labels[0]) et \(lowercasedFirst(labels[1])) : deux de tes apports \(lien)"
         }
         if let label = labels.first {
-            return "Une de tes habitudes du quotidien influence directement ton apport en \(lowercasedFirst(label))."
+            return "Une de tes habitudes du quotidien est liée à ton apport en \(lowercasedFirst(label))."
         }
         return neutral
     }
+
+    /// Les seules paires dont on peut dire qu'elles « se gênent » (les mêmes que
+    /// `SupplementEngine.knownInteractions`). Pour toute autre paire, l'app dit
+    /// « sont liés » : la vitamine C AIDE le fer, l'inverse était affiché.
+    private static let pairesQuiSeGenent: Set<Set<String>> = [
+        ["calcium", "iron"], ["iron", "zinc"], ["calcium", "zinc"], ["calcium", "magnesium"],
+    ]
 
     /// « Vitamine B12 » → « vitamine B12 » (seule l'initiale passe en
     /// minuscule — un .lowercased() global écraserait « B12 » en « b12 »).
@@ -148,16 +156,18 @@ enum AttentionMechanismCatalog {
     }
 
     private static let entries: [Entry] = [
-        // Metformine → B12 (de Jager 2010) — avant IPP et B12 générique.
+        // Metformine → B12 : −19 % de B12 dans le sang en 4,3 ans contre
+        // placebo (de Jager et al., BMJ, 2010). Avant IPP et B12 générique.
         Entry(
             required: [["\\bmetformine"]],
             mechanism: AttentionMechanism(
                 teasing: "Un traitement que tu prends freine l'assimilation de ta vitamine B12.",
                 habit: .init(icon: "pills.fill", line1: "Metformine", line2: "au quotidien"),
                 mechanism: .init(icon: "link", line1: "Son absorption", line2: "est freinée"),
-                impact: .init(icon: "chart.line.downtrend.xyaxis", line1: "Jusqu'à −30 %", line2: "de B12 assimilée"),
+                impact: .init(icon: "chart.line.downtrend.xyaxis", line1: "−19 % en moyenne", line2: "de B12 dans le sang"),
                 solution: "Soigne tes sources de B12 (œufs, poisson, laitages) et fais le point avec ton médecin au prochain rendez-vous.",
-                nutrientId: "vitB12"
+                nutrientId: "vitB12",
+                source: "de Jager et al., BMJ, 2010"
             )
         ),
         // Calcium + lévothyroxine (liste fermée du contrat : 4 h d'écart).
@@ -193,7 +203,7 @@ enum AttentionMechanismCatalog {
         Entry(
             required: [["\\bcafe", "\\bcafeine", "\\bthe\\b", "\\btanin", "\\btannin"], ["\\bfer\\b"]],
             mechanism: AttentionMechanism(
-                teasing: "Une de tes habitudes quotidiennes bloque l'absorption de ton fer.",
+                teasing: "Une de tes habitudes quotidiennes freine l'absorption de ton fer.",
                 habit: .init(icon: "cup.and.saucer.fill", line1: "Café pendant", line2: "le repas"),
                 mechanism: .init(icon: "magnet", line1: "Les tanins", line2: "captent le fer"),
                 impact: .init(icon: "chart.line.downtrend.xyaxis", line1: "Jusqu'à −60 %", line2: "d'absorption"),
@@ -204,14 +214,15 @@ enum AttentionMechanismCatalog {
                 source: "Hallberg et Rossander, Human Nutrition: Applied Nutrition, 1982"
             )
         ),
-        // Fer + calcium pris ensemble (liste fermée : 2 h d'écart).
+        // Fer + calcium pris ensemble (liste fermée : 2 h d'écart). C'est le
+        // calcium qui freine le fer, pas l'inverse.
         Entry(
             required: [["\\bfer\\b"], ["\\bcalcium"]],
             mechanism: AttentionMechanism(
                 teasing: "Deux de tes apports se gênent quand ils arrivent en même temps.",
                 habit: .init(icon: "pills.fill", line1: "Fer et calcium", line2: "en même temps"),
                 mechanism: .init(icon: "door.left.hand.closed", line1: "Même porte", line2: "d'absorption"),
-                impact: .init(icon: "chart.line.downtrend.xyaxis", line1: "Absorption réduite", line2: "pour les deux"),
+                impact: .init(icon: "chart.line.downtrend.xyaxis", line1: "Moins de fer", line2: "absorbé"),
                 solution: "Espace-les de 2 h : le fer au déjeuner, le calcium au dîner par exemple.",
                 nutrientId: "iron"
             )
@@ -226,7 +237,7 @@ enum AttentionMechanismCatalog {
                 teasing: "Une habitude en cuisine fait fondre ta vitamine C avant l'assiette.",
                 habit: .init(icon: "flame.fill", line1: "Cuisson longue", line2: "à l'eau"),
                 mechanism: .init(icon: "thermometer.high", line1: "La chaleur détruit", line2: "la vitamine C"),
-                impact: .init(icon: "chart.line.downtrend.xyaxis", line1: "Jusqu'à −50 %", line2: "dans l'assiette"),
+                impact: .init(icon: "chart.line.downtrend.xyaxis", line1: "Moins de vitamine C", line2: "dans l'assiette"),
                 solution: "Privilégie la vapeur douce ou les cuissons courtes : ta vitamine C reste dans l'assiette.",
                 nutrientId: "vitC"
             )
@@ -238,8 +249,8 @@ enum AttentionMechanismCatalog {
                 teasing: "Une partie de tes repas arrive déjà vidée de ses fibres.",
                 habit: .init(icon: "shippingbox.fill", line1: "Plats", line2: "ultra-transformés"),
                 mechanism: .init(icon: "scissors", line1: "Le raffinage", line2: "retire les fibres"),
-                impact: .init(icon: "chart.line.downtrend.xyaxis", line1: "2 à 3 fois moins", line2: "de fibres"),
-                solution: "Ajoute une portion de légumes ou de légumineuses par jour : tes fibres remontent vite.",
+                impact: .init(icon: "chart.line.downtrend.xyaxis", line1: "Moins de fibres", line2: "dans l'assiette"),
+                solution: "Ajoute une portion de légumes ou de légumineuses par jour pour remonter tes fibres.",
                 nutrientId: "fiber"
             )
         ),

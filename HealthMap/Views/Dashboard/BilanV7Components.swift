@@ -12,8 +12,9 @@ import SwiftUI
 //   .cta         → bouton « Voir mes solutions »
 //   .tabbar      → `KiwiFloatingTabBar` (Scan central surélevé)
 //
-// Ordre de lecture Z1 → Z7 : en-tête · score compact · apports (héros) ·
-// points d'attention · symptômes suivis · série · derniers repas · Premium.
+// Ordre de lecture (2.2.0) : en-tête · apports (héros) · score du jour · points
+// d'attention · prise de sang · symptômes suivis · série · derniers repas ·
+// sources.
 //
 // Règle : couleur = sens. Le statut d'un apport porte sa couleur, la pastille
 // d'un nutriment porte SA couleur mémo (alignée sur `Color.nutrientColor`).
@@ -23,7 +24,7 @@ import SwiftUI
 // pastilles d'icône sont rondes et teintées à 12 % de leur catégorie, la jauge
 // d'un apport prend SA teinte (`Color.nutrientColor`), le libellé d'une carte
 // est écrit dans la teinte foncée de sa catégorie, précédé de son icône dans
-// la teinte. Les actions principales sont en verre vert.
+// la teinte. Les actions principales sont en verre orange.
 
 // MARK: - Palette de l'écran (hex de la maquette)
 // Refonte 23 août 2026 : la palette de l'ancienne maquette (crème, encres
@@ -45,7 +46,7 @@ enum BilanV7 {
     static let flame = Color.dsTexte
 
     /// Statuts : réservés aux jauges (jamais au texte).
-    static let statusCovered = Color.dsAccent
+    static let statusCovered = Color.dsCouvert
     static let statusReinforce = Color.dsARenforcer
     static let statusFill = Color.dsACombler
     static let statusNeutral = Color.dsTrait
@@ -172,7 +173,8 @@ struct BilanV7Bar: View {
 
 // MARK: - Anneau de score (.ring)
 /// Piste neutre (`Verre.pisteAnneau`), arc plein, départ à midi. Le chiffre
-/// central est en SF Pro Rounded et compte de 0 jusqu'à la valeur.
+/// central est en SF Pro Rounded et compte de 0 jusqu'à la valeur. Sans repas
+/// noté, un point d'interrogation : pas de score, donc pas de zéro.
 struct BilanV7ScoreRing: View {
     let score: Int?
     var size: CGFloat = 64
@@ -197,7 +199,7 @@ struct BilanV7ScoreRing: View {
                 .trim(from: 0, to: progress)
                 .stroke(Color.dsAccent, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Text(score == nil ? "—" : "\(shown)")
+            Text(score == nil ? "?" : "\(shown)")
                 .font(.system(size: 19, weight: .bold, design: .rounded).monospacedDigit())
                 .tracking(-0.8)
                 .foregroundStyle(BilanV7.ink)
@@ -214,7 +216,7 @@ struct BilanV7ScoreRing: View {
             compteur = nil
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(score == nil ? "Score du jour indisponible" : "Score du jour : \(score ?? 0) sur 100")
+        .accessibilityLabel(score == nil ? "Pas encore de score" : "\(score ?? 0) sur 100")
     }
 
     private func animate() {
@@ -246,6 +248,9 @@ struct BilanV7ScoreRing: View {
 struct BilanV7Header: View {
     let date: Date
     let showsPremiumPill: Bool
+    /// Le bilan affiché est en train d'être recalculé : la date cède sa place,
+    /// sans roue ni ligne qui pousse la page.
+    var miseAJour = false
     let onPremium: () -> Void
 
     private static let dayFormatter: DateFormatter = {
@@ -258,15 +263,17 @@ struct BilanV7Header: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("Bilan")
+                Text("Ton bilan")
                     .font(.dsGrandTitre)
                     .tracking(DSTracking.grandTitre)
                     .foregroundStyle(BilanV7.ink)
                     .accessibilityAddTraits(.isHeader)
-                Text(Self.dayFormatter.string(from: date))
+                Text(miseAJour ? "Mise à jour en cours…" : Self.dayFormatter.string(from: date))
                     .font(.dsSousTitre)
                     .tracking(DSTracking.sousTitre)
-                    .foregroundStyle(BilanV7.soft)
+                    .foregroundStyle(miseAJour ? Color.dsAccent : BilanV7.soft)
+                    .contentTransition(.opacity)
+                    .animation(.kiwiFondu, value: miseAJour)
             }
             Spacer(minLength: 0)
             if showsPremiumPill {
@@ -294,28 +301,30 @@ struct BilanV7Header: View {
 
 // MARK: - Z2 · Score du jour (compact)
 struct BilanV7ScoreCard: View {
+    let titre: String
     let score: Int?
     let delta: Int?
-    let insight: String?
     let onTap: () -> Void
 
     /// « En hausse : +5 cette semaine » (le delta en monospace, teinté sens).
     private var trendLine: Text {
-        guard let delta, delta != 0 else {
-            return Text(insight ?? "Ton suivi démarre. Scanne tes repas pour le faire vivre.")
+        guard score != nil else {
+            return Text("Note un repas pour voir ton score.")
+        }
+        guard let delta else {
+            return Text("Encore une semaine de repas, et tu verras ton évolution.")
+        }
+        guard delta != 0 else {
+            return Text("Stable par rapport à la semaine dernière.")
         }
         let lead = delta > 0 ? "En hausse : " : "En baisse : "
         let value = delta > 0 ? "+\(delta)" : "\(delta)"
         let color = delta > 0 ? Color.dsTexte : BilanV7.alertInk
-        var line = Text(lead)
+        return Text(lead)
             + Text(value)
                 .font(Font.dsHeadline.monospacedDigit())
                 .foregroundStyle(color)
             + Text(" cette semaine.")
-        if let insight, !insight.isEmpty {
-            line = line + Text(" \(insight)")
-        }
-        return line
     }
 
     var body: some View {
@@ -324,9 +333,7 @@ struct BilanV7ScoreCard: View {
                 BilanV7ScoreRing(score: score)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    // Libellé de catégorie : la carte se touche, il porte donc
-                    // le vert foncé du kiwi.
-                    Text("Ton score du jour")
+                    Text(titre)
                         .font(.dsSousTitreFort)
                         .tracking(DSTracking.sousTitre)
                         .foregroundStyle(Color.teinteKiwiTexte)
@@ -373,125 +380,146 @@ enum BilanV7Nutrient {
         }
     }
 
-    /// Article défini (le genre porte la phrase de priorité).
-    static func article(for id: String) -> String {
-        switch id {
-        case "vitD", "vitB12", "vitC": return "La"
-        case "omega3", "fiber":        return "Les"
-        case "iodine":                 return "L'"
-        default:                       return "Le"
-        }
-    }
-
-    /// « La B12 est ta priorité aujourd'hui. »
+    /// « La vitamine D est ta priorité. », « Les oméga-3 sont ta priorité. »
     static func prioritySentence(id: String?, nom: String) -> String {
-        guard let id, !nom.isEmpty else { return "\(nom) est ta priorité aujourd'hui." }
-        let art = article(for: id)
-        let joint = art == "L'" ? "" : " "
-        return "\(art)\(joint)\(nom) est ta priorité aujourd'hui."
+        let id = id ?? ""
+        let sujet = NomNutriment.majusculeInitiale(NomApport.avecArticle(id: id, repli: nom))
+        return "\(sujet) \(NomNutriment.accord(id: id, singulier: "est", pluriel: "sont")) ta priorité."
     }
 }
 
-// MARK: - Z3 · Tes apports à renforcer (HÉROS)
+// MARK: - Z2 · Tes apports à suivre (HÉROS)
+//
+// 2.2.0 : le premier apport du bilan prend la place du héros (son nom, son
+// chiffre, sa jauge), les deux suivants tiennent en lignes dessous. La carte
+// entière et chaque ligne se touchent : la fiche dit ce qui pèse et quoi faire.
 struct BilanV7ApportsCard: View {
     let apports: [ApportV2]
     let total: Int
     let onTap: (ApportV2) -> Void
 
-    private var priority: String {
-        guard let first = apports.first, let nom = first.nom, !nom.isEmpty else {
-            return "Tes apports sont au vert aujourd'hui."
-        }
-        return BilanV7Nutrient.prioritySentence(id: first.id, nom: nom)
-    }
-
     var body: some View {
+        let suivants = Array(apports.dropFirst())
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                // Les trois apports du bilan mêlent « à renforcer », « à
-                // surveiller » et parfois « à affiner » (8 oct. 2026).
-                BilanV7SectionLabel(
-                    icon: "target",
-                    text: "Tes apports à suivre",
-                    color: Color.dsARenforcerTexte,
-                    teinte: Color.dsARenforcer
-                )
-                Spacer()
-                Text("\(apports.count) sur \(total)")
-                    .font(Theme.dataSecondaryFont)
-                    .foregroundStyle(BilanV7.soft)
+            if let premier = apports.first {
+                Button { ouvrir(premier) } label: { heros(premier) }
+                    .buttonStyle(.dsPress)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Ouvre la fiche de cet apport")
             }
-
-            Text(priority)
-                .font(.dsHeadline)
-                .tracking(DSTracking.corps)
-                .lineSpacing(2)
-                .foregroundStyle(BilanV7.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 9)
-                .padding(.bottom, 4)
-
-            ForEach(Array(apports.enumerated()), id: \.offset) { index, apport in
-                row(apport, delay: 0.35 + Double(index) * 0.05)
-                    .padding(.top, index == 0 ? 10 : 0)
+            ForEach(Array(suivants.enumerated()), id: \.offset) { rang, apport in
+                DSSeparator(retrait: 0)
+                Button { ouvrir(apport) } label: { ligne(apport, rang: rang) }
+                    .buttonStyle(.dsPress)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Ouvre la fiche de cet apport")
             }
         }
-        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .bilanV7Card()
+        .verreCarte(rayon: Verre.rayonCarteFlottante)
     }
 
-    @ViewBuilder
-    private func row(_ apport: ApportV2, delay: Double) -> some View {
-        let id = apport.id ?? ""
-        let pct = max(0, min(100, apport.pctBesoin ?? 0))
-        // Un apport du catalogue porte SA teinte (pastille et jauge). Hors
-        // catalogue, la pastille reste neutre et la jauge garde son statut.
-        let teinte: Color? = NutrientData.definition(for: id) == nil ? nil : Color.nutrientColor(for: id)
+    private func ouvrir(_ apport: ApportV2) {
+        HapticService.shared.tap()
+        onTap(apport)
+    }
 
-        HStack(spacing: 11) {
-            VerrePastilleIcone(symbole: BilanV7Nutrient.icon(for: id), teinte: teinte, taille: 36, tailleIcone: 17)
+    /// Le chiffre, seulement s'il existe et si l'estimation permet de le dire.
+    private func pourcent(_ apport: ApportV2) -> Int? {
+        guard apport.statut != .neutre, let pct = apport.pctBesoin else { return nil }
+        return max(0, min(100, pct))
+    }
 
-            VStack(spacing: 7) {
-                HStack {
+    private func teinte(_ apport: ApportV2) -> Color? {
+        guard let id = apport.id, NutrientData.definition(for: id) != nil else { return nil }
+        return Color.nutrientColor(for: id)
+    }
+
+    private func surtitre(_ statut: StatutV2) -> String {
+        switch statut {
+        case .aCombler, .aRenforcer: return "Par quoi commencer"
+        case .couvre: return "Tes apports sont couverts"
+        case .neutre: return "À affiner avec tes repas"
+        }
+    }
+
+    private func heros(_ apport: ApportV2) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(surtitre(apport.statut))
+                    .font(.dsSousTitreFort)
+                    .foregroundStyle(Color.dsAccent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("\(apports.count) sur \(total)")
+                    .font(.dsLegende)
+                    .foregroundStyle(Color.dsSecondaire)
+                    .accessibilityLabel("\(apports.count) apports montrés sur \(total)")
+            }
+            .tracking(DSTracking.sousTitre)
+
+            HStack(alignment: .center, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(apport.nom ?? "")
+                        .dsPolice(24, .bold)
+                        .tracking(DSTracking.valeur24)
+                        .foregroundStyle(Color.dsTexte)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let pct = pourcent(apport) {
+                        DSGrandChiffre(valeur: DS.entier(pct), unite: "% de ton besoin")
+                    }
+                }
+                Spacer(minLength: 0)
+                VerrePastilleIcone(symbole: BilanV7Nutrient.icon(for: apport.id ?? ""),
+                                   teinte: teinte(apport), taille: 56, tailleIcone: 26)
+                    .accessibilityHidden(true)
+            }
+
+            if let pct = pourcent(apport) {
+                BilanV7Bar(value: Double(pct) / 100, color: apport.statut.v7Color, height: 12, delay: 0.3)
+                    .accessibilityHidden(true)
+            }
+
+            HStack(spacing: 4) {
+                Text("Voir ce qui pèse et quoi faire")
+                Image(systemName: "chevron.right").accessibilityHidden(true)
+            }
+            .font(.dsSousTitreFort)
+            .foregroundStyle(Color.dsAccent)
+        }
+        .padding(DS.marge)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func ligne(_ apport: ApportV2, rang: Int) -> some View {
+        HStack(spacing: 12) {
+            VerrePastilleIcone(symbole: BilanV7Nutrient.icon(for: apport.id ?? ""),
+                               teinte: teinte(apport), taille: 36, tailleIcone: 17)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                DSLigneOuColonne(alignementLigne: .firstTextBaseline, espacement: 8) {
                     Text(apport.nom ?? "")
                         .font(.dsSousTitreFort)
-                        .tracking(DSTracking.sousTitre)
-                        .foregroundStyle(BilanV7.ink)
-                    Spacer()
-                    // Donnée-héros de la ligne : jamais sous 15 pt, encre pleine.
-                    Text(DS.pourcent(pct))
-                        .font(.dsValeurLigneForte)
-                        .tracking(DSTracking.sousTitre)
-                        .foregroundStyle(BilanV7.ink)
+                        .foregroundStyle(Color.dsTexte)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(pourcent(apport).map { DS.pourcent($0) } ?? apport.statut.displayLabel)
+                        .font(.dsSousTitreFort.monospacedDigit())
+                        .foregroundStyle(apport.statut.inkColor)
                 }
-                BilanV7Bar(value: Double(pct) / 100, color: teinte ?? apport.statut.v7Color, delay: delay)
+                .tracking(DSTracking.sousTitre)
+                if let pct = pourcent(apport) {
+                    BilanV7Bar(value: Double(pct) / 100, color: apport.statut.v7Color,
+                               height: 8, delay: 0.4 + Double(rang) * 0.05)
+                        .accessibilityHidden(true)
+                }
             }
-
-            Button {
-                HapticService.shared.tap()
-                onTap(apport)
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.dsAccent)
-                    .frame(width: 30, height: 30)
-                    .verreClair(Circle())
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.dsPress)
-            .accessibilityLabel("Voir comment renforcer \(apport.nom ?? "cet apport")")
+            DSChevron()
         }
-        .padding(.vertical, 13)
-        .overlay(alignment: .top) {
-            Rectangle().fill(BilanV7.hairline).frame(height: 0.5)
-        }
+        .padding(.horizontal, DS.marge)
+        .padding(.vertical, 12)
+        .frame(minHeight: DS.cibleTactile)
         .contentShape(Rectangle())
-        .onTapGesture {
-            HapticService.shared.tap()
-            onTap(apport)
-        }
     }
 }
 
@@ -666,7 +694,7 @@ struct BilanV7SymptomesCard: View {
                                 // la ligne : le nom du symptôme devient son
                                 // kicker teinté, le verdict prend le dessus.
                                 Text(row.nom)
-                                    .dsPolice(11.5, .bold)
+                                    .font(.dsLegende.weight(.semibold))
                                     .foregroundStyle(encre)
                                     .multilineTextAlignment(.leading)
                                 HStack(spacing: 5) {
@@ -706,33 +734,25 @@ struct BilanV7SymptomesCard: View {
                 }
             }
 
-            // Action principale de la carte : capsule de verre vert.
+            // Un lien : l'action principale de la feuille est « Voir mon plan ».
             Button {
-                HapticService.shared.tap()
                 onSolutions()
             } label: {
-                HStack(spacing: 8) {
-                    Text("Voir mes solutions")
-                        .font(.dsHeadline)
-                        .tracking(DSTracking.corps)
-                        .foregroundStyle(.white)
-                    if solutionsCount > 0 {
-                        Text("\(solutionsCount)")
-                            .dsPolice(12, .bold, chiffres: true)
-                            .foregroundStyle(.white)
-                            .frame(minWidth: 22, minHeight: 22)
-                            .background(Color.white.opacity(0.25), in: Capsule())
-                    }
+                HStack(spacing: 4) {
+                    Text(solutionsCount > 0 ? "Voir mes \(solutionsCount) solutions" : "Voir mes solutions")
+                    Image(systemName: "chevron.right")
+                        .accessibilityHidden(true)
                 }
-                .frame(maxWidth: .infinity, minHeight: DS.hauteurBouton)
-                .verrePrincipal()
-                .contentShape(Capsule())
+                .font(.dsSousTitreFort)
+                .tracking(DSTracking.sousTitre)
+                .foregroundStyle(Color.dsAccent)
+                .frame(maxWidth: .infinity, minHeight: DS.cibleTactile, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.dsPress)
-            .padding(.top, 10)
             .accessibilityLabel(
                 solutionsCount > 0
-                    ? "Voir mes solutions, \(solutionsCount) disponibles"
+                    ? "Voir mes solutions, \(solutionsCount) dans ton plan"
                     : "Voir mes solutions"
             )
         }
@@ -786,7 +806,7 @@ struct BilanV7SerieCard: View {
                     )
                     Spacer()
                     HStack(spacing: 3) {
-                        Text("trophées")
+                        Text("Trophées")
                             .font(Theme.dataSecondaryFont)
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .semibold))
@@ -825,12 +845,12 @@ struct BilanV7SerieCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(BilanV7PressStyle())
-        .accessibilityLabel("Ta série : \(streak) jours d'affilée. Voir les trophées.")
+        .accessibilityLabel("Ta série : \(streak) \(streak > 1 ? "jours" : "jour") d'affilée. Voir les trophées.")
     }
 }
 
 // MARK: - Z6 · Tes derniers repas
-/// Ligne de bilan du journal : positive (✓ vert) ou à renforcer (⚠ ambre).
+/// Ligne de bilan du journal : le mieux couvert, ou le moins couvert.
 struct BilanV7RepasLine: Identifiable {
     let id: String
     let positive: Bool
@@ -846,9 +866,9 @@ struct BilanV7RepasCard: View {
 
             ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
                 HStack(alignment: .top, spacing: 9) {
-                    Image(systemName: line.positive ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    Image(systemName: line.positive ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
                         .font(.system(size: 16))
-                        .foregroundStyle(line.positive ? Color.dsAccent : BilanV7.statusReinforce)
+                        .foregroundStyle(line.positive ? Color.dsAccentVif : BilanV7.statusReinforce)
                         .padding(.top, 1)
                         .accessibilityHidden(true)
                     // Bilan d'un repas : c'est un verdict, donc une conclusion
@@ -866,54 +886,6 @@ struct BilanV7RepasCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .bilanV7Card()
-    }
-}
-
-// MARK: - Z7 · Kiwio Premium (grande carte verte pleine)
-struct BilanV7PremiumCard: View {
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 13) {
-                Circle()
-                    .fill(Color.white.opacity(0.22))
-                    .frame(width: 40, height: 40)
-                    .overlay(
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 19, weight: .semibold))
-                            .foregroundStyle(.white)
-                    )
-                    .accessibilityHidden(true)
-
-                // Carte de vente : elle ne dépasse jamais une alerte de santé.
-                // Ramenée au rang de CTA (15 / semibold), sous les 17 / 600
-                // du message de « Important pour toi ».
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Kiwio Premium")
-                        .font(Theme.insightFont)
-                        .foregroundStyle(.white)
-                    Text("30 scans par jour, plan détaillé et suivi avancé")
-                        .font(Theme.dataSecondaryFont)
-                        .foregroundStyle(.white.opacity(0.85))
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 16)
-            .frame(maxWidth: .infinity)
-            .verrePrincipal(RoundedRectangle(cornerRadius: Verre.rayonCarte, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.dsPress)
-        .accessibilityLabel("Kiwio Premium : 30 scans par jour, plan détaillé et suivi avancé")
     }
 }
 
@@ -1140,38 +1112,50 @@ struct BilanV7AttentionTeaserCard: View {
 }
 
 // MARK: - Sources scientifiques (pied de page — exigence App Review 1.4.1)
-/// Reprend le pied discret de la maquette en gardant les références cliquables
-/// (`ScientificSources`), condition de la revue App Store.
+/// Les références cliquables (`ScientificSources`), condition de la revue App
+/// Store : une ligne de 44 pt chacune, l'organisme puis ce qu'il apporte.
 struct BilanV7SourcesFooter: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "book")
-                    .font(.system(size: 13, weight: .semibold))
-                    .accessibilityHidden(true)
-                Text("Sources scientifiques")
-                    .dsPolice(11.5, .bold)
-            }
-            .foregroundStyle(BilanV7.soft)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Sources scientifiques")
+                .font(.dsSousTitreFort)
+                .tracking(DSTracking.sousTitre)
+                .foregroundStyle(Color.dsTexte)
+                .accessibilityAddTraits(.isHeader)
 
-            VStack(alignment: .leading, spacing: 3) {
-                ForEach(ScientificSources.all) { source in
-                    Link(destination: source.url) {
-                        Text("\(source.name) — \(source.subtitle)")
-                            .dsPolice(10.5, .medium)
-                            .foregroundStyle(BilanV7.sourcesInk)
-                            .underline()
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
+            ForEach(ScientificSources.all) { source in
+                Link(destination: source.url) {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(source.name)
+                                .foregroundStyle(Color.dsAccent)
+                            Text(source.subtitle)
+                                .foregroundStyle(Color.dsSecondaire)
+                        }
+                        .font(.dsLegende)
+                        .tracking(DSTracking.legende)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "arrow.up.right")
+                            .font(.dsLegende)
+                            .foregroundStyle(Color.dsAccent)
+                            .accessibilityHidden(true)
                     }
+                    .frame(minHeight: DS.cibleTactile)
+                    .contentShape(Rectangle())
                 }
-                Text("Kiwio ne remplace pas un avis médical.")
-                    .dsPolice(10.5, .medium)
-                    .foregroundStyle(BilanV7.sourcesInk)
-                    .padding(.top, 2)
+                .accessibilityHint("Ouvre la source")
             }
+
+            Text("Kiwio ne remplace pas un avis médical.")
+                .font(.dsLegende)
+                .tracking(DSTracking.legende)
+                .foregroundStyle(Color.dsSecondaire)
+                .padding(.top, 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 4)
+        .padding(.top, 12)
     }
 }

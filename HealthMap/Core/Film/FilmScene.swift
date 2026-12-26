@@ -18,10 +18,17 @@ struct FilmBilan: Decodable, Equatable, Identifiable {
     var id: Int { scenes.count }
 
     /// Le film se joue-t-il sans surprise ? Un accueil, un constat, une fin.
+    /// Le moteur sait dessiner trois anneaux, pas quatre : une réponse hors de
+    /// ce cadre passe son tour au lieu de fermer l'app.
     var estJouable: Bool {
-        version <= Self.versionConnue && scenes.count >= 3 && scenes[1].visuel == "anneaux"
-            && scenes.allSatisfy { !$0.phrase.isEmpty && $0.d.isFinite && $0.d >= 1 && $0.d <= 20 }
+        guard version <= Self.versionConnue, scenes.count >= 3,
+              scenes[0].visuel != "anneaux", scenes[1].visuel == "anneaux" else { return false }
+        let anneaux = scenes[1].anneaux ?? []
+        return anneaux.count <= 3 && anneaux.allSatisfy { Self.estUnPourcentage($0.pct) }
+            && scenes.allSatisfy { !$0.phrase.isEmpty && $0.d.isFinite && $0.d >= 1 && $0.d <= 20 && $0.chiffresLisibles }
     }
+
+    static func estUnPourcentage(_ valeur: Double) -> Bool { valeur.isFinite && valeur >= 0 && valeur <= 100 }
 }
 
 struct FilmScene: Decodable, Equatable {
@@ -50,6 +57,10 @@ struct FilmScene: Decodable, Equatable {
     var paliers: [Double]?
     var familles: [String]?
 
+    fileprivate var chiffresLisibles: Bool {
+        ([de, a, chiffre].compactMap { $0 } + (paliers ?? [])).allSatisfy(FilmBilan.estUnPourcentage)
+    }
+
     /// La même scène sans les étoiles : ce que lit VoiceOver.
     var enClair: String {
         var morceaux: [String] = []
@@ -58,6 +69,10 @@ struct FilmScene: Decodable, Equatable {
         if let chiffre, let sous { morceaux.append("\(Int(chiffre)) % \(sous).") }
         if let anneaux, !anneaux.isEmpty, phrase.contains(where: { $0.contains(where: \.isNumber) }) {
             morceaux.append(anneaux.map { "\($0.nom) : \(Int($0.pct)) %" }.joined(separator: ", ") + ".")
+        }
+        // La jauge d'un geste ne se lit que sur l'image : elle se dit aussi.
+        if let de, let a, visuel != "complement", !phrase.contains(where: { $0.contains("%") }) {
+            morceaux.append("De \(Int(de)) % à \(Int(a)) % de tes besoins.")
         }
         if let petit { morceaux.append(petit.replacingOccurrences(of: "\n", with: " ")) }
         return morceaux.joined(separator: " ").replacingOccurrences(of: "*", with: "")

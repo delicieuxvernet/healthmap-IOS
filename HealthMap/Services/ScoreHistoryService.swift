@@ -16,261 +16,271 @@ struct ScoreSnapshot: Identifiable {
         self.topDeficiencies = topDeficiencies
     }
 
-    var dateFormatted: String {
+    private static let jourEtMois: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "fr_FR")
         f.dateFormat = "d MMM"
-        return f.string(from: date)
-    }
+        return f
+    }()
+
+    var dateFormatted: String { Self.jourEtMois.string(from: date) }
 
     var label: String {
         if score >= 75 { return "Excellent" }
         if score >= 60 { return "Bon" }
-        if score >= 40 { return "A ameliorer" }
-        return "Critique"
+        if score >= 40 { return "À améliorer" }
+        return "À renforcer"
     }
 }
 
-// MARK: - Score History Service (dual persistence)
-final class ScoreHistoryService {
+// MARK: - L'historique du score (2.2.0)
+//
+// « Évolution du score » était vide pour tout le monde : la fonction qui
+// enregistre un point existait, personne ne l'appelait. Le tableau de bord
+// l'appelle maintenant à la fin de chaque chargement (`noterLeJour`).
+//
+// Un point par jour et par compte, le premier du jour : la table
+// `score_history` n'accepte qu'une ligne par jour, et ses règles ne laissent
+// pas modifier une ligne existante. On demande donc « ajoute, sinon ne fais
+// rien », jamais « remplace ».
+//
+// Une seule échelle : le score a changé de sens le 23 déc. 2026
+// (`ScoreGlobal`). Nos lignes portent la marque `echelle` ; celles du site, et
+// toutes celles d'avant, sont dans une autre unité et ne vont pas sur la
+// même courbe. Pour la même raison, rien ne s'écrit plus dans la colonne
+// `profiles.score_history`, que le site dessine avec son propre calcul.
+
+/// `UserDefaults` se lit et s'écrit de n'importe quel fil : rien d'autre à garder.
+final class ScoreHistoryService: @unchecked Sendable {
     static let shared = ScoreHistoryService()
 
-    private let maxEntries = 90
-    private let userDefaultsKey = "healthmap_score_history"
+    /// La marque des points calculés avec `ScoreGlobal` (colonne `trigger`).
+    static let echelle = "part_des_besoins"
 
-    private init() {}
-
-    // MARK: - Save Snapshot (UserDefaults + Supabase table + Web JSONB)
-    func saveSnapshot(userId: String, healthScore: Int, nutrients: [EnrichedNutrient], trigger: String) {
-        let topDeficiencies = nutrients
-            .filter { $0.score < 60 }
-            .sorted { $0.score < $1.score }
-            .prefix(5)
-            .map { (id: $0.id, score: $0.score) }
-
-        // 1) Save to UserDefaults (synchronous, always works)
-        saveToUserDefaults(healthScore: healthScore, topDeficiencies: topDeficiencies, trigger: trigger)
-
-        // 2) Save to Supabase score_history TABLE (iOS format, queued on failure)
-        Task {
-            do {
-                try await DatabaseService.shared.saveScoreSnapshot(
-                    userId: userId,
-                    healthScore: healthScore,
-                    topDeficiencies: topDeficiencies,
-                    trigger: trigger
-                )
-            } catch {
-                AppLogger.database.notice("ScoreHistory table save failed, queuing: \(error.localizedDescription, privacy: .public)")
-                let payload = ScoreHistoryPayload(
-                    userId: userId,
-                    healthScore: healthScore,
-                    topDeficiencies: topDeficiencies.map { ScoreHistoryPayload.DeficiencyItem(id: $0.id, score: $0.score) },
-                    trigger: trigger
-                )
-                OfflineQueueService.shared.enqueue(type: .scoreHistory, payload: payload)
-            }
-
-            // 3) Also write to profiles.score_history JSONB (web format, cross-platform sync)
-            await syncToWebFormat(userId: userId, healthScore: healthScore, topDeficiencies: topDeficiencies, trigger: trigger)
-        }
+    /// Un point tel que l'appareil le garde.
+    struct Point: Codable, Equatable {
+        let jour: String
+        let score: Int
     }
 
-    /// Appends today's snapshot to the `profiles.score_history` JSONB column
-    /// so the web app at healthmap.fr can read it. Non-critical: failures
-    /// are logged but don't affect the iOS experience.
-    private func syncToWebFormat(userId: String, healthScore: Int, topDeficiencies: [(id: String, score: Int)], trigger: String) async {
+    private static let plafond = 90
+    private let defauts: UserDefaults
+
+    init(defauts: UserDefaults = .standard) {
+        self.defauts = defauts
+    }
+
+    // Préfixe `healthmap_` : la déconnexion les efface avec le reste.
+    private static func clePoints(_ userId: String) -> String { "healthmap_score_history_\(userId)" }
+    private static func cleEnvoi(_ userId: String) -> String { "healthmap_score_envoye_\(userId)" }
+
+    // MARK: - Enregistrer
+
+    /// Garde le score du jour sur l'appareil, puis au serveur. Une fois par
+    /// jour ; un échec (réseau, droits) ne dit rien et se retente au prochain
+    /// chargement. Hors de la file d'attente hors ligne : elle rejouerait le
+    /// point plus tard, à la date du rejeu.
+    func noterLeJour(userId: String, score: Int, apportsBas: [(id: String, score: Int)], maintenant: Date = Date()) async {
+        guard let jour = garderSurLAppareil(userId: userId, score: score, maintenant: maintenant),
+              defauts.string(forKey: Self.cleEnvoi(userId)) != jour,
+              let client = SupabaseService.shared.safeClient
+        else { return }
+
+        let ligne = LigneAEcrire(
+            userId: userId,
+            date: jour,
+            healthScore: score,
+            topDeficiencies: apportsBas.prefix(5).map { LigneAEcrire.Apport(id: $0.id, score: $0.score) },
+            trigger: Self.echelle
+        )
         do {
-            var webHistory = try await DatabaseService.shared.loadWebScoreHistory(userId: userId)
-
-            let dateFormatter = DateFormatter()
-            dateFormatter.dateFormat = "yyyy-MM-dd"
-            dateFormatter.locale = Locale(identifier: "en_US_POSIX")
-            let today = dateFormatter.string(from: Date())
-
-            // Replace existing entry for today (deduplicate)
-            webHistory.removeAll { $0.date == today }
-
-            let newEntry = WebScoreEntry(
-                date: today,
-                healthScore: healthScore,
-                topDeficiencies: topDeficiencies.prefix(3).map { WebDeficiencyEntry(id: $0.id, score: $0.score) },
-                timestamp: Date().timeIntervalSince1970 * 1000,
-                trigger: trigger
-            )
-            webHistory.append(newEntry)
-
-            // Sort chronologically then trim to 90 (matches web's sort-then-slice)
-            webHistory.sort { $0.date < $1.date }
-            if webHistory.count > 90 {
-                webHistory = Array(webHistory.suffix(90))
-            }
-
-            try await DatabaseService.shared.saveWebScoreHistory(userId: userId, history: webHistory)
+            try await client
+                .from("score_history")
+                .upsert(ligne, onConflict: "user_id,date", returning: .minimal, ignoreDuplicates: true)
+                .execute()
+            defauts.set(jour, forKey: Self.cleEnvoi(userId))
         } catch {
-            AppLogger.database.notice("ScoreHistory web JSONB sync failed, queuing: \(error.localizedDescription, privacy: .public)")
-            let payload = ScoreHistoryPayload(
-                userId: userId,
-                healthScore: healthScore,
-                topDeficiencies: topDeficiencies.map { ScoreHistoryPayload.DeficiencyItem(id: $0.id, score: $0.score) },
-                trigger: trigger
-            )
-            OfflineQueueService.shared.enqueue(type: .jsonbScoreHistory, payload: payload)
+            AppLogger.database.notice("Score du jour non enregistré au serveur : \(error.localizedDescription, privacy: .public)")
         }
     }
 
-    // MARK: - Load History (merged: iOS table + Web JSONB + UserDefaults fallback)
+    /// Rend le jour noté, ou `nil` si le score ne se note pas.
+    @discardableResult
+    func garderSurLAppareil(userId: String, score: Int, maintenant: Date) -> String? {
+        guard !userId.isEmpty, (1...100).contains(score) else { return nil }
+        let jour = DateFormatters.yyyyMMdd.string(from: maintenant)
+        var points = pointsGardes(userId: userId)
+        guard !points.contains(where: { $0.jour == jour }) else { return jour }
+        points.append(Point(jour: jour, score: score))
+        if let donnees = try? JSONEncoder().encode(Array(points.suffix(Self.plafond))) {
+            defauts.set(donnees, forKey: Self.clePoints(userId))
+        }
+        return jour
+    }
+
+    func pointsGardes(userId: String) -> [Point] {
+        guard let donnees = defauts.data(forKey: Self.clePoints(userId)) else { return [] }
+        return (try? JSONDecoder().decode([Point].self, from: donnees)) ?? []
+    }
+
+    // MARK: - Lire
+
+    /// Les points qui se comparent entre eux, du plus récent au plus ancien :
+    /// ceux du calcul actuel, un par jour.
     func loadHistory(userId: String) async -> [ScoreSnapshot] {
-        var allSnapshots: [ScoreSnapshot] = []
+        Self.unParJour(await pointsDeLaTable(userId: userId).filter { $0.source == Self.echelle }
+            + pointsDeLAppareil(userId: userId))
+    }
 
-        // Source 1: iOS score_history TABLE
+    /// TOUT ce que le compte a comme historique, anciennes échelles et site
+    /// compris : pour l'export des données, jamais pour une courbe.
+    func loadHistoryComplet(userId: String) async -> [ScoreSnapshot] {
+        async let table = pointsDeLaTable(userId: userId)
+        async let site = pointsDuSite(userId: userId)
+        let (deLaTable, duSite) = await (table, site)
+        return Self.unParJour(deLaTable + pointsDeLAppareil(userId: userId) + duSite)
+    }
+
+    private func pointsDeLaTable(userId: String) async -> [ScoreSnapshot] {
+        guard !userId.isEmpty, let client = SupabaseService.shared.safeClient else { return [] }
         do {
-            let remoteRows = try await DatabaseService.shared.loadScoreHistory(userId: userId)
-            let tableSnapshots = remoteRows.compactMap { row -> ScoreSnapshot? in
-                guard let date = parseDate(row.date) else { return nil }
-                let deficiencies = (row.topDeficiencies ?? []).compactMap { dict -> (id: String, score: Int)? in
-                    guard let id = dict["id"], let scoreStr = dict["score"], let score = Int(scoreStr) else { return nil }
-                    return (id: id, score: score)
-                }
-                return ScoreSnapshot(
-                    date: date,
-                    score: row.healthScore,
-                    source: row.trigger ?? "unknown",
-                    topDeficiencies: deficiencies
-                )
-            }
-            allSnapshots.append(contentsOf: tableSnapshots)
+            let lignes: [LigneLue] = try await client
+                .from("score_history")
+                .select("date, health_score, top_deficiencies, trigger")
+                .eq("user_id", value: userId)
+                .order("date", ascending: false)
+                .limit(Self.plafond)
+                .execute()
+                .value
+            return lignes.compactMap(\.releve)
         } catch {
-            AppLogger.database.notice("ScoreHistory table load failed: \(error.localizedDescription, privacy: .public)")
-        }
-
-        // Source 2: Web profiles.score_history JSONB column (from healthmap.fr)
-        do {
-            let webEntries = try await DatabaseService.shared.loadWebScoreHistory(userId: userId)
-            let webSnapshots = webEntries.compactMap { entry -> ScoreSnapshot? in
-                guard let date = parseDate(entry.date) else { return nil }
-                let deficiencies = (entry.topDeficiencies ?? []).map { (id: $0.id, score: $0.score) }
-                return ScoreSnapshot(
-                    date: date,
-                    score: entry.healthScore,
-                    source: entry.trigger ?? "unknown",
-                    topDeficiencies: deficiencies
-                )
-            }
-            allSnapshots.append(contentsOf: webSnapshots)
-        } catch {
-            AppLogger.database.notice("ScoreHistory JSONB load failed: \(error.localizedDescription, privacy: .public)")
-        }
-
-        // Merge and deduplicate
-        if !allSnapshots.isEmpty {
-            return deduplicateByDate(allSnapshots)
-        }
-
-        // Fallback: UserDefaults (offline scenario)
-        return loadFromUserDefaults()
-    }
-
-    /// Deduplicates snapshots by date, keeping the entry with more
-    /// deficiency data (richer context) for each day.
-    private func deduplicateByDate(_ snapshots: [ScoreSnapshot]) -> [ScoreSnapshot] {
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd"
-        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
-
-        var seen: [String: ScoreSnapshot] = [:]
-        for snap in snapshots {
-            let key = dateFormatter.string(from: snap.date)
-            if let existing = seen[key] {
-                if snap.topDeficiencies.count > existing.topDeficiencies.count {
-                    seen[key] = snap
-                }
-            } else {
-                seen[key] = snap
-            }
-        }
-        return Array(seen.values).sorted { $0.date > $1.date }
-    }
-
-    // MARK: - Score Delta
-    func getScoreDelta(history: [ScoreSnapshot]) -> (delta: Int, weeks: Int, text: String) {
-        guard history.count >= 2 else {
-            return (delta: 0, weeks: 0, text: "Pas encore assez de données")
-        }
-
-        let sorted = history.sorted { $0.date < $1.date }
-        guard let first = sorted.first, let last = sorted.last else {
-            return (delta: 0, weeks: 0, text: "Pas encore assez de données")
-        }
-
-        let delta = last.score - first.score
-        let days = Calendar.current.dateComponents([.day], from: first.date, to: last.date).day ?? 0
-        let weeks = max(1, days / 7)
-
-        let text: String
-        if delta > 0 {
-            text = "+\(delta) point\(delta > 1 ? "s" : "") en \(weeks) semaine\(weeks > 1 ? "s" : "")"
-        } else if delta < 0 {
-            text = "\(delta) point\(delta < -1 ? "s" : "") en \(weeks) semaine\(weeks > 1 ? "s" : "")"
-        } else {
-            text = "Stable sur \(weeks) semaine\(weeks > 1 ? "s" : "")"
-        }
-
-        return (delta: delta, weeks: weeks, text: text)
-    }
-
-    // MARK: - Private: UserDefaults persistence
-
-    private func saveToUserDefaults(healthScore: Int, topDeficiencies: [(id: String, score: Int)], trigger: String) {
-        var entries = UserDefaults.standard.array(forKey: userDefaultsKey) as? [[String: Any]] ?? []
-
-        let deficienciesArray = topDeficiencies.map { ["id": $0.id, "score": $0.score] as [String: Any] }
-
-        let newEntry: [String: Any] = [
-            "date": Date().timeIntervalSince1970,
-            "score": healthScore,
-            "source": trigger,
-            "topDeficiencies": deficienciesArray
-        ]
-
-        entries.append(newEntry)
-
-        // Trim to max entries (keep newest)
-        if entries.count > maxEntries {
-            entries = Array(entries.suffix(maxEntries))
-        }
-
-        UserDefaults.standard.set(entries, forKey: userDefaultsKey)
-    }
-
-    private func loadFromUserDefaults() -> [ScoreSnapshot] {
-        guard let entries = UserDefaults.standard.array(forKey: userDefaultsKey) as? [[String: Any]] else {
+            AppLogger.database.notice("Historique du score illisible (table) : \(error.localizedDescription, privacy: .public)")
             return []
         }
+    }
 
-        return entries.compactMap { dict in
-            guard let timestamp = dict["date"] as? TimeInterval,
-                  let score = dict["score"] as? Int else { return nil }
-            let source = dict["source"] as? String ?? "unknown"
-            let deficiencies = (dict["topDeficiencies"] as? [[String: Any]])?.compactMap { d -> (id: String, score: Int)? in
-                guard let id = d["id"] as? String, let score = d["score"] as? Int else { return nil }
-                return (id: id, score: score)
-            } ?? []
-            return ScoreSnapshot(
-                date: Date(timeIntervalSince1970: timestamp),
-                score: score,
-                source: source,
-                topDeficiencies: deficiencies
-            )
+    private func pointsDuSite(userId: String) async -> [ScoreSnapshot] {
+        guard !userId.isEmpty else { return [] }
+        do {
+            return try await DatabaseService.shared.loadWebScoreHistory(userId: userId).compactMap { entree in
+                guard let date = DateFormatters.yyyyMMdd.date(from: entree.date) else { return nil }
+                return ScoreSnapshot(
+                    date: date,
+                    score: entree.healthScore,
+                    source: entree.trigger ?? "site",
+                    topDeficiencies: (entree.topDeficiencies ?? []).map { (id: $0.id, score: $0.score) }
+                )
+            }
+        } catch {
+            AppLogger.database.notice("Historique du score illisible (site) : \(error.localizedDescription, privacy: .public)")
+            return []
         }
     }
 
-    // MARK: - Private: Date parsing
+    private func pointsDeLAppareil(userId: String) -> [ScoreSnapshot] {
+        pointsGardes(userId: userId).compactMap { point in
+            guard let date = DateFormatters.yyyyMMdd.date(from: point.jour) else { return nil }
+            return ScoreSnapshot(date: date, score: point.score, source: Self.echelle)
+        }
+    }
 
-    private func parseDate(_ dateString: String) -> Date? {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        return formatter.date(from: dateString)
+    /// Un point par jour : le premier de la liste gagne (le serveur, puis
+    /// l'appareil, puis le site).
+    static func unParJour(_ releves: [ScoreSnapshot]) -> [ScoreSnapshot] {
+        var vus: Set<String> = []
+        return releves
+            .filter { vus.insert(DateFormatters.yyyyMMdd.string(from: $0.date)).inserted }
+            .sorted { $0.date > $1.date }
+    }
+
+    // MARK: - L'écart
+
+    func getScoreDelta(history: [ScoreSnapshot]) -> (delta: Int, weeks: Int, text: String) {
+        let parDate = history.sorted { $0.date < $1.date }
+        guard parDate.count >= 2, let premier = parDate.first, let dernier = parDate.last else {
+            return (delta: 0, weeks: 0, text: "Pas encore assez de données")
+        }
+
+        let calendrier = Calendar.current
+        let delta = dernier.score - premier.score
+        let jours = max(1, calendrier.dateComponents(
+            [.day],
+            from: calendrier.startOfDay(for: premier.date),
+            to: calendrier.startOfDay(for: dernier.date)
+        ).day ?? 1)
+        let semaines = jours / 7
+        // Deux relevés à deux jours d'écart ne font pas « une semaine ».
+        let duree = semaines > 0
+            ? "\(semaines) semaine\(semaines > 1 ? "s" : "")"
+            : "\(jours) jour\(jours > 1 ? "s" : "")"
+
+        let texte: String
+        if delta == 0 {
+            texte = "Stable sur \(duree)"
+        } else {
+            texte = "\(delta > 0 ? "+" : "")\(delta) point\(abs(delta) > 1 ? "s" : "") en \(duree)"
+        }
+        return (delta: delta, weeks: max(1, semaines), text: texte)
+    }
+}
+
+// MARK: - Les lignes de la table
+
+private struct LigneAEcrire: Encodable, Sendable {
+    struct Apport: Encodable, Sendable {
+        let id: String
+        let score: Int
+    }
+
+    let userId: String
+    let date: String
+    let healthScore: Int
+    let topDeficiencies: [Apport]
+    let trigger: String
+
+    enum CodingKeys: String, CodingKey {
+        case userId = "user_id"
+        case date
+        case healthScore = "health_score"
+        case topDeficiencies = "top_deficiencies"
+        case trigger
+    }
+}
+
+/// Lecture tolérante : une colonne abîmée n'efface pas tout l'historique.
+private struct LigneLue: Decodable, Sendable {
+    struct Apport: Decodable, Sendable {
+        let id: String
+        let score: Int
+    }
+
+    let date: String?
+    let healthScore: Int?
+    let apports: [Apport]
+    let trigger: String?
+
+    enum CodingKeys: String, CodingKey {
+        case date
+        case healthScore = "health_score"
+        case apports = "top_deficiencies"
+        case trigger
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        date = try? c.decode(String.self, forKey: .date)
+        healthScore = try? c.decode(Int.self, forKey: .healthScore)
+        apports = (try? c.decode([Apport].self, forKey: .apports)) ?? []
+        trigger = try? c.decode(String.self, forKey: .trigger)
+    }
+
+    var releve: ScoreSnapshot? {
+        guard let date, let healthScore, let jour = DateFormatters.yyyyMMdd.date(from: date) else { return nil }
+        return ScoreSnapshot(
+            date: jour,
+            score: healthScore,
+            source: trigger ?? "inconnue",
+            topDeficiencies: apports.map { (id: $0.id, score: $0.score) }
+        )
     }
 }

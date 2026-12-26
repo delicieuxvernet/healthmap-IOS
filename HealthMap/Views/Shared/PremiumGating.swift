@@ -14,12 +14,12 @@ import SwiftUI
 // le quoi + le pourquoi ; on floute le comment / combien / quand / trajectoire.
 // Jamais de mur vide : la silhouette reste lisible sous le flou.
 //
-// DA : accent unique vert kiwi (#5DA838), sentence case, SF Symbols, chiffres
+// DA : accent unique orange (`dsAccent`), sentence case, SF Symbols, chiffres
 // en monospace.
 //
 // ── Verre liquide (2 octobre 2026) ──────────────────────────────────────────
 // La maquette « Motion v3 - Verre liquide » ne montre plus qu'UN traitement du
-// contenu verrouillé : flou 8, opacité 0,5, et une pastille de verre vert de
+// contenu verrouillé : flou 8, opacité 0,5, et une pastille de verre orange de
 // 36 pt posée dessus (cadenas + « Voir ta courbe »). Les cartes sont en verre,
 // le voile blanc qui « fondait la zone dans la carte » n'a plus lieu d'être
 // (la carte est translucide : il y ferait une tache). Et la feuille Premium
@@ -42,7 +42,7 @@ enum GateIntensity {
 // MARK: - GatedOverlay — floute un contenu, pose la pastille dessus
 /// Enveloppe le contenu à gater : applique le flou, coupe toute interaction
 /// (`allowsHitTesting(false)` → pas de sélection/copie du texte flouté) et le
-/// masque à VoiceOver. Avec `pastille`, la pastille de verre vert de la
+/// masque à VoiceOver. Avec `pastille`, la pastille de verre orange de la
 /// maquette (« Voir ta courbe ») est posée sur le contenu flouté et ouvre la
 /// feuille Premium ; sans, le contenu est seulement flouté (la porte est alors
 /// posée à côté par l'appelant, avec `UnlockDoor`).
@@ -151,9 +151,9 @@ extension View {
     }
 }
 
-// MARK: - Pastille de déverrouillage (verre vert, 36 pt)
+// MARK: - Pastille de déverrouillage (verre orange, 36 pt)
 /// La pastille posée sur un contenu flouté : cadenas + un bénéfice précis
-/// (« Voir ta courbe »), en verre vert. Elle ouvre la feuille Premium, qui
+/// (« Voir ta courbe »), en verre orange. Elle ouvre la feuille Premium, qui
 /// grandit depuis elle ; `onUnlock` permet une navigation à la charge de
 /// l'appelant.
 struct PremiumPastille: View {
@@ -197,8 +197,8 @@ struct PremiumPastille: View {
     }
 }
 
-// MARK: - Action principale d'une feuille Premium (verre vert, 54 pt)
-/// « Essayer 7 jours gratuits », « Voir l'offre » : le verre vert de l'action
+// MARK: - Action principale d'une feuille Premium (verre orange, 54 pt)
+/// « Essayer 7 jours gratuits », « Voir l'offre » : le verre orange de l'action
 /// principale, à la hauteur d'une feuille (54 pt), traversé par un reflet
 /// toutes les 3,2 s. Le reflet passe SOUS le texte, comme sur la maquette.
 struct PremiumAction: View {
@@ -318,7 +318,7 @@ private struct PremiumTeaseTile: View {
     }
 }
 
-/// Sortie de l'écrin : un lien vert, pas un CTA pleine largeur (le paywall
+/// Sortie de l'écrin : un lien orange, pas un CTA pleine largeur (le paywall
 /// vit dans Réglages ; la porte n'est qu'un lien vers lui).
 private struct PremiumTeaseButton: View {
     let title: String
@@ -401,7 +401,7 @@ struct PremiumTeaseCard: View {
 ///
 /// Présentation « variante B » (18 août 2026) : la porte pleine largeur porte
 /// l'écrin premium (dégradé violet, kicker, badge, CTA kiwi). La variante
-/// compacte est une capsule de verre vert : elle sert de bouton de mur de
+/// compacte est une capsule de verre orange : elle sert de bouton de mur de
 /// quota, pas d'écrin de teasing. Dans les deux cas, la feuille Premium
 /// grandit depuis la porte (iOS 18 et plus).
 struct UnlockDoor: View {
@@ -476,7 +476,7 @@ struct UnlockDoor: View {
         .feuillePremium(isPresented: $showPaywall, source: zone.isEmpty ? "premium_gate" : zone)
     }
 
-    /// Mur de quota : capsule de verre vert, l'action principale.
+    /// Mur de quota : capsule de verre orange, l'action principale.
     private var compactDoor: some View {
         Button {
             ouvrir()

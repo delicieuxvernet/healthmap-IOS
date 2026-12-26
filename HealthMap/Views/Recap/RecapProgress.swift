@@ -93,17 +93,16 @@ final class RecapProgress: ObservableObject {
 
     // MARK: - Pause
 
-    func mettreEnPause() {
-        guard !enPause else { return }
-        enPause = true
-        arreterMinuteur()
-    }
-
-    func reprendre() {
-        guard enPause else { return }
-        enPause = false
-        // On reprend là où on en était, pas au début du slide.
-        relancerMinuteur(depuis: avancee)
+    /// La vue dit s'il faut attendre (doigt posé, feuille ouverte, app en
+    /// arrière-plan) ; on reprend là où on en était, pas au début du slide.
+    func definirPause(_ pause: Bool) {
+        guard enPause != pause else { return }
+        enPause = pause
+        if pause {
+            arreterMinuteur()
+        } else if !terminee {
+            relancerMinuteur(depuis: avancee)
+        }
     }
 
     // MARK: - Minuteur
@@ -122,6 +121,9 @@ final class RecapProgress: ObservableObject {
             avancee = 1
             return
         }
+        // En pause, changer de slide ne relance rien : la lecture repartira
+        // avec `definirPause(false)`.
+        guard !enPause else { return }
 
         let pas = 1.0 / Self.pasParSeconde
         let increment = pas / duree

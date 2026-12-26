@@ -129,7 +129,7 @@ struct ApportV2DetailSheet: View {
 
     private var couleurStatut: Color {
         switch statut {
-        case .couvre: return .dsAccent
+        case .couvre: return .dsCouvert
         case .aRenforcer: return .dsARenforcer
         case .aCombler: return .dsACombler
         case .neutre: return Color.dsStatut(pct)
@@ -237,26 +237,10 @@ struct ApportV2DetailSheet: View {
                     }
                 }
 
-                if !parEtude, aDesGestes {
-                    FicheBloc(titre: "Ce que tu peux faire, dès aujourd'hui", rang: 2) {
-                        if premium {
-                            gestesCarte(gestes)
-                        } else {
-                            // Gratuit : les causes restent en clair, les gestes sont
-                            // floutés ; la porte est épinglée en bas de la feuille.
-                            GatedOverlay(intensity: .teaser) { gestesCarte(gestes) }
-                        }
-                    }
-                }
+                if etude == nil { reponsesBloc }
 
-                if !parEtude, !aliments.isEmpty {
-                    FicheBloc(titre: "Où le trouver", rang: 3) {
-                        if premium {
-                            alimentsPastilles
-                        } else {
-                            GatedOverlay(intensity: .teaser) { alimentsPastilles }
-                        }
-                    }
+                if !parEtude {
+                    conseilsSansEtude(gestes, aDesGestes: aDesGestes, premium: premium)
                 }
 
                 enSavoirPlusBloc(detail)
@@ -296,6 +280,32 @@ struct ApportV2DetailSheet: View {
         }
     }
 
+    /// Les gestes et les aliments du bilan, quand l'étude n'en a pas.
+    @ViewBuilder
+    private func conseilsSansEtude(_ gestes: [LectureApport.Geste], aDesGestes: Bool, premium: Bool) -> some View {
+        if aDesGestes {
+            FicheBloc(titre: "Ce que tu peux faire, dès aujourd'hui", rang: 2) {
+                if premium {
+                    gestesCarte(gestes)
+                } else {
+                    // Gratuit : les causes restent en clair, les gestes sont
+                    // floutés ; la porte est épinglée en bas de la feuille.
+                    GatedOverlay(intensity: .teaser) { gestesCarte(gestes) }
+                }
+            }
+        }
+
+        if !aliments.isEmpty {
+            FicheBloc(titre: "Où le trouver", rang: 3) {
+                if premium {
+                    alimentsPastilles
+                } else {
+                    GatedOverlay(intensity: .teaser) { alimentsPastilles }
+                }
+            }
+        }
+    }
+
     // MARK: L'étude du profil (maquette validée le 23 déc. 2026)
 
     private func verdictEtude(_ etude: EtudeApport, detail: DetailApport, gestes: [GesteEtude]) -> some View {
@@ -317,7 +327,8 @@ struct ApportV2DetailSheet: View {
     private func blocsEtude(_ etude: EtudeApport, gestes: [GesteEtude], avis: String?, premium: Bool) -> some View {
         if let estimation { provenanceLigne(estimation) }
 
-        let facteurs = (etude.facteurs ?? []).filter { !$0.id.isEmpty }
+        // Les causes de l'étude, puis les réponses qui ont compté en plus.
+        let facteurs = LectureEtude.causes(etude, preuves: apport.preuves)
         if !facteurs.isEmpty {
             FicheBloc(titre: "Ce qui joue chez toi", rang: 1) {
                 CausesEtudeCarte(facteurs: facteurs, visible: rempli)
@@ -346,6 +357,19 @@ struct ApportV2DetailSheet: View {
         if let estimation { fiabiliteBloc(estimation) }
         priseDeSangBloc
         sourcesBloc
+    }
+
+    /// Sans étude, les réponses du questionnaire qui ont compté et leur source.
+    /// Rien tant que le bilan n'en envoie pas.
+    @ViewBuilder
+    private var reponsesBloc: some View {
+        let reponses = LectureEtude.causes(nil, preuves: apport.preuves)
+        if !reponses.isEmpty {
+            let aLire = reponses.contains { LectureEtude.aLire($0) }
+            FicheBloc(titre: "Tes réponses qui ont compté", note: aLire ? "touche pour comprendre" : nil, rang: 1) {
+                CausesEtudeCarte(facteurs: reponses, visible: rempli)
+            }
+        }
     }
 
     private func gestesEtudeCarte(_ gestes: [GesteEtude]) -> some View {

@@ -9,8 +9,9 @@ import UIKit
 // Deux garde-fous non négociables :
 //  · elle ne doit JAMAIS bloquer le parcours. Une analyse inexploitable donne
 //    une séquence vide, et l'appelant enchaîne directement sur le Bilan.
-//  · une alternative « Voir en liste » est toujours accessible. Certains
-//    détestent les stories, et c'est aussi le filet si une animation coince.
+//  · on en sort d'un toucher (la croix, toujours là, sans confirmation : le
+//    récap se rejoue depuis les Réglages), et « Voir en liste » est toujours
+//    accessible pour qui déteste les stories.
 //
 // Verre liquide (2 octobre 2026) : la chorégraphie ne bouge pas. Le fond est
 // le fond de verre (teinte kiwi), la croix un rond de verre clair, les
@@ -22,15 +23,19 @@ struct RecapView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Sous VoiceOver, plus d'avance automatique : la personne passe d'un
-    /// slide à l'autre par les actions de la barre de progression.
+    /// slide à l'autre par « Continuer » ou les actions de la barre.
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var subscriptionService = SubscriptionService.shared
     @StateObject private var progression = RecapProgress()
 
     @State private var afficheListe = false
-    @State private var afficheSortie = false
     @State private var affichePaywall = false
     @State private var imageAPartager: RecapImagePartage?
+    /// Se remet à faux d'elle-même au lever du doigt ou si le défilement prend
+    /// la main : la lecture ne reste jamais suspendue pour rien.
+    @GestureState private var doigtPose = false
+    @State private var pauseDemandee = false
     @State private var debutSlide = Date()
 
     /// Part de l'écran, à GAUCHE, qui revient en arrière. Les 60 % restants
@@ -38,20 +43,31 @@ struct RecapView: View {
     /// défaut doit être celui qui fait avancer.
     private static let partRetour: CGFloat = 0.4
 
+    /// Tout ce qui suspend la lecture, lu d'un coup. Avant la 2.2.0 chaque
+    /// source mettait en pause et relançait de son côté : la fenêtre d'achat
+    /// d'Apple passait l'app en arrière-plan puis au premier plan, et le récap
+    /// repartait derrière l'offre.
+    private var enAttente: Bool {
+        doigtPose || pauseDemandee || afficheListe || affichePaywall
+            || imageAPartager != nil || scenePhase != .active
+    }
+
+    /// Le slide courant. Un abonnement pris en cours de route l'ouvre sur
+    /// place : on ne laisse pas « Réservé à Premium » à qui vient de payer.
+    private var slideAffiche: RecapSlide? {
+        progression.slideCourant.map { subscriptionService.isPremium ? $0.deverrouille : $0 }
+    }
+
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                WarmBackground().ignoresSafeArea()
+        ZStack {
+            WarmBackground().ignoresSafeArea()
 
-                VStack(spacing: Theme.spacingSM) {
-                    entete
-
-                    contenu(hauteur: geo.size.height, largeur: geo.size.width)
-
-                    piedDePage
-                }
-                .padding(.top, Theme.spacingSM)
+            VStack(spacing: 8) {
+                entete
+                contenu
+                piedDePage
             }
+            .padding(.top, 8)
         }
         .onAppear {
             progression.demarrer(slides: slides, animationsReduites: reduceMotion, avanceAuto: !voiceOver)
@@ -60,10 +76,13 @@ struct RecapView: View {
                 "slides": slides.count,
             ])
         }
+        .onDisappear { progression.arreter() }
         .onChange(of: voiceOver) { _, actif in
             progression.definirAvanceAuto(!actif)
         }
-        .onDisappear { progression.arreter() }
+        .onChange(of: enAttente, initial: true) { _, attend in
+            progression.definirPause(attend)
+        }
         .onChange(of: progression.index) { ancien, _ in
             journaliserSlide(quitte: ancien)
             debutSlide = Date()
@@ -76,20 +95,8 @@ struct RecapView: View {
             ])
             terminer()
         }
-        // Passage en arrière-plan : on suspend, sinon la séquence défile dans le
-        // vide et l'utilisateur revient trois slides plus loin.
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { progression.reprendre() } else { progression.mettreEnPause() }
-        }
-        // Une feuille par-dessus (paywall, liste) suspend aussi.
-        .onChange(of: affichePaywall) { _, ouvert in
-            ouvert ? progression.mettreEnPause() : progression.reprendre()
-        }
-        .onChange(of: afficheListe) { _, ouvert in
-            ouvert ? progression.mettreEnPause() : progression.reprendre()
-        }
         .sheet(isPresented: $afficheListe) {
-            RecapListeView(slides: slides, onDeverrouiller: { affichePaywall = true })
+            RecapListeView(slides: slides, onTerminer: terminer)
                 .verreFeuille()
         }
         .sheet(isPresented: $affichePaywall) {
@@ -97,11 +104,6 @@ struct RecapView: View {
         }
         .sheet(item: $imageAPartager) { partage in
             RecapPartageSheet(image: partage.image)
-        }
-        .confirmationDialog("Quitter ton bilan ?", isPresented: $afficheSortie, titleVisibility: .visible) {
-            Button("Voir en liste") { afficheListe = true }
-            Button("Aller à mon bilan") { terminer() }
-            Button("Reprendre", role: .cancel) { progression.reprendre() }
         }
         // Plancher `.large` comme partout dans l'app, sans plafond : le slide
         // défile, il peut grandir.
@@ -113,60 +115,56 @@ struct RecapView: View {
     /// Le slide courant, avec les gestes du modèle stories posés SUR LUI (pas
     /// en surcouche) : un bouton du slide reste ainsi prioritaire sur le tap
     /// « suivant », puisqu'il est plus profond dans la hiérarchie.
-    private func contenu(hauteur: CGFloat, largeur: CGFloat) -> some View {
-        ScrollView {
-            if let slide = progression.slideCourant {
-                RecapSlideView(
-                    slide: slide,
-                    onDeverrouiller: { ouvrirPaywall(depuis: slide) },
-                    onPartager: partager,
-                    onTerminer: terminer
-                )
-                .padding(.vertical, Theme.spacingLG)
-                .frame(maxWidth: .infinity, minHeight: max(hauteur - 200, 200), alignment: .leading)
-                .contentShape(Rectangle())
-                // L'identité par slide force SwiftUI à remonter la vue à chaque
-                // transition — sans ça les animations d'entrée ne rejouent pas
-                // et le slide apparaît déjà terminé.
+    private var contenu: some View {
+        GeometryReader { geo in
+            if let slide = slideAffiche {
+                ScrollView {
+                    RecapSlideView(
+                        slide: slide,
+                        onDeverrouiller: { ouvrirPaywall(depuis: slide) },
+                        onPartager: partager,
+                        onTerminer: terminer
+                    )
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture(coordinateSpace: .local) { point in
+                        if point.x < geo.size.width * Self.partRetour {
+                            progression.precedent()
+                        } else {
+                            progression.suivant()
+                        }
+                    }
+                    // Garder le doigt posé suspend la lecture.
+                    .gesture(
+                        LongPressGesture(minimumDuration: 0.25)
+                            .sequenced(before: DragGesture(minimumDistance: 0))
+                            .updating($doigtPose) { valeur, pose, _ in
+                                if case .second(true, _) = valeur { pose = true }
+                            }
+                    )
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                // L'identité par slide remonte la vue à chaque transition :
+                // les entrées rejouent, et un slide long lu jusqu'en bas ne
+                // laisse pas le suivant commencer au milieu.
                 .id(slide.id)
                 .transition(transitionSlide)
-                .onTapGesture(coordinateSpace: .local) { point in
-                    if point.x < largeur * Self.partRetour {
-                        progression.precedent()
-                    } else {
-                        progression.suivant()
-                    }
-                }
-                .onLongPressGesture(minimumDuration: 0.25) {
-                    progression.mettreEnPause()
-                } onPressingChanged: { presse in
-                    if presse { progression.mettreEnPause() } else { progression.reprendre() }
-                }
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 60)
-                        .onEnded { valeur in
-                            guard valeur.translation.height > 60,
-                                  abs(valeur.translation.width) < 60 else { return }
-                            progression.mettreEnPause()
-                            afficheSortie = true
-                        }
-                )
             }
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .animation(reduceMotion ? .none : .kiwiSoft, value: progression.index)
+        .animation(reduceMotion ? nil : Animation.kiwiSoft, value: progression.index)
     }
 
     // MARK: - Chrome
 
     private var entete: some View {
-        VStack(spacing: Theme.spacingSM) {
+        VStack(spacing: 8) {
             RecapProgressBar(
                 total: progression.nombreDeSlides,
                 index: progression.index,
                 avancee: progression.avancee
             )
-            .padding(.horizontal, Theme.spacingMD)
+            .padding(.horizontal, 16)
             // Les gestes du slide (toucher à gauche ou à droite, appui long)
             // n'existent pas sous VoiceOver : ils passent ici, en actions
             // nommées et en balayage haut / bas.
@@ -178,39 +176,25 @@ struct RecapView: View {
                 }
             }
             .accessibilityActions {
-                Button("Slide suivant") { progression.suivant() }
-                Button("Slide précédent") { progression.precedent() }
+                Button("Écran suivant") { progression.suivant() }
+                Button("Écran précédent") { progression.precedent() }
                 if !voiceOver {
-                    Button(progression.enPause ? "Reprendre" : "Mettre en pause") {
-                        progression.enPause ? progression.reprendre() : progression.mettreEnPause()
+                    Button(pauseDemandee ? "Reprendre" : "Mettre en pause") {
+                        pauseDemandee.toggle()
                     }
                 }
             }
 
-            HStack {
-                Button {
-                    progression.mettreEnPause()
-                    afficheSortie = true
-                } label: {
-                    // Rond de verre clair de 36 pt, cible de 44 pt.
-                    Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Verre.iconeNeutre)
-                        .frame(width: 36, height: 36)
-                        .verreClair(Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.dsPress)
-                .accessibilityLabel("Fermer le bilan animé")
+            HStack(spacing: 4) {
+                rond("xmark", "Fermer le bilan animé", action: terminer)
+                rond("list.bullet", "Voir en liste") { afficheListe = true }
 
-                Spacer()
+                Spacer(minLength: 0)
 
-                // « Passer » n'apparaît qu'à partir du 2e slide : proposer de
-                // sauter avant d'avoir rien montré, c'est inviter à partir. Et
-                // il mène à l'offre, jamais au tableau de bord — sauter la
-                // lecture ne doit pas faire sauter la proposition.
-                if progression.index >= 1 && !progression.terminee {
+                // « Passer » mène à l'offre, jamais au tableau de bord : sauter
+                // la lecture ne doit pas faire sauter la proposition. Il
+                // disparaît sur le dernier écran, où il ne menait nulle part.
+                if progression.index >= 1 && progression.index < progression.nombreDeSlides - 1 {
                     Button {
                         AnalyticsService.shared.track(.recapSkipped, properties: [
                             "index": progression.index,
@@ -219,41 +203,71 @@ struct RecapView: View {
                         progression.allerALOffre()
                     } label: {
                         Text("Passer")
-                            .dsPolice(14, .medium)
-                            .foregroundStyle(Color.dsSecondaire)
-                            .frame(height: 44)
-                            .padding(.horizontal, Theme.spacingSM)
+                            .font(.dsSousTitreFort)
+                            .foregroundStyle(Color.dsAccent)
+                            .frame(minWidth: DS.cibleTactile, minHeight: DS.cibleTactile)
+                            .padding(.horizontal, 8)
                             .contentShape(Rectangle())
                     }
+                    .buttonStyle(.dsPress)
                 }
             }
-            .padding(.horizontal, Theme.spacingSM)
+            .padding(.horizontal, 8)
         }
+        // Tirer le haut de l'écran vers le bas ferme aussi. Sur le slide lui-
+        // même, ce geste se confondait avec le défilement d'un texte long.
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 40)
+                .onEnded { valeur in
+                    guard valeur.translation.height > 60,
+                          abs(valeur.translation.width) < 60 else { return }
+                    terminer()
+                }
+        )
     }
 
+    /// Rond de verre clair de 36 pt, cible de 44 pt.
+    private func rond(_ symbole: String, _ libelle: String, action: @escaping () -> Void) -> some View {
+        Button {
+            HapticService.shared.tap()
+            action()
+        } label: {
+            Image(systemName: symbole)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Verre.iconeNeutre)
+                .frame(width: 36, height: 36)
+                .verreClair(Circle())
+                .frame(width: DS.cibleTactile, height: DS.cibleTactile)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.dsPress)
+        .accessibilityLabel(libelle)
+    }
+
+    /// Avancer se voit : toucher l'écran ne se devine pas, et certains écrans
+    /// n'avancent pas seuls. Le bouton passe au second plan quand le slide
+    /// porte déjà son action (« Voir cet apport »).
     private var piedDePage: some View {
-        VStack(spacing: Theme.spacingXS) {
-            Button {
-                afficheListe = true
-            } label: {
-                Text("Voir en liste")
-                    .dsPolice(13, .medium)
-                    .underline()
-                    .foregroundStyle(Color.dsTexte)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+        VStack(spacing: 8) {
+            if let slide = slideAffiche, !slide.estLaFin {
+                if slide.estVerrouille {
+                    RecapBoutonClair(titre: "Continuer") { progression.suivant() }
+                } else {
+                    DSCapsuleButton(titre: "Continuer", hauteur: Verre.hauteurAction) { progression.suivant() }
+                }
             }
 
-            // Disclaimer permanent : l'estimation vient d'un déclaratif, jamais
-            // d'un dosage. Une ligne, en bas, sur tous les slides.
-            Text("Estimation basée sur tes déclarations. Ne remplace pas un avis médical.")
-                .dsPolice(11)
+            // Permanent : l'estimation vient d'un déclaratif, jamais d'un dosage.
+            Text("Estimation basée sur tes réponses. Ne remplace pas un avis médical.")
+                .font(.dsLegende)
+                .tracking(DSTracking.legende)
                 .foregroundStyle(Color.dsSecondaire)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, Theme.spacingLG)
         }
-        .padding(.bottom, Theme.spacingSM)
+        .padding(.horizontal, DS.marge)
+        .padding(.bottom, 8)
     }
 
     private var transitionSlide: AnyTransition {
@@ -290,25 +304,9 @@ struct RecapView: View {
         ])
     }
 
-    /// Exporte la carte en image et ouvre la feuille de partage système.
-    /// Rendue depuis la MÊME vue que celle affichée : l'image partagée est
-    /// exactement ce que l'utilisateur vient de voir.
-    @MainActor
     private func partager() {
-        guard let slide = progression.slideCourant, case .carte(let carte) = slide else { return }
-        // La carte est en verre, donc translucide : on lui pose dessous le
-        // fond de verre de l'app, figé (teinte kiwi, halos à leur position de
-        // repos), pour que l'image partagée soit bien ce qui était à l'écran.
-        let rendu = ImageRenderer(content:
-            RecapCartePartage(carte: carte, pourExport: true)
-                .frame(width: 360)
-                .padding(Theme.spacingLG)
-                .background { RecapFondPartage() }
-        )
-        rendu.scale = 3
-        guard let image = rendu.uiImage else { return }
-        imageAPartager = RecapImagePartage(image: image)
-        AnalyticsService.shared.track(.recapShared, properties: ["score": carte.score])
+        guard case .carte(let carte)? = progression.slideCourant else { return }
+        imageAPartager = RecapImagePartage(carte: carte)
     }
 }
 
@@ -334,6 +332,23 @@ private struct RecapFondPartage: View {
 private struct RecapImagePartage: Identifiable {
     let id = UUID()
     let image: UIImage
+
+    /// Rend la carte en image, depuis la MÊME vue que celle affichée : ce qui
+    /// part est exactement ce que la personne vient de voir. La carte est en
+    /// verre, donc translucide : on lui pose dessous le fond de l'app, figé.
+    @MainActor
+    init?(carte: CarteRecap) {
+        let rendu = ImageRenderer(content:
+            RecapCartePartage(carte: carte, pourExport: true)
+                .frame(width: 360)
+                .padding(24)
+                .background { RecapFondPartage() }
+        )
+        rendu.scale = 3
+        guard let image = rendu.uiImage else { return nil }
+        self.image = image
+        AnalyticsService.shared.track(.recapShared, properties: ["score": carte.score])
+    }
 }
 
 private struct RecapPartageSheet: UIViewControllerRepresentable {
@@ -350,27 +365,35 @@ private struct RecapPartageSheet: UIViewControllerRepresentable {
 
 /// Le même contenu, en scroll statique. Accessible à tout moment : c'est
 /// l'alternative pour qui déteste les stories, et le filet en cas de bug
-/// d'animation.
+/// d'animation. L'offre et le partage s'ouvrent d'ICI : demandés à la vue du
+/// dessous, déjà couverte par cette feuille, ils ne s'ouvraient jamais.
 struct RecapListeView: View {
     let slides: [RecapSlide]
-    let onDeverrouiller: () -> Void
+    let onTerminer: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var subscriptionService = SubscriptionService.shared
+    @State private var affichePaywall = false
+    @State private var imageAPartager: RecapImagePartage?
+
+    private var slidesAffiches: [RecapSlide] {
+        subscriptionService.isPremium ? slides.map(\.deverrouille) : slides
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.spacingXL) {
-                    ForEach(slides) { slide in
+                LazyVStack(alignment: .leading, spacing: 40) {
+                    ForEach(slidesAffiches) { slide in
                         RecapSlideView(
                             slide: slide,
-                            onDeverrouiller: onDeverrouiller,
-                            onPartager: {},
-                            onTerminer: { dismiss() }
+                            onDeverrouiller: { affichePaywall = true },
+                            onPartager: { partager(slide) },
+                            onTerminer: onTerminer
                         )
                     }
                 }
-                .padding(.vertical, Theme.spacingLG)
+                .padding(.vertical, 24)
             }
             // Plus d'aplat : la feuille porte le verre (`.verreFeuille()`,
             // posé par `RecapView` qui la présente).
@@ -379,9 +402,21 @@ struct RecapListeView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Fermer") { dismiss() }
+                        .foregroundStyle(Color.dsAccent)
                 }
             }
         }
+        .sheet(isPresented: $affichePaywall) {
+            PaywallView(source: "recap")
+        }
+        .sheet(item: $imageAPartager) { partage in
+            RecapPartageSheet(image: partage.image)
+        }
         .dynamicTypeSize(DynamicTypeSize.large...)
+    }
+
+    private func partager(_ slide: RecapSlide) {
+        guard case .carte(let carte) = slide else { return }
+        imageAPartager = RecapImagePartage(carte: carte)
     }
 }

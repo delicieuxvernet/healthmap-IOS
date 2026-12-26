@@ -88,10 +88,10 @@ struct PlanGraph: Equatable {
         switch noeud.genre {
         case .apport:
             let etat = noeud.statut == .peuPrecise ? "À affiner" : noeud.score.map { "À \($0) %" }
-            let touche = symptomes > 0 ? "touche \(Self.compte(symptomes, "symptôme"))" : nil
+            let touche = symptomes > 0 ? "lié à \(Self.compte(symptomes, "symptôme"))" : nil
             return [etat, touche].compactMap { $0 }.joined(separator: " · ")
         case .symptome:
-            return apports.isEmpty ? "Relié à ton objectif" : "\(Self.compte(apports.count, "apport")) en cause"
+            return apports.isEmpty ? "Relié à ton objectif" : "Lié à \(Self.compte(apports.count, "apport"))"
         case .objectif:
             let suivis = noeud.anneau == 0 ? noeuds.filter { $0.genre == .symptome }.count : symptomes
             return suivis > 0 ? "\(Self.compte(suivis, "symptôme")) sur le chemin" : "Le centre de ton plan"
@@ -150,6 +150,11 @@ extension PlanGraph {
     static let apportsAffiches = 4
     static let habitudesAffichees = 2
 
+    private static func sansDoublon(_ sujets: [Sujet]) -> [Sujet] {
+        var vus: Set<String> = [idCentre]
+        return sujets.filter { vus.insert($0.id).inserted }
+    }
+
     /// Un score bas = un lien fort : c'est cet apport-là qui pèse en ce moment.
     static func force(pourScore score: Int) -> Int {
         score < 40 ? 3 : (score < 70 ? 2 : 1)
@@ -169,6 +174,11 @@ extension PlanGraph {
                            symptomes: [Sujet],
                            apports: [Apport],
                            registre: [String: DetailApport]) -> PlanGraph {
+        // Un sujet cité deux fois par l'analyse ne fait qu'une bulle : deux
+        // nœuds au même id se confondraient à l'écran.
+        let objectifs = sansDoublon(objectifs)
+        let pris = Set(objectifs.map(\.id))
+        let symptomes = sansDoublon(symptomes).filter { !pris.contains($0.id) }
         let centre = objectifs.first
         let secondaires = Array(objectifs.dropFirst().prefix(max(0, symptomesAffiches + 1 - min(symptomes.count, symptomesAffiches))))
         let suivis = Array(symptomes.prefix(symptomesAffiches))
@@ -311,6 +321,29 @@ extension PlanGraph {
         let y = angles.reduce(0) { $0 + sin($1 * .pi / 180) }
         guard abs(x) > 1e-9 || abs(y) > 1e-9 else { return angles[0] }
         return normaliser(atan2(y, x) * 180 / .pi)
+    }
+
+    // MARK: Le côté du nom
+
+    /// Les nœuds dont le nom se lit mieux AU-DESSUS du disque : ceux dont les
+    /// liens partent surtout vers le bas. Sinon il se pose dessous. Calculé sur
+    /// le placement de départ, pour qu'il ne change pas de côté en bougeant.
+    func nomsAuDessus() -> Set<String> {
+        var ids: Set<String> = []
+        for noeud in noeuds {
+            let ici = position(de: noeud, dans: Self.tailleDeReference)
+            var haut = 0
+            var bas = 0
+            for voisin in voisins(de: noeud.id) {
+                let la = position(de: voisin, dans: Self.tailleDeReference)
+                let dy = la.y - ici.y
+                // Un lien presque à plat passe à côté du nom, d'où qu'il parte.
+                guard abs(dy) > abs(la.x - ici.x) * 0.35 else { continue }
+                if dy > 0 { bas += 1 } else { haut += 1 }
+            }
+            if haut < bas { ids.insert(noeud.id) }
+        }
+        return ids
     }
 
     // MARK: Géométrie à l'écran

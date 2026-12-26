@@ -25,6 +25,7 @@ struct FicheRepasSheet: View {
     /// Ids des apports à renforcer du bilan (pour le constat de fin de fiche).
     let apportsARenforcer: [String]
 
+    @ObservedObject private var favoris = RepasFavorisStore.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var ligneOuverte: MealJournalRow?
@@ -176,6 +177,9 @@ struct FicheRepasSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
+            if let favori = RepasFavori(repas: journal.dayMeals.filter { $0.slot == slot }) {
+                JournalEtoile(epingle: favoris.contient(favori), nom: favori.nom) { favoris.basculer(favori) }
+            }
             DSCloseButton { dismiss() }
         }
         .accessibilityElement(children: .contain)
@@ -353,7 +357,7 @@ struct FicheRepasSheet: View {
                 }
                 // Sous le seuil, l'apport est là mais ne pèse pas : il passe au gris.
                 let presqueRien = apport.part < FicheRepas.seuilPresqueRien
-                let teinte = presqueRien ? Color(uiColor: .systemGray) : Color.nutrientColor(for: apport.id)
+                let teinte = presqueRien ? Color.dsTertiaire : Color.nutrientColor(for: apport.id)
                 let largeur: CGFloat = 80 * CGFloat(min(100, max(0, apport.part))) / 100
                 HStack(spacing: 10) {
                     Circle().fill(teinte).frame(width: 8, height: 8)

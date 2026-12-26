@@ -76,16 +76,16 @@ struct RedFlagsCardView: View {
     private var teinteCarte: Color {
         if flags.contains(where: { $0.urgency == .immediate }) { return BilanV7.statusFill }
         if flags.contains(where: { $0.urgency == .soon }) { return BilanV7.statusReinforce }
-        return Color.teinteProteines
+        return Color.dsAccentVif
     }
 
-    /// Palette v7 (couleur = sens) plutôt que les anciens tons « tout bleu » :
-    /// rouge pour l'urgent, ambre pour ce qui peut attendre, bleu pour l'info.
+    /// La couleur porte le sens : rouge pour l'urgent, jaune pour ce qui peut
+    /// attendre, l'orange de l'app pour une simple information.
     private func urgencyColor(_ urgency: RedFlag.Urgency) -> Color {
         switch urgency {
         case .immediate: return BilanV7.statusFill
         case .soon: return BilanV7.statusReinforce
-        case .routine: return Color.teinteProteines
+        case .routine: return Color.dsAccentVif
         }
     }
 
@@ -93,9 +93,9 @@ struct RedFlagsCardView: View {
     /// verre (l'ambre plein ne tient pas le contraste en petit corps).
     private func urgencyInk(_ urgency: RedFlag.Urgency) -> Color {
         switch urgency {
-        case .immediate: return BilanV7.statusFill
+        case .immediate: return Color.dsAComblerTexte
         case .soon: return Color.dsARenforcerTexte
-        case .routine: return Color.teinteProteinesTexte
+        case .routine: return Color.dsAccent
         }
     }
 

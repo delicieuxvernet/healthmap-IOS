@@ -30,8 +30,8 @@ struct BilanTitre: View {
     var body: some View {
         VStack(alignment: centre ? .center : .leading, spacing: 5) {
             Text(titre)
-                .font(BilanTypo.titre)
-                .tracking(DSTracking.section)
+                .font(centre ? Font.dsGrandTitre : BilanTypo.titre)
+                .tracking(centre ? DSTracking.grandTitre : DSTracking.section)
                 .foregroundStyle(Color.dsTexte)
                 .multilineTextAlignment(centre ? .center : .leading)
                 .fixedSize(horizontal: false, vertical: true)

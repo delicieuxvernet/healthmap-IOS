@@ -714,7 +714,7 @@ struct PaywallView: View {
                 Link("Conditions d'utilisation", destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
                 Text("\u{00B7}")
                     .foregroundStyle(Color.dsTertiaire)
-                Link("Politique de confidentialité", destination: URL(string: "https://healthmap.fr/privacy")!)
+                Link("Politique de confidentialité", destination: ReglagesLiens.confidentialite)
             }
             .font(.dsLegende)
             .foregroundStyle(Color.dsSecondaire)
