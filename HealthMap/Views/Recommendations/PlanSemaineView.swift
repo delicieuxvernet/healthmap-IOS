@@ -66,6 +66,7 @@ struct PlanSemaineView: View {
             .containerRelativeFrame(.horizontal, alignment: .leading)
         }
         .scrollIndicators(.hidden)
+        .signaleSesFeuilles("plan", ouverte: recette != nil || montrePremium)
         .sheet(item: $recette) { PlanFicheRecette(idee: $0) }
         // Tenue par la page, pas par le rappel : il disparaît dès l'achat fait.
         .sheet(isPresented: $montrePremium) {

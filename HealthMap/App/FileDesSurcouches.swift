@@ -250,5 +250,58 @@ struct VeilleurDeSaisie: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onChange(of: activite.saisieEnCours) { _, _ in onChange() }
+            .onChange(of: activite.feuillesDesOnglets) { _, _ in onChange() }
+    }
+}
+
+extension View {
+    /// À poser sur la page d'un onglet qui présente ses propres feuilles : la
+    /// file sait alors que l'écran est pris, et garde ses fenêtres pour après.
+    func signaleSesFeuilles(_ onglet: String, ouverte: Bool) -> some View {
+        modifier(SignalDeFeuille(onglet: onglet, ouverte: ouverte))
+    }
+}
+
+private struct SignalDeFeuille: ViewModifier {
+    @Environment(ActiviteJournal.self) private var activite: ActiviteJournal?
+    let onglet: String
+    let ouverte: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: ouverte, initial: true) { _, ouverte in noter(ouverte) }
+            .onDisappear { noter(false) }
+    }
+
+    private func noter(_ ouverte: Bool) {
+        guard let activite, activite.feuillesDesOnglets.contains(onglet) != ouverte else { return }
+        if ouverte {
+            activite.feuillesDesOnglets.insert(onglet)
+        } else {
+            activite.feuillesDesOnglets.remove(onglet)
+        }
+    }
+}
+
+// MARK: - Le rappel du soir
+
+extension Notification.Name {
+    /// Le rappel « Comment tu te sens » vient d'être touché.
+    static let kiwioOuvrirPointDuJour = Notification.Name("kiwio.ouvrirPointDuJour")
+}
+
+/// Toucher le rappel du soir ouvre la question du jour. Au lancement à froid,
+/// les symptômes se lisent après l'arrivée sur l'onglet : la demande attend un
+/// peu, puis s'oublie, pour ne jamais surgir plus tard.
+@MainActor
+enum DemandeDePoint {
+    static let validite: TimeInterval = 30
+    private static var posee: Date?
+
+    static func poser(a maintenant: Date = Date()) { posee = maintenant }
+    static func oublier() { posee = nil }
+    static func attend(a maintenant: Date = Date()) -> Bool {
+        guard let posee else { return false }
+        return maintenant.timeIntervalSince(posee) < validite
     }
 }

@@ -122,11 +122,20 @@ struct ProjectionEtude: Codable, Hashable {
 }
 
 extension AIAnalysisV2 {
-    /// Un bilan enregistré avant l'étude du profil. Le serveur l'y joint sans
-    /// rappeler l'IA, à condition que le format soit le sien : pour un format
-    /// plus ancien il referait tout, on garde alors le bilan tel qu'il est.
+    /// L'étude la plus ancienne que l'app accepte sans la redemander. Celle du
+    /// 26 décembre 2026 apporte les garde-fous (allergie, grossesse, traitement).
+    static let etudeMinimale = "2026-12-26.1"
+
+    /// Les formats que le serveur relit sans rappeler l'IA. Pour un autre, il
+    /// referait tout : on garde alors le bilan tel qu'il est.
+    private static let formatsRelus: Set<String> = ["v2.0", "v2.1"]
+
+    /// Un bilan enregistré sans l'étude du profil, ou avec une étude d'avant les
+    /// garde-fous actuels : le serveur le met à jour gratuitement.
     var attendSonEtude: Bool {
-        etude == nil && meta?.schemaVersion == "v2.0"
+        guard let format = meta?.schemaVersion, Self.formatsRelus.contains(format) else { return false }
+        guard let version = etude?.version else { return true }
+        return version.compare(Self.etudeMinimale, options: .numeric) == .orderedAscending
     }
 }
 

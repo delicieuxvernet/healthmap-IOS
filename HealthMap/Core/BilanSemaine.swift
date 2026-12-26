@@ -131,7 +131,9 @@ enum BilanSemaineRegle {
         if let dernier, let fin = date(dernier.periode.fin) {
             let ecart = calendrier.dateComponents([.day], from: calendrier.startOfDay(for: fin),
                                                   to: calendrier.startOfDay(for: maintenant)).day ?? 0
-            if ecart < joursEntreDeuxBilans { return .pret(dernier) }
+            // Un jour d'avance reste possible (voyage vers l'ouest) ; au-delà,
+            // l'horloge a menti : le bilan ne reste pas « prêt » pour toujours.
+            if (-1..<joursEntreDeuxBilans).contains(ecart) { return .pret(dernier) }
         }
         if repas >= repasMinimum, jours >= joursMinimum { return .aPreparer(repas: repas) }
         return .enCours(repas: repas)
@@ -141,7 +143,8 @@ enum BilanSemaineRegle {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
+        // Suit le fuseau du téléphone, même s'il change en cours de route.
+        f.timeZone = .autoupdatingCurrent
         f.dateFormat = "yyyy-MM-dd"
         return f
     }()
