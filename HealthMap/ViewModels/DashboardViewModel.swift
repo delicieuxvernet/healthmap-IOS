@@ -306,7 +306,8 @@ final class DashboardViewModel: ObservableObject {
         }
         // Priority 2: First deficiency solution
         if let def = deficiencies.first, let sol = def.solution?.action {
-            return (titre: sol, description: "Pour ameliorer ton \(def.label)")
+            let nom = NutrientID(rawValue: def.id).map { PistesBilan.nomCourant($0) } ?? def.label
+            return (titre: sol, description: "Pour ton apport en \(nom)")
         }
         return nil
     }
