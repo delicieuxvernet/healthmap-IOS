@@ -95,4 +95,57 @@ final class Journal220Tests: XCTestCase {
         let base = repas("r", .lunch, [aliment("Riz", kcal: 200, grammes: nil)])
         XCTAssertNil(MealJournalViewModel.avec(MealJournalRow(record: base, itemIndex: 0), grammes: 150))
     }
+
+    // MARK: Repas favoris
+
+    func testLeMemeRepasNoteDeuxFoisEstLeMemeFavori() {
+        let lundi = RepasFavori(repas: [repas("a", .lunch, [aliment("Riz", kcal: 200), aliment("Thon", kcal: 150)])])
+        let mardi = RepasFavori(repas: [repas("b", .lunch, [aliment("Thon", kcal: 150), aliment("riz", kcal: 200)])])
+        XCTAssertNotNil(lundi)
+        XCTAssertEqual(lundi?.id, mardi?.id)
+        XCTAssertEqual(lundi?.kcal, 350)
+    }
+
+    func testUneAutreQuantiteEstUnAutreFavori() {
+        let petit = RepasFavori(repas: [repas("a", .lunch, [aliment("Riz", kcal: 200, grammes: 100)])])
+        let grand = RepasFavori(repas: [repas("b", .lunch, [aliment("Riz", kcal: 400, grammes: 200)])])
+        XCTAssertNotEqual(petit?.id, grand?.id)
+    }
+
+    func testUnRepasSansDetailSEpingleEntier() {
+        let ancien = Repas(id: "x", consumedAt: Date(), slot: .dinner,
+                           items: [Aliment(name: "Lasagnes")],
+                           macros: MealJournalService.MealMacros(calories: 640, proteins: 30))
+        let favori = RepasFavori(repas: [ancien])
+        XCTAssertEqual(favori?.aliments.count, 1)
+        XCTAssertEqual(favori?.aliments.first?.macros?.calories, 640)
+        XCTAssertEqual(favori?.nom, "Lasagnes")
+    }
+
+    func testRienDeNoteNeSEpinglePas() {
+        XCTAssertNil(RepasFavori(repas: []))
+    }
+
+    @MainActor
+    func testLesFavorisRestentAuCompteQuiLesAEpingles() throws {
+        let suite = "Journal220Tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let favori = try XCTUnwrap(RepasFavori(repas: [repas("a", .snack, [aliment("Yaourt", kcal: 90, fer: 2)])]))
+
+        let premier = RepasFavorisStore(defaults: defaults)
+        premier.charger(compte: "compte-a")
+        premier.basculer(favori)
+        XCTAssertTrue(premier.contient(favori))
+
+        let relu = RepasFavorisStore(defaults: defaults)
+        relu.charger(compte: "compte-b")
+        XCTAssertTrue(relu.favoris.isEmpty)
+        relu.charger(compte: "compte-a")
+        XCTAssertEqual(relu.favoris.map(\.id), [favori.id])
+        XCTAssertEqual(relu.favoris.first?.aliments.first?.micros, favori.aliments.first?.micros)
+
+        relu.basculer(favori)
+        XCTAssertTrue(relu.favoris.isEmpty)
+    }
 }

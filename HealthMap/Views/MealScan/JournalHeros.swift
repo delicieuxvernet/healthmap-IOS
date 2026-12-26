@@ -509,7 +509,13 @@ struct JournalRepasDuJour: View {
     let chargement: Bool
     /// L'entrée de la page est jouée : les lignes montent une à une.
     var entree: Bool = true
+    /// Les repas épinglés, par leur identifiant de favori.
+    let favoris: Set<String>
+    /// Ce qui était noté hier au moment en cours.
+    let hier: RepasDuCreneau?
     let onOuvrir: (MealJournalService.MealSlot) -> Void
+    let onEtoile: (RepasFavori) -> Void
+    let onHier: (RepasFavori) -> Void
 
     @State private var toutVoir = false
     @Environment(\.accessibilityReduceMotion) private var reduire
@@ -559,10 +565,59 @@ struct JournalRepasDuJour: View {
     @ViewBuilder
     private func rangee(_ ligne: Ligne) -> some View {
         if let note = ligne.repas {
-            JournalRangeeRepas(repas: note, enCours: ligne.slot == enCours) { onOuvrir(ligne.slot) }
+            HStack(spacing: 0) {
+                JournalRangeeRepas(repas: note, enCours: ligne.slot == enCours) { onOuvrir(ligne.slot) }
+                if let favori = RepasFavori(repas: note.saisies) {
+                    JournalEtoile(epingle: favoris.contains(favori.id), nom: note.nom) { onEtoile(favori) }
+                        .padding(.trailing, 8)
+                }
+            }
         } else {
             JournalRangeeVide(slot: ligne.slot, enCours: ligne.slot == enCours) { onOuvrir(ligne.slot) }
+            if ligne.slot == enCours, let hier, let favori = RepasFavori(repas: hier.saisies) {
+                JournalCommeHier(hier: hier) { onHier(favori) }
+            }
         }
+    }
+}
+
+/// « Comme hier » : le repas de la veille au même moment, repris d'un toucher.
+struct JournalCommeHier: View {
+    let hier: RepasDuCreneau
+    let onReprendre: () -> Void
+
+    var body: some View {
+        Button {
+            HapticService.shared.selection()
+            onReprendre()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.counterclockwise")
+                    .font(.dsSousTitreFort)
+                    .foregroundStyle(Color.dsAccent)
+                    .frame(width: 48)
+                    .accessibilityHidden(true)
+                Text("Comme hier : \(hier.nom)")
+                    .font(.dsSousTitreMoyen)
+                    .tracking(DSTracking.sousTitre)
+                    .foregroundStyle(Color.dsAccent)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("\(DS.entier(hier.kcal)) kcal")
+                    .font(.dsLegende.monospacedDigit())
+                    .foregroundStyle(Color.dsSecondaire)
+                    .fixedSize()
+            }
+            .padding(.horizontal, DS.paddingCarte)
+            .padding(.bottom, 8)
+            .frame(minHeight: DS.cibleTactile)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.dsPress)
+        .accessibilityLabel("Reprendre le repas d'hier : \(hier.nom), \(hier.kcal) kilocalories")
+        .accessibilityHint("L'ajoute à ta journée, tu peux annuler ensuite")
+        .accessibilityIdentifier("journal.commeHier")
     }
 }
 

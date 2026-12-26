@@ -49,6 +49,9 @@ struct JournalView: View {
     @ObservedObject private var gamification = GamificationService.shared
     /// Ne publie qu'aux changements d'étape : rien à payer en temps normal.
     @ObservedObject private var tutoriel = TutorielService.partage
+    @ObservedObject private var favoris = RepasFavorisStore.shared
+    /// Un favori ou le repas d'hier vient d'être remis : on peut l'annuler.
+    @State private var annulable: MealJournalService.MealRecord?
     @State private var selectedItem: PhotosPickerItem?
     /// Choix appareil photo / galerie, déclenché par « Scanner mon plat ».
     @State private var showCaptureChoice = false
@@ -274,6 +277,19 @@ struct JournalView: View {
         servirLaGratification()
     }
 
+    /// La page vient d'ajouter un repas elle-même : il se fête, ou s'annule
+    /// d'un toucher s'il a été remis d'un toucher.
+    private func saluer(_ ajout: MealJournalViewModel.NouvelAjout) {
+        let repas = ajout.repas
+        guard ajout.annulable else {
+            celebrer(repas, avant: journal.dayMeals.filter { $0.id != repas.id })
+            return
+        }
+        impulsionKcal += 1
+        signalerAjout(repas.slot, aliments: repas.items.count)
+        withAnimation(reduceMotion ? nil : Animation.kiwiVif) { annulable = repas }
+    }
+
     /// Appelé au geste, puis à la fermeture de chaque feuille de saisie : la
     /// carte monte à la première occasion, sans délai ni attente du réseau.
     /// Plusieurs aliments ajoutés d'affilée ne font qu'une carte.
@@ -295,6 +311,7 @@ struct JournalView: View {
     private func retirerDeLaFete(_ id: String) {
         aCelebrer?.nouveaux.removeAll { $0.id == id }
         ajoutRecent = nil
+        if annulable?.id == id { annulable = nil }
         // Le bandeau qui propose de le renvoyer est en haut de la page.
         ancreDemandee = .haut
         if GratificationCentre.partage.courante?.id == id { GratificationCentre.partage.courante = nil }
@@ -657,8 +674,14 @@ struct JournalView: View {
         .sheet(isPresented: $porteMicros) {
             PaywallView(source: "journal_micros")
         }
-        .onReceive(journal.ajouts) { repas in
-            celebrer(repas, avant: journal.dayMeals.filter { $0.id != repas.id })
+        .onReceive(journal.ajouts) { ajout in saluer(ajout) }
+        // Dix secondes pour changer d'avis ; le repas reste retirable ensuite
+        // depuis sa fiche.
+        .task(id: annulable?.id) {
+            guard annulable != nil else { return }
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : Animation.kiwiVif) { annulable = nil }
         }
         .onReceive(journal.ajoutsRates) { id in retirerDeLaFete(id) }
         // Un widget a demandé un geste du Journal (dicter, photographier, un
@@ -1017,6 +1040,7 @@ struct JournalView: View {
                 pastilles
                     .padding(.top, DS.interCarte)
                 repasDuJour
+                favorisSection
                 suiteDuJournal
             }
 
@@ -1046,10 +1070,12 @@ struct JournalView: View {
         .onChange(of: journal.selectedDay) { _, _ in
             effacementAjout?.cancel()
             ajoutRecent = nil
+            annulable = nil
             bilanDeplie = false
             rejouerEntree(apres: .milliseconds(40))
         }
         .task {
+            favoris.charger()
             await journal.load()
             journalCharge = true
             // Énergie active du jour (Apple Santé) pour élargir le budget.
@@ -1396,8 +1422,43 @@ struct JournalView: View {
             // montrer des moments faussement vides.
             chargement: etatDuHeros == .chargement,
             entree: entree,
-            onOuvrir: { slot in repasOuvert = slot }
+            favoris: Set(favoris.favoris.map(\.id)),
+            hier: isTodaySelected ? journal.laVeille(creneau) : nil,
+            onOuvrir: { slot in repasOuvert = slot },
+            onEtoile: { favori in
+                withAnimation(reduceMotion ? nil : Animation.kiwiVif) { favoris.basculer(favori) }
+            },
+            onHier: { favori in reprendre(favori) }
         )
+    }
+
+    /// Les repas épinglés, puis de quoi annuler : dessous, pour ne pas décaler
+    /// la rangée qu'on vient de toucher.
+    @ViewBuilder
+    private var favorisSection: some View {
+        if isTodaySelected, !favoris.favoris.isEmpty {
+            JournalFavorisRangee(
+                favoris: favoris.favoris,
+                creneau: creneau,
+                onAjouter: { favori in reprendre(favori) },
+                onRetirer: { favori in
+                    withAnimation(reduceMotion ? nil : Animation.kiwiVif) { favoris.basculer(favori) }
+                }
+            )
+        }
+        if let repas = annulable {
+            JournalAjoutAnnulable(repas: repas) {
+                journal.annuler(repas)
+                ajoutRecent = nil
+                withAnimation(reduceMotion ? nil : Animation.kiwiVif) { annulable = nil }
+            }
+            .padding(.top, DS.interCarte)
+            .transition(.opacity)
+        }
+    }
+
+    private func reprendre(_ favori: RepasFavori) {
+        journal.ajouterRepas(favori.aliments, slot: creneau, annulable: true)
     }
 
     // MARK: - Saisie (sur la page)
