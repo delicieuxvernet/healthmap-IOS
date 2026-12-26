@@ -41,8 +41,12 @@ struct PlanOption: Identifiable, Equatable {
 enum TexteAchat {
     static func titre(essai: String?) -> String {
         guard let essai else { return "Continuer" }
-        let accord = essai.hasPrefix("1 ") ? "gratuit" : "gratuits"
-        return "Essayer \(essai) \(accord)"
+        return "Essayer \(gratuit(essai))"
+    }
+
+    /// « 7 jours gratuits », « 1 mois gratuit » : un seul endroit accorde.
+    static func gratuit(_ essai: String) -> String {
+        "\(essai) \(essai.hasPrefix("1 ") ? "gratuit" : "gratuits")"
     }
 
     static func prix(_ prix: String, periode: String, essai: String?) -> String {
@@ -529,7 +533,7 @@ struct PaywallView: View {
                     plan: weekly,
                     title: "Hebdomadaire",
                     detail: shortDetail(weekly),
-                    badge: trialLabel(for: weekly).map { "\($0) gratuits" }
+                    badge: trialLabel(for: weekly).map(TexteAchat.gratuit)
                 )
             }
         }
@@ -797,7 +801,7 @@ struct PaywallView: View {
     private func annualBadge(_ annual: PlanOption) -> String? {
         var parts: [String] = []
         if let trial = trialLabel(for: annual) {
-            parts.append("\(trial) gratuits")
+            parts.append(TexteAchat.gratuit(trial))
         }
         if let short = shortPlan {
             // `shortPlan` est l'hebdo par construction : 52 périodes par an.

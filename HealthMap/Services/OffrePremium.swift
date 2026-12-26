@@ -68,7 +68,7 @@ struct OffrePremium: Equatable {
         guard let remise, remise.paymentMode == .freeTrial else { return nil }
         let periode = remise.subscriptionPeriod
         switch periode.unit {
-        case .day: return "\(periode.value) jours"
+        case .day: return periode.value == 1 ? "1 jour" : "\(periode.value) jours"
         case .week: return "\(periode.value * 7) jours"
         case .month: return periode.value == 1 ? "1 mois" : "\(periode.value) mois"
         case .year: return periode.value == 1 ? "1 an" : "\(periode.value) ans"

@@ -52,7 +52,7 @@ final class DataExportService {
     }
 
     /// Ce que dit le fichier quand une partie des données manque.
-    nonisolated static let notePartielle = "Export partiel : le serveur n'a pas renvoyé toutes tes données (repas, journal, prises de sang…). Réessaie avec une connexion stable, ou écris à contact@healthmap.fr."
+    nonisolated static let notePartielle = "Export partiel : le serveur n'a pas renvoyé toutes tes données (repas, journal, prises de sang…). Réessaie avec une connexion stable, ou écris à \(ReglagesLiens.contact)."
 
     /// Le serveur liste les sections qu'il n'a pas pu lire
     /// (`export_metadata.incomplete_sections`) : complet seulement si elle est vide.
@@ -167,7 +167,7 @@ final class DataExportService {
         }
 
         // 4. Score history
-        let history = await ScoreHistoryService.shared.loadHistory(userId: userId)
+        let history = await ScoreHistoryService.shared.loadHistoryComplet(userId: userId)
         let historyExport = history.map {
             ScoreSnapshotExport(
                 date: ISO8601DateFormatter().string(from: $0.date),
@@ -234,6 +234,7 @@ final class DataExportService {
 
         let dateStr = {
             let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
             f.dateFormat = "yyyy-MM-dd"
             return f.string(from: Date())
         }()
@@ -287,9 +288,16 @@ final class DataExportService {
 
     /// Writes the export to a temp file and presents a UIActivityViewController.
     /// The temp file is cleaned up after the share sheet is dismissed.
-    func presentShareSheet(data: Data, filename: String) {
+    /// Faux si le fichier n'a pas pu être écrit ou montré : l'écran le dit.
+    func presentShareSheet(data: Data, filename: String) -> Bool {
         let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-        try? data.write(to: tempURL)
+        do {
+            // Chiffré tant que l'iPhone est verrouillé : tout le compte y est.
+            try data.write(to: tempURL, options: [.atomic, .completeFileProtection])
+        } catch {
+            AppLogger.app.report(error, context: "export write")
+            return false
+        }
 
         let activityVC = UIActivityViewController(
             activityItems: [tempURL],
@@ -307,8 +315,9 @@ final class DataExportService {
         }
 
         guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let rootVC = windowScene.windows.first?.rootViewController else {
-            return
+              let rootVC = (windowScene.keyWindow ?? windowScene.windows.first)?.rootViewController else {
+            try? FileManager.default.removeItem(at: tempURL)
+            return false
         }
 
         // Walk to the topmost presented controller (for modals/sheets)
@@ -324,6 +333,7 @@ final class DataExportService {
         }
 
         topVC.present(activityVC, animated: true)
+        return true
     }
 }
 
