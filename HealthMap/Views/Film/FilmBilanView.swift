@@ -35,6 +35,10 @@ struct FilmBilanView: View {
         _lecture = StateObject(wrappedValue: FilmLecture(film))
     }
 
+    /// Quand l'horloge s'arrête : l'image est posée et le bouton est là, même
+    /// si la dernière scène est très courte.
+    private var terme: Double { max(lecture.moteur.duree, lecture.textes.boutonEntree) + 1 }
+
     private func temps(_ date: Date) -> Double {
         acquis + (depart.map { max(0, date.timeIntervalSince($0)) } ?? 0)
     }
@@ -56,6 +60,9 @@ struct FilmBilanView: View {
         .onAppear(perform: ouvre)
         .onDisappear(perform: ferme)
         .onChange(of: phase) { _, nouvelle in
+            // Un appel ou un passage en arrière-plan coupe le geste en cours
+            // sans le finir : le doigt est oublié, sinon le film resterait figé.
+            doigtPose = nil
             nouvelle == .active ? reprends() : suspends()
         }
         .accessibilityAction(.escape) { sors(auBout: false) }
@@ -137,7 +144,7 @@ struct FilmBilanView: View {
     }
 
     private func reprends() {
-        guard depart == nil, doigtPose == nil, phase != .background, !sorti, acquis < lecture.moteur.duree + 1 else { return }
+        guard depart == nil, doigtPose == nil, phase != .background, !sorti, acquis < terme else { return }
         lecture.clips.recale()
         depart = Date()
     }
@@ -154,7 +161,7 @@ struct FilmBilanView: View {
         // Avec VoiceOver, une scène attend qu'on ait fini de l'écouter.
         if voix, courante < S.count - 1, t >= S[courante].fin - 0.4 { suspends() }
         // Au bout, l'image est posée : l'horloge s'arrête.
-        if t >= lecture.moteur.duree + 1 { suspends() }
+        if t >= terme { suspends() }
     }
 
     private func va(a i: Int) {

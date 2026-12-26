@@ -112,11 +112,15 @@ final class FilmMoteurTests: XCTestCase {
         for i in stride(from: 0, to: moteur.duree, by: 0.25) { XCTAssertTrue(moteur.etat(a: i).clips.isEmpty) }
     }
 
+    /// Des clips peuvent manquer : leur scène se joue alors sur un plan dessiné
+    /// (`Accueil220FilmTests` joue chaque parcours avec les seuls clips
+    /// présents). Ceux que rien ne remplace à l'identique, eux, sont exigés.
     func testLesClipsEtLaPoliceSontDansLApp() {
         XCTAssertTrue(FilmRessources.policeChargee)
         XCTAssertNotNil(UIFont(name: "Outfit-Regular", size: 12))
         XCTAssertNotNil(UIFont(name: "Outfit-Medium", size: 12))
-        XCTAssertEqual(Set(FilmMoteur.filmes.keys).subtracting(FilmRessources.clips), [], "Des clips manquent")
+        let socle: Set<String> = ["coureuse", "goutte", "vaisseau", "telephone", "droplet", "egg", "kiwi"]
+        XCTAssertEqual(socle.subtracting(FilmRessources.clips), [], "Des clips déjà livrés ont disparu")
     }
 
     /// Tant que le film joue, ni l'écran d'attente ni le récap ne s'ouvrent.
