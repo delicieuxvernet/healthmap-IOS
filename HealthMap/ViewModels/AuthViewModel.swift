@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Foundation
 
 @MainActor
@@ -698,6 +699,8 @@ final class AuthViewModel: ObservableObject {
             // Auth state listener (Clerk events) pousse .signedIn, qui met
             // à jour self.session via currentSession lookup.
             AnalyticsService.shared.track(.signInCompleted, properties: ["method": "google"])
+        } catch let annulation as ASWebAuthenticationSessionError where annulation.code == .canceledLogin {
+            // Fenêtre Google refermée exprès : ce n'est pas une erreur.
         } catch {
             AppLogger.auth.report(error, context: "AuthViewModel signInWithGoogle")
             errorMessage = "La connexion avec Google n'a pas abouti. Réessaie."
@@ -797,6 +800,11 @@ final class AuthViewModel: ObservableObject {
             return desc
         }
 
+        // Le réseau se reconnaît à son type : son texte suit la langue du téléphone.
+        if (error as NSError).domain == NSURLErrorDomain {
+            return "Erreur réseau. Vérifie ta connexion et réessaie."
+        }
+
         // Couche 2 : pattern-match sur les codes Clerk via le bas du message.
         // On cherche le code dans deux formes possibles :
         //   - `(code: "form_identifier_exists")` (description par défaut)
@@ -805,6 +813,18 @@ final class AuthViewModel: ObservableObject {
         let lower = raw.lowercased()
 
         let codeMatchers: [(needles: [String], message: String)] = [
+            // Les messages de Supabase. « Même mot de passe » avant « trop
+            // faible » : les deux commencent par « password should be ».
+            (["otp_expired", "token has expired or is invalid"],
+             "Ce code a expiré ou n'est pas le bon. Demande un nouveau code."),
+            (["same_password", "different from the old password"],
+             "Choisis un mot de passe différent de l'ancien."),
+            (["weak_password", "password should"],
+             "Le mot de passe ne respecte pas les règles : 8 caractères minimum, dont une majuscule, un chiffre et un caractère spécial."),
+            (["validation_failed_email", "unable to validate email", "email_address_invalid"],
+             "Cette adresse email n'a pas l'air valide. Vérifie-la."),
+            (["over_email_send_rate_limit", "for security purposes"],
+             "Un mail vient déjà de partir. Attends une minute avant d'en redemander un."),
             (["form_identifier_exists", "already registered", "already_exists",
               "that email address is taken"],
              "Un compte existe déjà avec cet email."),
@@ -838,7 +858,7 @@ final class AuthViewModel: ObservableObject {
              "Connexion annulée ou refusée."),
             (["email not confirmed"],
              "Vérifie ton email pour activer ton compte."),
-            (["network", "timeout", "could not connect"],
+            (["network", "timeout", "timed out", "could not connect"],
              "Erreur réseau. Vérifie ta connexion et réessaie."),
         ]
 

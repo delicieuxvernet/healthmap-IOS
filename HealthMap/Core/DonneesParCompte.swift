@@ -20,6 +20,9 @@ enum DonneesParCompte {
         "healthmap_rituel_perso_",
         "healthmap_favoris_marques_",
         "healthmap_repas_favoris_",
+        // Le brouillon chiffré du questionnaire : une session qui expire en
+        // route ne doit pas faire tout recommencer.
+        "healthmap_secure_questionnaire_draft_",
         "healthmap_eau_",
         "healthmap_plan_repas_",
         "healthmap_plan_checked_",
