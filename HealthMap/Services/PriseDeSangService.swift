@@ -55,6 +55,10 @@ final class PriseDeSangService {
         case pasUneAnalyse
         case aucuneValeur
         case tropLourd
+        /// L'image ou le PDF ne s'ouvre pas : rien n'est parti au serveur.
+        case fichierIllisible
+        case horsLigne
+        case sessionExpiree
         case indisponible
 
         var errorDescription: String? {
@@ -69,9 +73,40 @@ final class PriseDeSangService {
                 return "Kiwio n'a trouvé aucune valeur qu'il sait lire (vitamine D, B12, ferritine, magnésium…). Essaie avec une autre page."
             case .tropLourd:
                 return "Ce fichier est trop lourd. Essaie avec une photo de la page des résultats."
+            case .fichierIllisible:
+                return "Kiwio n'arrive pas à ouvrir ce fichier. Essaie avec une photo de la page des résultats."
+            case .horsLigne:
+                return "Pas de connexion. Ton document n'a pas été lu : réessaie quand tu as du réseau."
+            case .sessionExpiree:
+                return "Ta session a expiré. Reconnecte-toi, puis réessaie."
             case .indisponible:
-                return "La lecture n'a pas abouti. Vérifie que la photo est nette, puis réessaie."
+                return "La lecture n'a pas abouti. Vérifie que la page est nette et entière, puis réessaie."
             }
+        }
+    }
+
+    /// La réponse du serveur, traduite en message. `motif` : le code d'erreur
+    /// rendu par la fonction.
+    nonisolated static func erreur(code: Int, motif: String?) -> Erreur {
+        switch (code, motif) {
+        case (401, _): return .sessionExpiree
+        case (403, _): return .premiumRequis
+        case (429, _): return .trop
+        case (413, _): return .tropLourd
+        case (422, "pas_une_analyse"): return .pasUneAnalyse
+        case (422, _): return .aucuneValeur
+        default: return .indisponible
+        }
+    }
+
+    /// Une panne de réseau n'est pas une photo floue : on le dit.
+    nonisolated static func erreur(reseau error: Error) -> Erreur {
+        guard let url = error as? URLError else { return .indisponible }
+        switch url.code {
+        case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff:
+            return .horsLigne
+        default:
+            return .indisponible
         }
     }
 
@@ -123,21 +158,14 @@ final class PriseDeSangService {
             if case .httpError(let code, let data) = error {
                 let motif = (try? JSONDecoder().decode(CorpsErreur.self, from: data))?.error
                 AppLogger.analysis.error("analyze-blood-report \(code, privacy: .public) \(motif ?? "", privacy: .public)")
-                switch (code, motif) {
-                case (403, _): throw Erreur.premiumRequis
-                case (429, _): throw Erreur.trop
-                case (413, _): throw Erreur.tropLourd
-                case (422, "pas_une_analyse"): throw Erreur.pasUneAnalyse
-                case (422, _): throw Erreur.aucuneValeur
-                default: throw Erreur.indisponible
-                }
+                throw Self.erreur(code: code, motif: motif)
             }
             throw Erreur.indisponible
         } catch let error as Erreur {
             throw error
         } catch {
             AppLogger.analysis.error("analyze-blood-report a échoué: \(error.localizedDescription, privacy: .public)")
-            throw Erreur.indisponible
+            throw Self.erreur(reseau: error)
         }
     }
 
