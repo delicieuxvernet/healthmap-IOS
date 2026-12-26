@@ -155,3 +155,30 @@ final class Accueil220QuestionnaireTests: XCTestCase {
         XCTAssertTrue(QuestionnaireViewModel.cleDuBrouillon(compte: a).hasSuffix(a))
     }
 }
+
+/// La connexion : une adresse mal écrite se voit avant l'envoi, un refus dit la suite.
+final class Accueil220ConnexionTests: XCTestCase {
+
+    func testUneAdresseIncompleteEstVueAvantLEnvoi() {
+        for bonne in ["a@b.fr", " Marie.Dupont@Gmail.com ", "prenom+kiwio@mail.example.co.uk"] {
+            XCTAssertTrue(AdresseEmail.estValide(bonne), bonne)
+        }
+        for fausse in ["", "marie", "marie@", "@gmail.com", "marie@gmail", "marie@@gmail.com", "marie@gmail.", "marie@.com"] {
+            XCTAssertFalse(AdresseEmail.estValide(fausse), fausse)
+        }
+        XCTAssertEqual(AdresseEmail.nettoyee(" Marie.Dupont@Gmail.com\n"), "marie.dupont@gmail.com")
+    }
+
+    func testUneFauteDeFrappeConnueSeCorrigeDUnToucher() {
+        XCTAssertEqual(AdresseEmail.proposition("Marie@gmial.com"), "marie@gmail.com")
+        XCTAssertEqual(AdresseEmail.proposition("marie@orage.fr"), "marie@orange.fr")
+        XCTAssertNil(AdresseEmail.proposition("marie@gmail.com"))
+        XCTAssertNil(AdresseEmail.proposition("marie"))
+    }
+
+    func testUnRefusProposeSaSuite() {
+        XCTAssertEqual(SuiteDuRefus(apres: "Un compte existe déjà avec cet email."), .seConnecter)
+        XCTAssertEqual(SuiteDuRefus(apres: "Email ou mot de passe incorrect."), .motDePasseOublie)
+        XCTAssertEqual(SuiteDuRefus(apres: "Erreur réseau. Vérifie ta connexion et réessaie."), .aucune)
+    }
+}
