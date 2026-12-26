@@ -293,6 +293,59 @@ struct JournalHeros: View {
     }
 }
 
+// MARK: - Un repas que le serveur n'a pas pris
+
+/// Le repas est ressorti de la journée ; il n'est pas perdu : un toucher le
+/// renvoie.
+struct JournalNonEnregistres: View {
+    let repas: [MealJournalService.MealRecord]
+    let onRenvoyer: () -> Void
+    let onOublier: () -> Void
+
+    private var titre: String {
+        guard repas.count == 1, let seul = repas.first else {
+            return "\(repas.count) repas n'ont pas été enregistrés"
+        }
+        let nom = FicheRepas.resume(seul.foods)
+        return nom.isEmpty ? "Ton repas n'a pas été enregistré" : "Pas enregistré : \(nom)"
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            DSTuileIcone(icone: "wifi.exclamationmark")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(titre)
+                    .font(.dsHeadline)
+                    .tracking(DSTracking.corps)
+                    .foregroundStyle(Color.dsTexte)
+                Text("Vérifie ta connexion, puis renvoie-le.")
+                    .font(.dsSousTitre)
+                    .tracking(DSTracking.sousTitre)
+                    .foregroundStyle(Color.dsSecondaire)
+                HStack(spacing: 20) {
+                    Button("Réessayer") {
+                        HapticService.shared.tap()
+                        onRenvoyer()
+                    }
+                    .font(.dsSousTitreFort)
+                    .foregroundStyle(Color.dsAccent)
+                    Button("Ne pas l'ajouter") {
+                        HapticService.shared.tap()
+                        onOublier()
+                    }
+                    .font(.dsSousTitre)
+                    .foregroundStyle(Color.dsSecondaire)
+                }
+                .frame(minHeight: DS.cibleTactile)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(DS.paddingCarte)
+        .dsCard()
+    }
+}
+
 // MARK: - Une macro : nom, grammes, barre
 
 struct JournalLigneMacro: View {

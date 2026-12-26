@@ -54,7 +54,6 @@ struct JournalView: View {
     @State private var showCaptureChoice = false
     @State private var showCamera = false
     @State private var showPhotoLibrary = false
-    @State private var addFoodConfirmation: String?
     @State private var showPaywall = false
     /// Carte des micronutriments touchée en gratuit : l'abonnement, avec sa
     /// zone de suivi (`journal_micros`).
@@ -87,7 +86,9 @@ struct JournalView: View {
     /// le scanner se referme, la fiche portion s'ouvre donc sur un écran libre.
     @State private var scannedBarcode: String?
     @State private var barcodeDetail: MealJournalService.FoodDetail?
-    @State private var barcodeIntrouvable: String?
+    /// Un code vient d'être lu, sa fiche arrive.
+    @State private var chercheUnProduit = false
+    @State private var echecCodeBarres: EchecCodeBarres?
     @State private var showVoice = false
     /// Capture audio : démarre mains libres depuis la feuille d'ajout et se
     /// termine dans la feuille vocale, à qui on la passe.
@@ -127,6 +128,12 @@ struct JournalView: View {
     /// qu'à la fermeture de la feuille : c'est là que la pastille confirme et
     /// que la carte des calories compte jusqu'à sa nouvelle valeur.
     @State private var ajoutVocal: VoiceMealSheet.Ajout?
+    /// Le même repas, tel qu'il a été enregistré : la page l'affiche dès que la
+    /// feuille redescend, sans attendre la relecture.
+    @State private var repasDicte: MealJournalService.MealRecord?
+    /// Ce que la feuille ouverte a ajouté, et la journée d'avant : la carte de
+    /// gratification se calcule dessus et monte quand la feuille redescend.
+    @State private var aCelebrer: AjoutsACelebrer?
     /// Compteur d'ajouts : fait gonfler la carte des calories (1,035).
     @State private var impulsionKcal = 0
     /// Découverte (V12e) : la porte bilan du résultat de scan doit d'abord
@@ -199,7 +206,12 @@ struct JournalView: View {
     private var saisieOuverte: Bool {
         showVoice || showTexte || recherche != nil || showBarcode || repasOuvert != nil
             || barcodeDetail != nil || selectedFood != nil || viewModel.analysisResult != nil
-            || calculDictee != nil
+            || calculDictee != nil || chercheUnProduit
+    }
+
+    private struct AjoutsACelebrer {
+        let avant: [MealJournalService.MealRecord]
+        var nouveaux: [MealJournalService.MealRecord]
     }
 
     /// Une saisie ou une feuille du Journal est à l'écran : l'accueil n'ouvre
@@ -223,54 +235,78 @@ struct JournalView: View {
     }
 
     /// `.healthmapMealScanned` veut dire « journal modifié » : ajout, retrait ou
-    /// quantité corrigée. On ne fête qu'un AJOUT — un repas que le jour affiché
-    /// ne connaissait pas —, aujourd'hui, hors tutoriel et hors mode Zen.
+    /// quantité corrigée. Un repas que la page ne connaissait pas (une photo, un
+    /// ajout fait ailleurs) se fête ici ; ceux que la page ajoute elle-même se
+    /// fêtent au moment du geste (`celebrer`).
     private func rechargerEtCelebrer() async {
         // La feuille de dictée fête elle-même son ajout, et la page ne se met à
-        // jour qu'à sa fermeture (`apresFeuilleVocale`) : sinon la carte des
-        // calories compterait cachée derrière elle.
+        // jour qu'à sa fermeture (`apresFeuilleVocale`) : sinon les calories
+        // compteraient cachées derrière elle.
         guard !showVoice, !showTexte else { return }
 
-        let connus = Set(journal.dayMeals.map(\.id))
+        let avant = journal.dayMeals
+        let jour = journal.selectedDay
+        let connus = Set(avant.map(\.id))
+        // Rien n'a encore été lu : tous les repas sembleraient nouveaux.
+        let dejaLu = journal.quinzaineChargee
+        // Un ajout est encore en route : il s'est déjà fêté, et la relecture
+        // va le rendre sous un autre identifiant.
+        let enRoute = !journal.enAttente.isEmpty
         await journal.load()
         let entres = journal.dayMeals.filter { !connus.contains($0.id) }
-        if journalCharge, !entres.isEmpty {
-            impulsionKcal += 1
-            // Un seul repas vient d'entrer : la carte Énergie le nomme.
-            if entres.count == 1, let seul = entres.first {
-                signalerAjout(seul.slot, aliments: seul.items.count)
-            }
-        }
+        guard dejaLu, !enRoute, journal.selectedDay == jour,
+              entres.count == 1, let nouveau = entres.first else { return }
+        celebrer(nouveau, avant: avant)
+    }
 
-        guard journalCharge,
-              Calendar.current.isDateInToday(journal.selectedDay),
-              TutorielService.partage.etape == nil,
+    /// Un repas vient d'entrer dans la journée affichée : la carte du haut
+    /// gonfle et compte, puis la gratification monte dès que l'écran est libre.
+    private func celebrer(_ nouveau: MealJournalService.MealRecord, avant: [MealJournalService.MealRecord]) {
+        impulsionKcal += 1
+        signalerAjout(nouveau.slot, aliments: nouveau.items.count)
+        guard isTodaySelected, TutorielService.partage.etape == nil,
               !GamificationService.shared.isZenMode else { return }
-        guard entres.count == 1, let nouveau = entres.first,
-              let gratification = GratificationRepas.calculer(
-                nouveau: journal.personnels([nouveau]).first ?? nouveau,
-                repasDuJour: journal.personnels(journal.dayMeals),
-                apportsARenforcer: dashboardVM.apportsEnAlerte,
-                quinzaine: journal.fortnight
-              ) else { return }
-
-        // Au plus six secondes d'attente : au-delà (recherche laissée ouverte
-        // pour ajouter autre chose), le moment est passé.
-        for _ in 0..<30 where saisieOuverte {
-            try? await Task.sleep(for: .milliseconds(200))
+        if aCelebrer == nil {
+            aCelebrer = AjoutsACelebrer(avant: avant, nouveaux: [nouveau])
+        } else {
+            aCelebrer?.nouveaux.append(nouveau)
         }
-        guard !saisieOuverte else { return }
-        // La feuille finit de descendre avant que la carte ne monte.
-        try? await Task.sleep(for: .milliseconds(450))
-        GratificationCentre.partage.courante = gratification
+        servirLaGratification()
+    }
+
+    /// Appelé au geste, puis à la fermeture de chaque feuille de saisie : la
+    /// carte monte à la première occasion, sans délai ni attente du réseau.
+    /// Plusieurs aliments ajoutés d'affilée ne font qu'une carte.
+    private func servirLaGratification() {
+        guard !saisieOuverte, let ajouts = aCelebrer else { return }
+        aCelebrer = nil
+        guard let dernier = ajouts.nouveaux.last else { return }
+        let aliments = ajouts.nouveaux.flatMap(\.items)
+        let totaux = MealJournalService.aggregatesFromItems(aliments)
+        let ensemble = ajouts.nouveaux.count == 1 ? dernier : MealJournalService.MealRecord(
+            id: dernier.id, consumedAt: dernier.consumedAt, slot: dernier.slot,
+            items: aliments, macros: totaux.macros, micros: totaux.micros
+        )
+        GratificationCentre.partage.courante = gratificationDe(ensemble, avant: ajouts.avant)
+    }
+
+    /// L'envoi a échoué : le repas est ressorti de la journée, il ne se fête
+    /// plus.
+    private func retirerDeLaFete(_ id: String) {
+        aCelebrer?.nouveaux.removeAll { $0.id == id }
+        ajoutRecent = nil
+        // Le bandeau qui propose de le renvoyer est en haut de la page.
+        ancreDemandee = .haut
+        if GratificationCentre.partage.courante?.id == id { GratificationCentre.partage.courante = nil }
     }
 
     /// Ce que le repas dicté change aujourd'hui, calculé sur le journal déjà
     /// chargé (aucun réseau) : la feuille s'en sert pour ses étiquettes.
-    private func gratificationDe(_ repas: MealJournalService.MealRecord) -> GratificationRepas? {
+    private func gratificationDe(_ repas: MealJournalService.MealRecord,
+                                 avant: [MealJournalService.MealRecord]? = nil) -> GratificationRepas? {
         GratificationRepas.calculer(
             nouveau: journal.personnels([repas]).first ?? repas,
-            repasDuJour: journal.personnels(journal.dayMeals),
+            repasDuJour: journal.personnels(avant ?? journal.dayMeals),
             apportsARenforcer: dashboardVM.apportsEnAlerte,
             quinzaine: journal.fortnight
         )
@@ -303,11 +339,13 @@ struct JournalView: View {
                 creneau: ajout.creneau, kcal: ajout.kcal, sousLigne: ajout.sousLigne
             )
         }
-        Task {
-            await journal.load()
-            impulsionKcal += 1
-            signalerAjout(ajout.creneau, aliments: ajout.nombre)
-        }
+        // Déjà enregistré par la feuille : il s'affiche maintenant, la relecture
+        // le remplace derrière.
+        if let repas = repasDicte { journal.accueillir(repas) }
+        repasDicte = nil
+        impulsionKcal += 1
+        signalerAjout(ajout.creneau, aliments: ajout.nombre)
+        Task { await journal.load() }
     }
 
     /// Un repas vient d'entrer dans la journée affichée : la carte Énergie le
@@ -412,7 +450,10 @@ struct JournalView: View {
                             cibleProteines: mesures.macros?.protein,
                             cibleGlucides: mesures.macros?.carbs,
                             cibleLipides: mesures.macros?.fat,
-                            gratification: { gratificationDe($0) },
+                            gratification: { repas in
+                                repasDicte = repas
+                                return gratificationDe(repas)
+                            },
                             // Déjà transcrite sous la bulle : la feuille monte
                             // sur le texte, à relire avant l'analyse.
                             depart: departDictee,
@@ -436,7 +477,10 @@ struct JournalView: View {
                             cibleProteines: mesures.macros?.protein,
                             cibleGlucides: mesures.macros?.carbs,
                             cibleLipides: mesures.macros?.fat,
-                            gratification: { gratificationDe($0) },
+                            gratification: { repas in
+                                repasDicte = repas
+                                return gratificationDe(repas)
+                            },
                             speech: speech
                         ) { ajout in
                             // Même quota que la dictée, décompté au même moment.
@@ -460,7 +504,7 @@ struct JournalView: View {
                 .sheet(item: $limiteAtteinte) { limite in
                     PaywallView(limite: limite).healthMapFullSheet()
                 }
-                .sheet(item: $repasOuvert) { slot in
+                .sheet(item: $repasOuvert, onDismiss: { servirLaGratification() }) { slot in
                     // La fiche de CE repas. Cibles réelles du profil : jamais
                     // d'objectif inventé (nil = les grammes seuls).
                     FicheRepasSheet(
@@ -476,35 +520,31 @@ struct JournalView: View {
                 .sheet(isPresented: resultBinding, onDismiss: {
                     if bilanApresFermeture {
                         bilanApresFermeture = false
+                        aCelebrer = nil
                         dashboardVM.demarrerBilan()
+                    } else {
+                        servirLaGratification()
                     }
                 }) {
                     resultSheet
                 }
-                .sheet(item: $recherche) { demande in
+                .sheet(item: $recherche, onDismiss: { servirLaGratification() }) { demande in
                     searchSheet(demande)
                 }
-                .sheet(isPresented: $showBarcode) {
+                // La fiche du produit s'ouvre une fois le scanner redescendu :
+                // jamais deux feuilles à la fois.
+                .sheet(isPresented: $showBarcode, onDismiss: {
+                    guard let code = scannedBarcode else { return }
+                    Task { await résoudreCodeBarres(code) }
+                }) {
                     BarcodeScannerSheet { code in scannedBarcode = code }
                 }
-                .sheet(item: $barcodeDetail) { detail in
+                .sheet(item: $barcodeDetail, onDismiss: { servirLaGratification() }) { detail in
                     ajoutPortionSheet(detail)
                 }
-                .onChange(of: scannedBarcode) { _, code in
-                    guard let code else { return }
-                    Task { await résoudreCodeBarres(code) }
-                }
-                .alert(
-                    "Produit introuvable",
-                    isPresented: Binding(
-                        get: { barcodeIntrouvable != nil },
-                        set: { if !$0 { barcodeIntrouvable = nil } }
-                    )
-                ) {
-                    Button("OK", role: .cancel) {}
-                } message: {
-                    Text(barcodeIntrouvable ?? "")
-                }
+                .modifier(AlerteCodeBarres(echec: $echecCodeBarres) {
+                    recherche = RechercheJournal()
+                })
                 // Autorisations de la dictée : demandées AVANT d'enregistrer.
                 .alert("Dicter tes repas", isPresented: $demandeAutorisationVocale) {
                     if SpeechCaptureService.autorisationsRefusees {
@@ -617,6 +657,10 @@ struct JournalView: View {
         .sheet(isPresented: $porteMicros) {
             PaywallView(source: "journal_micros")
         }
+        .onReceive(journal.ajouts) { repas in
+            celebrer(repas, avant: journal.dayMeals.filter { $0.id != repas.id })
+        }
+        .onReceive(journal.ajoutsRates) { id in retirerDeLaFete(id) }
         // Un widget a demandé un geste du Journal (dicter, photographier, un
         // repas précis). `@Published` émet AVANT d'écrire sa valeur : on la lit
         // au tour suivant. Posé ici, hors de la longue chaîne du `body`.
@@ -947,6 +991,16 @@ struct JournalView: View {
                     .transition(.opacity)
             }
 
+            if !journal.nonEnregistres.isEmpty {
+                JournalNonEnregistres(
+                    repas: journal.nonEnregistres,
+                    onRenvoyer: { journal.renvoyerLesRepas() },
+                    onOublier: { journal.oublierLesRepasNonEnregistres() }
+                )
+                .padding(.top, DS.interCarte)
+                .transition(.opacity)
+            }
+
             captureBlock
 
             if dashboardVM.bilanAffichage == .decouverte {
@@ -1101,13 +1155,13 @@ struct JournalView: View {
         }
     }
 
-    /// Message de suivi de saisie (confirmation d'ajout, erreur de dictée) :
+    /// Message de suivi de saisie (produit cherché, erreur de dictée) :
     /// une ligne sous le semainier, jamais une fenêtre. Un repas dicté, lui,
     /// est confirmé par la pastille du haut de l'écran (`ConfirmationCentre`).
     private var messageSaisie: (texte: String, erreur: Bool)? {
         if let erreur = erreurDictee { return (erreur.message, true) }
         if dicteeTropCourte { return ("Trop court. Parle un peu plus longtemps, puis touche Terminer.", true) }
-        if let addFoodConfirmation { return (addFoodConfirmation, false) }
+        if chercheUnProduit { return ("Je cherche ce produit…", false) }
         return nil
     }
 
@@ -2241,18 +2295,9 @@ struct JournalView: View {
         PortionSheet(mode: .add(detail: detail,
                                 slot: MealJournalService.MealSlot.from(date: Date())),
                      onAdd: { grams in
-                         let ok = await journal.addFood(detail: detail,
-                                                        grams: grams,
-                                                        slot: MealJournalService.MealSlot.from(date: Date()))
-                         if ok {
-                             let kcal = Int(((detail.kcal100g ?? 0) * grams / 100).rounded())
-                             withAnimation { addFoodConfirmation = "\(detail.name) ajouté · \(kcal) kcal" }
-                             Task {
-                                 try? await Task.sleep(nanoseconds: 2_500_000_000)
-                                 withAnimation { addFoodConfirmation = nil }
-                             }
-                         }
-                         return ok
+                         await journal.addFood(detail: detail,
+                                               grams: grams,
+                                               slot: MealJournalService.MealSlot.from(date: Date()))
                      })
         // 500 pt, comme la même fiche ouverte depuis `FoodSearchSheet`.
         .presentationDetents([.height(500)])
@@ -2264,12 +2309,16 @@ struct JournalView: View {
     /// Facts, et `foodDetail` sait le charger. Aucun second moteur produit.
     private func résoudreCodeBarres(_ code: String) async {
         scannedBarcode = nil
+        chercheUnProduit = true
+        defer { chercheUnProduit = false }
         do {
             barcodeDetail = try await MealJournalService.shared.foodDetail(id: "off:\(code)")
             HapticService.shared.selection()
         } catch {
             AppLogger.analysis.report(error, context: "MealScan code-barres")
-            barcodeIntrouvable = "Aucun produit ne correspond au code \(code). Essaie la recherche par nom."
+            // Le serveur a répondu, sans fiche : le produit n'existe pas chez
+            // nous. Toute autre erreur vient de la connexion.
+            echecCodeBarres = error is DecodingError ? .introuvable(code) : .connexion
         }
     }
 }
@@ -2515,4 +2564,43 @@ final class DicteeBox: ObservableObject {
 @MainActor
 final class GesteDictee: ObservableObject {
     @Published var glissement: CGSize = .zero
+}
+
+// MARK: - Un code-barres sans résultat
+
+/// Deux causes, deux phrases, et la suite : chercher par le nom.
+enum EchecCodeBarres: Equatable {
+    case introuvable(String)
+    case connexion
+
+    var titre: String {
+        switch self {
+        case .introuvable: return "Produit introuvable"
+        case .connexion: return "Connexion impossible"
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .introuvable(let code): return "Aucun produit ne correspond au code \(code). Cherche-le par son nom."
+        case .connexion: return "Le produit n'a pas pu être lu. Vérifie ta connexion et réessaie."
+        }
+    }
+}
+
+struct AlerteCodeBarres: ViewModifier {
+    @Binding var echec: EchecCodeBarres?
+    let chercherParNom: () -> Void
+
+    func body(content: Content) -> some View {
+        content.alert(
+            echec?.titre ?? "",
+            isPresented: Binding(get: { echec != nil }, set: { if !$0 { echec = nil } })
+        ) {
+            Button("Chercher par nom") { chercherParNom() }
+            Button("Fermer", role: .cancel) {}
+        } message: {
+            Text(echec?.message ?? "")
+        }
+    }
 }
