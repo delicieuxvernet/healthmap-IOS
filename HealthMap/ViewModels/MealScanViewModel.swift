@@ -1,4 +1,6 @@
+import Combine
 import Foundation
+import ImageIO
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -71,9 +73,18 @@ final class MealScanViewModel: ObservableObject {
     /// thread principal — un hoquet visible à chaque ouverture de sous-feuille
     /// du résultat de scan.
     @Published private(set) var apercuPhoto: UIImage?
-    @Published var isAnalyzing = false
-    @Published var analysisResult: MealAnalysisResult?
-    @Published var errorMessage: String?
+    @Published private(set) var isAnalyzing = false
+    /// Début de l'attente, pour dire à la personne où elle en est.
+    @Published private(set) var analyseDepuis: Date?
+    @Published private(set) var analysisResult: MealAnalysisResult?
+    /// La feuille du résultat : demandée, refermée, ou avalée par iOS.
+    @Published private(set) var presentation = PresentationDuResultat()
+    @Published private(set) var errorMessage: String?
+    /// Ce que la personne peut faire après `errorMessage`.
+    @Published private(set) var suiteErreur: SuiteErreur = .reessayer
+    /// Annulée, ratée, ou l'onglet a changé : la photo reste sur la page, mais
+    /// elle n'empêche plus rien d'autre de s'ouvrir.
+    @Published private var enPause = false
     @Published var selectedTab: MealScanTab = .analyze
     /// Scans restants aujourd’hui, renvoyés par la fonction pour TOUS les
     /// tiers (gratuit 3/j, premium 30/j) ; nil tant que le serveur n’a rien
@@ -83,19 +94,77 @@ final class MealScanViewModel: ObservableObject {
     /// Passe à true quand le quota gratuit est épuisé → la vue ouvre le paywall.
     @Published var quotaExhausted = false
 
+    /// Tenu à jour par la page : le Journal est affiché, l'app est devant et
+    /// aucune autre de ses feuilles n'est ouverte.
+    var ecranLibre = false {
+        didSet { if ecranLibre, !oldValue { presenterSiPossible() } }
+    }
 
-    init() {
+    enum SuiteErreur: Equatable {
+        /// Relancer avec la même photo.
+        case reessayer
+        /// Cette photo-là ne passera jamais : il en faut une autre.
+        case autrePhoto
+        /// Rien à refaire aujourd'hui (quota d'un abonné).
+        case compris
+    }
+
+    /// Une demande partie au serveur, qu'on la regarde encore ou non.
+    private struct EnvoiPhoto {
+        let id = UUID()
+        let compte: String?
+        let photo: Data
+        let vignette: UIImage?
+        let besoins: [String]
+        /// Aucun score personnel (pas de bilan) : repères génériques.
+        let sansScores: Bool
+        let tache: Task<EdgeMealResponse, Error>
+    }
+
+    private let services: ServicesScan
+    private var envoi: EnvoiPhoto?
+    /// La photo réduite et encodée : relancer envoie EXACTEMENT la même, que le
+    /// serveur reconnaît (il ne l'analyse, et ne la compte, qu'une fois).
+    private var photoPrete: String?
+    /// Avance à chaque annulation, retrait ou nouvelle photo : une réponse qui
+    /// revient avec un vieux numéro n'a plus d'écran à remplir.
+    private var regard = 0
+    private var suiviDuJour: Set<AnyCancellable> = []
+
+    init(services: ServicesScan = ServicesScan()) {
+        self.services = services
+        relireLeQuotaDuJour()
+        // App gardée ouverte la nuit : « scans épuisés » restait affiché le
+        // lendemain, et le bouton Photo ouvrait l'offre au lieu de l'appareil.
+        for nom in [UIApplication.willEnterForegroundNotification, Notification.Name.NSCalendarDayChanged] {
+            NotificationCenter.default.publisher(for: nom)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        self.relireLeQuotaDuJour()
+                    }
+                }
+                .store(in: &suiviDuJour)
+        }
+    }
+
+    /// Le compteur gardé sur l'appareil ne vaut que pour ce compte, et pour
+    /// aujourd'hui : sinon la personne suivante héritait des scans épuisés de
+    /// la précédente.
+    private func relireLeQuotaDuJour() {
         let defaults = UserDefaults.standard
-        if let cachedAt = defaults.object(forKey: "hm_scan_quota_date") as? Date,
-           Calendar.current.isDateInToday(cachedAt) {
+        if let recu = defaults.object(forKey: "hm_scan_quota_date") as? Date,
+           Calendar.current.isDateInToday(recu),
+           defaults.string(forKey: "hm_scan_quota_compte") == services.compte() {
             scansRemaining = defaults.object(forKey: "hm_scans_remaining") as? Int
             scanDailyLimit = defaults.object(forKey: "hm_scan_daily_limit") as? Int
         } else {
             scansRemaining = nil
             scanDailyLimit = nil
-            defaults.removeObject(forKey: "hm_scans_remaining")
-            defaults.removeObject(forKey: "hm_scan_daily_limit")
-            defaults.removeObject(forKey: "hm_scan_quota_date")
+            for cle in ["hm_scans_remaining", "hm_scan_daily_limit", "hm_scan_quota_date", "hm_scan_quota_compte"] {
+                defaults.removeObject(forKey: cle)
+            }
         }
     }
 
@@ -224,7 +293,7 @@ final class MealScanViewModel: ObservableObject {
     // { scan: <ligne meal_scans>, scan_v2, from_cache, rate_limit } — les champs
     // legacy (detected_foods/macros/micros) vivent SOUS `scan`, pas en racine.
     // L'ancien DTO les lisait en racine → cartes d'aliments et macros vides.
-    private struct EdgeMealResponse: Decodable {
+    struct EdgeMealResponse: Decodable {
         let scan: EdgeScan?
         let scanV2: ScanV2?
         let fromCache: Bool?
@@ -239,7 +308,7 @@ final class MealScanViewModel: ObservableObject {
         }
     }
 
-    private struct EdgeRateLimit: Decodable {
+    struct EdgeRateLimit: Decodable {
         let remaining: Int?
         let dailyLimit: Int?
 
@@ -251,7 +320,7 @@ final class MealScanViewModel: ObservableObject {
 
     /// Ligne `meal_scans` renvoyée sous la clé `scan`. Valeurs par aliment dans
     /// `detected_foods[].micros`, totaux dans `macros`/`micros`.
-    private struct EdgeScan: Decodable {
+    struct EdgeScan: Decodable {
         /// id de la row insérée — clé de la vignette locale (MealThumbnailStore).
         let id: String?
         let detectedFoods: [EdgeDetectedFood]?
@@ -273,12 +342,12 @@ final class MealScanViewModel: ObservableObject {
 
     /// Décomposition du score (score.ts) — seuls `total` et `reasons` servent
     /// à l'UI ; les autres champs de la colonne sont ignorés volontairement.
-    private struct EdgeScoreBreakdown: Decodable {
+    struct EdgeScoreBreakdown: Decodable {
         let total: Int?
         let reasons: [String]?
     }
 
-    private struct EdgeDetectedFood: Decodable {
+    struct EdgeDetectedFood: Decodable {
         let nameFr: String?
         let portionG: Double?
         let micros: [EdgeMicro]?
@@ -298,7 +367,7 @@ final class MealScanViewModel: ObservableObject {
     }
 
     /// Macros par aliment renvoyées par le backend (déterministes, CIQUAL × portion).
-    private struct EdgeFoodMacros: Decodable {
+    struct EdgeFoodMacros: Decodable {
         let calories: Int?
         let proteins: Double?
         let carbs: Double?
@@ -306,7 +375,7 @@ final class MealScanViewModel: ObservableObject {
         let fiber: Double?
     }
 
-    private struct EdgeMacros: Decodable {
+    struct EdgeMacros: Decodable {
         let calories: Int?
         let proteins: Double?
         let carbs: Double?
@@ -316,14 +385,14 @@ final class MealScanViewModel: ObservableObject {
 
     /// Micro-nutriment (agrégé ou par aliment). La fonction émet
     /// `{ id, unit, amount, pctRDA }` — ids = catalogue NutrientData.
-    private struct EdgeMicro: Decodable {
+    struct EdgeMicro: Decodable {
         let id: String?
         let unit: String?
         let amount: Double?
         let pctRDA: Int?
     }
 
-    private struct EdgePerfectMix: Decodable {
+    struct EdgePerfectMix: Decodable {
         let suggestions: [EdgeSuggestion]?
         let remainingDeficits: [String]?
 
@@ -333,14 +402,14 @@ final class MealScanViewModel: ObservableObject {
         }
     }
 
-    private struct EdgeSuggestion: Decodable {
+    struct EdgeSuggestion: Decodable {
         let name: String?
         let fills: [String]?
     }
 
     // MARK: - Edge Function Request DTOs (Encodable)
 
-    private struct MealAnalyzeRequest: Encodable {
+    struct MealAnalyzeRequest: Encodable {
         let image: String
         let deficiencies: [String]
         /// Scores NAR déterministes (HealthCalculator) : SOURCE de la
@@ -403,11 +472,32 @@ final class MealScanViewModel: ObservableObject {
         preparerPhoto { data }
     }
 
+    /// L'appareil rend une image pleine taille : l'encoder prend du temps, donc
+    /// hors du fil principal. La caméra se referme sans à-coup.
+    func recevoirPhoto(image: UIImage) {
+        preparerPhoto {
+            // q0.95 : ce JPEG n'est qu'un transport vers `compressImage`, qui
+            // ré-encode derrière.
+            await Task.detached(priority: .userInitiated) { image.jpegData(compressionQuality: 0.95) }.value
+        }
+    }
+
+    /// « Annuler » pendant que la photo arrive (iCloud) : rien d'autre ne bouge.
+    func annulerLArrivee() {
+        annulerPreparation()
+    }
+
     /// Lit la photo puis la décode HORS du fil principal : une photo de 48
     /// mégapixels y figeait l'écran, longtemps sur un iPhone ancien. Une photo
     /// illisible se dit, elle ne disparaît plus en silence.
     private func preparerPhoto(_ lire: @escaping () async -> Data?) {
         annulerPreparation()
+        // Une analyse encore à l'écran va au bout en silence : son repas rejoint
+        // le journal. Une analyse annulée, elle, ne laisse pas de repas.
+        quitterLEnvoi(isAnalyzing ? .garder : .effacer)
+        analysisResult = nil
+        presentation = PresentationDuResultat()
+        enPause = false
         errorMessage = nil
         photoEnPreparation = true
         preparationPhoto = Task { @MainActor in
@@ -418,9 +508,10 @@ final class MealScanViewModel: ObservableObject {
             guard !Task.isCancelled else { return }
             finirPreparation()
             guard let photo = recue, let vignette = decodee else {
-                errorMessage = "Impossible de lire cette photo. Essaie avec une autre."
+                echouer("Impossible de lire cette photo. Essaie avec une autre.", .autrePhoto)
                 return
             }
+            photoPrete = nil
             apercuPhoto = vignette
             selectedImage = photo
         }
@@ -428,7 +519,7 @@ final class MealScanViewModel: ObservableObject {
             try? await Task.sleep(for: Self.delaiMaxPhoto)
             guard !Task.isCancelled, photoEnPreparation else { return }
             annulerPreparation()
-            errorMessage = "Cette photo met trop de temps à arriver. Vérifie ta connexion, ou essaie avec une autre."
+            echouer("Cette photo met trop de temps à arriver. Vérifie ta connexion, ou essaie avec une autre.", .autrePhoto)
         }
     }
 
@@ -442,6 +533,86 @@ final class MealScanViewModel: ObservableObject {
     private func annulerPreparation() {
         preparationPhoto?.cancel()
         finirPreparation()
+    }
+
+    // MARK: - Où en est la photo
+
+    /// La photo demande encore l'attention de la personne : rien d'automatique
+    /// ne se pose par-dessus. Redevient toujours faux après une annulation, une
+    /// erreur, un changement d'onglet ou une feuille avalée.
+    var occupeLEcran: Bool {
+        photoEnPreparation || isAnalyzing || presentation.demandee
+            || (selectedImage != nil && analysisResult == nil && !enPause)
+    }
+
+    /// L'analyse est prête, et la feuille n'a pas (encore) pu s'ouvrir.
+    var resultatEnAttente: Bool {
+        analysisResult != nil && !presentation.demandee && !presentation.fermee
+    }
+
+    /// La personne a changé d'onglet : la photo l'attend, sans rien retenir.
+    func mettreEnPause() {
+        if selectedImage != nil { enPause = true }
+    }
+
+    func oublierLErreur() {
+        errorMessage = nil
+    }
+
+    private func echouer(_ message: String, _ suite: SuiteErreur) {
+        errorMessage = message
+        suiteErreur = suite
+        enPause = true
+    }
+
+    // MARK: - La feuille du résultat
+
+    /// Le résultat attend que l'écran soit libre : présentée pendant qu'une
+    /// autre feuille est ouverte ou se referme, iOS avale la sienne.
+    private func presenterSiPossible() {
+        guard resultatEnAttente, ecranLibre, services.rienNeCouvre() else { return }
+        presentation.demander()
+    }
+
+    /// Une feuille du Journal vient de sortir de l'écran (`onDismiss`) : la
+    /// place est libre pour le résultat qui attendait.
+    func feuilleSortie() {
+        guard resultatEnAttente, ecranLibre else { return }
+        presentation.demander()
+    }
+
+    /// Autre onglet, retour dans l'app : la personne a la main. Même idée que
+    /// la file des surcouches : ce qui a été demandé et n'est pas à l'écran a
+    /// été avalé, on le redemande.
+    func laPersonneReprendLaMain(a maintenant: Date = Date()) {
+        if presentation.fermee {
+            if services.rienNeCouvre() { resultatSorti() }
+            return
+        }
+        guard presentation.rattraper(rienNeCouvre: services.rienNeCouvre(), a: maintenant) else {
+            presenterSiPossible()
+            return
+        }
+        // Au tour suivant : SwiftUI doit d'abord voir la présentation retombée.
+        DispatchQueue.main.async { [weak self] in self?.presenterSiPossible() }
+    }
+
+    /// « Voir le résultat », si la feuille ne s'est pas ouverte d'elle-même :
+    /// un doigt sur la page prouve que rien ne la couvre.
+    func voirLeResultat() {
+        guard resultatEnAttente else { return }
+        presentation.demander()
+    }
+
+    /// La personne referme la feuille : elle redescend avec son contenu.
+    func fermerLeResultat() {
+        presentation.refermer()
+    }
+
+    /// La feuille est sortie de l'écran : la photo a fini son parcours.
+    func resultatSorti() {
+        guard presentation.fermee else { return }
+        reset()
     }
 
     // MARK: - Image Compression
@@ -494,235 +665,345 @@ final class MealScanViewModel: ObservableObject {
     /// `scores` / `alertes` : les apports estimés que l'app affiche (audit de
     /// fiabilité, 8 oct. 2026) — le scan personnalise sur EUX. `nil` :
     /// l'ancien calcul du seul questionnaire, seuil 60.
+    ///
+    /// Sert aussi à « Réessayer » : la photo reste, seul un geste explicite la
+    /// retire.
     func analyzePhoto(scores: [String: Int]? = nil, alertes: [String]? = nil) async {
-        guard let imageData = selectedImage, !isAnalyzing else { return }
-        let vignette = apercuPhoto
-
-        isAnalyzing = true
+        guard let photo = selectedImage, !isAnalyzing else { return }
+        regard += 1
+        let vu = regard
+        enPause = false
         errorMessage = nil
+        isAnalyzing = true
+        analyseDepuis = Date()
 
-        do {
-            // 1. Convert Data to UIImage and compress
-            // (hors du fil principal : l'attente doit s'animer, pas se figer).
-            let preparee = await Task.detached(priority: .userInitiated) {
-                UIImage(data: imageData).flatMap { MealScanViewModel.compressImage($0) }
-            }.value
-            guard let compressedData = preparee else {
-                errorMessage = "Impossible de préparer l'image. Essaie avec une autre photo."
-                isAnalyzing = false
-                return
-            }
-
-            // Check final size (reject if > 5MB after compression)
-            let maxUploadBytes = 5 * 1024 * 1024
-            guard compressedData.count <= maxUploadBytes else {
-                errorMessage = "Image trop volumineuse (plus de 5 Mo). Essaie avec une photo plus légère."
-                isAnalyzing = false
-                return
-            }
-
-            // 2. Base64 encode (no "data:" prefix)
-            let base64String = compressedData.base64EncodedString()
-
-            // 3. Scores NAR locaux (déterministes) : le serveur personnalise
-            // tout le scan avec. Les deficiencies en sont dérivées (< 60).
-            let estimes = scores.flatMap { $0.isEmpty ? nil : $0 }
-            let userScores: [String: Int]
-            if let estimes { userScores = estimes } else { userScores = await resolveUserScores() }
-            let userDeficiencies = estimes != nil && alertes != nil
-                ? (alertes ?? [])
-                : userScores.filter { $0.value < 60 }.map { $0.key }
-
-            // 4. Call Edge Function with 130s timeout
-            let requestBody = MealAnalyzeRequest(
-                image: base64String,
-                deficiencies: userDeficiencies,
-                scores: userScores,
-                client: "ios",
-                contract: "v2",
-                consumedAt: consumedAtÀEnvoyer
-            )
-
-            let response = try await envoyerEnAbonne(requestBody)
-
-            // 5. Check for Edge Function error in response body
-            if let errorMsg = response.error {
-                if errorMsg.lowercased().contains("not a food") || errorMsg.lowercased().contains("not analyzable") {
-                    errorMessage = "Cette image ne semble pas contenir un repas. Essaie avec une photo d'assiette."
-                } else {
-                    // Le texte brut de la fonction Deno n'est ni traduit ni
-                    // contrôlé : il pouvait afficher un identifiant technique
-                    // ou une phrase en anglais en plein écran. Il part au
-                    // journal, l'utilisateur lit une phrase française.
-                    AppLogger.analysis.warning("MealScan edge error: \(errorMsg, privacy: .public)")
-                    errorMessage = "L'analyse n'a pas abouti. Réessaie dans un instant."
-                }
-                isAnalyzing = false
-                return
-            }
-
-            // 6. Parse response into MealAnalysisResult
-            // Les champs legacy vivent sous `scan`. Labels/emojis TOUJOURS depuis
-            // NutrientData (règle canonique — jamais l'IA).
-            let scan = response.scan
-            let macros = MacroNutrients(
-                calories: scan?.macros?.calories ?? 0,
-                proteins: scan?.macros?.proteins ?? 0,
-                carbs: scan?.macros?.carbs ?? 0,
-                fats: scan?.macros?.fats ?? 0,
-                fiber: scan?.macros?.fiber ?? 0
-            )
-
-            // Le serveur compte sur la référence générique : on ramène au besoin
-            // de la personne, comme le Journal (`EchelleApports`).
-            let facteurs = EchelleApports.facteurs()
-
-            // Micros du repas (totaux) → jauges, ciblées sur les besoins de l'user.
-            let micros: [MicroNutrient] = (scan?.micros ?? []).compactMap { m in
-                guard let nid = m.id, !nid.isEmpty, let def = NutrientData.definition(for: nid) else { return nil }
-                return MicroNutrient(
-                    nutrientId: nid,
-                    label: def.label,
-                    emoji: def.emoji,
-                    pctRDA: EchelleApports.pourcentage(m.pctRDA ?? 0, id: nid, facteurs: facteurs),
-                    isDeficiency: userDeficiencies.contains(nid),
-                    amount: m.amount,
-                    unit: m.unit
-                )
-            }
-
-            // Conseils dérivés du perfect mix serveur (l'ancien champ `advice`
-            // n'existe plus dans la fonction).
-            let advice = MealAdvice(
-                coversDeficiencies: userDeficiencies.filter { d in
-                    EchelleApports.pourcentage((scan?.micros ?? []).first { $0.id == d }?.pctRDA ?? 0, id: d, facteurs: facteurs) >= 25
-                },
-                suggestedAdditions: (scan?.perfectMix?.suggestions ?? []).compactMap { $0.name }.filter { !$0.isEmpty },
-                swaps: []
-            )
-
-            // Cartes par aliment : contributions AUX BESOINS de l'user (teinte +
-            // jauges) ; forces générales hors besoins dans topNutrients.
-            let foods: [DetectedFood] = (scan?.detectedFoods ?? []).compactMap { f in
-                guard let name = f.nameFr, !name.isEmpty else { return nil }
-                let perFood: [FoodContribution] = (f.micros ?? []).compactMap { n in
-                    guard let nid = n.id, !nid.isEmpty, let def = NutrientData.definition(for: nid), (n.pctRDA ?? 0) > 0 else { return nil }
-                    return FoodContribution(
-                        nutrientId: nid, label: def.label,
-                        pctRDA: EchelleApports.pourcentage(n.pctRDA ?? 0, id: nid, facteurs: facteurs),
-                        amount: n.amount, unit: n.unit
-                    )
-                }
-                let contributions = perFood.filter { userDeficiencies.contains($0.nutrientId) }.sorted { $0.pctRDA > $1.pctRDA }
-                let tops = perFood.filter { !userDeficiencies.contains($0.nutrientId) }.sorted { $0.pctRDA > $1.pctRDA }
-                let fm = FoodMacros(
-                    calories: f.macros?.calories ?? 0,
-                    proteins: f.macros?.proteins ?? 0,
-                    carbs: f.macros?.carbs ?? 0,
-                    fats: f.macros?.fats ?? 0,
-                    fiber: f.macros?.fiber ?? 0
-                )
-                return DetectedFood(name: name, emoji: "", contributions: contributions, macros: fm, topNutrients: tops,
-                                    confidence: f.confidence, novaClass: f.novaClass)
-            }
-
-            let detectedNames: [String] = (scan?.detectedFoods ?? []).compactMap { f in
-                guard let n = f.nameFr, !n.isEmpty else { return nil }
-                return n
-            }
-
-            analysisResult = MealAnalysisResult(
-                detectedFoods: detectedNames,
-                foods: foods,
-                macros: macros,
-                micros: micros,
-                advice: advice,
-                warnings: [],
-                userNeeds: userDeficiencies,
-                scanV2: response.scanV2,
-                mealScore: scan?.mealScore ?? scan?.scoreBreakdown?.total,
-                scoreReasons: scan?.scoreBreakdown?.reasons ?? []
-            )
-
-            // 7. Record gamification checkin + analytics
-            GamificationService.shared.recordCheckin()
-            AnalyticsService.shared.track(.mealScanned)
-
-            // Funnel découverte (V12f) : `userScores` vide = ce scan a tourné
-            // sans scores personnels (pas de bilan, cf. resolveUserScores) —
-            // exactement la condition des repères génériques (V12e). One-shot.
-            DecouverteFunnel.premierScan(sansBilan: userScores.isEmpty)
-
-            // Unlock meal scanned badge
-            GamificationService.shared.unlockMealScanned()
-
-            // 8. Le repas est DÉJÀ persisté dans meal_scans par la fonction Edge
-            // (source d'autorité, avec macros + micros + créneau). On ne réécrit
-            // donc PAS côté client (évite les doublons / le score gonflé) — on
-            // notifie les écrans en aval pour qu'ils rechargent leur journal,
-            // sinon le score hebdo du Bilan et « Ta journée » restent figés sur
-            // un instantané antérieur au scan.
-            MealJournalViewModel.signalerEcriture()
-            NotificationCenter.default.post(name: .healthmapMealScanned, object: nil)
-
-            // Vignette LOCALE de la photo pour « Scans récents » / « Tes derniers
-            // repas » — la photo ne quitte jamais l'appareil (meal_scans ne
-            // stocke aucune image, décision RGPD/coût).
-            // Depuis l'aperçu déjà décodé : relire l'original ici figeait l'écran
-            // au moment où le résultat s'ouvre.
-            MealThumbnailStore.save(photo: imageData, apercu: vignette, mealId: response.scan?.id)
-
-            // Compteur journalier — la fonction renvoie remaining + daily_limit.
-            updateScanQuota(response.rateLimit)
-
-        } catch is CancellationError {
-            errorMessage = nil // User cancelled, no error
-        } catch let error as MealScanError {
-            switch error {
-            case .timeout:
-                errorMessage = "L'analyse a pris trop de temps. Réessaie avec une photo plus simple."
-            case .imageTooLarge:
-                errorMessage = "Image trop volumineuse (plus de 5 Mo). Essaie avec une photo plus légère."
-            case .rateLimited:
-                handleDailyQuotaReached()
-            case .notAnalyzable:
-                errorMessage = "Cette image ne semble pas contenir un repas. Essaie avec une photo d'assiette."
-            case .serverError(let msg):
-                AppLogger.analysis.warning("MealScan server error: \(msg, privacy: .public)")
-                errorMessage = "L'analyse n'a pas abouti. Réessaie dans un instant."
-            }
-        } catch {
-            // Handle HTTP / Supabase errors by inspecting the error description.
-            // Le quota se lit sur le code HTTP : « rate » ou « quota » dans le
-            // texte d'une autre erreur (« generate », « moderate »…) faisait
-            // annoncer à un abonné qu'il avait épuisé ses scans (audit du
-            // 13 oct. 2026).
-            let desc = String(describing: error).lowercased()
-            let quotaAtteint: Bool = {
-                if case let erreur as FunctionsError = error,
-                   case .httpError(let code, _) = erreur { return code == 429 }
-                return desc.contains("429")
-            }()
-            if quotaAtteint {
-                handleDailyQuotaReached()
-            } else if desc.contains("413") || desc.contains("too large") || desc.contains("payload") {
-                errorMessage = "Image trop volumineuse (plus de 5 Mo). Essaie avec une photo plus légère."
-            } else if desc.contains("timeout") || desc.contains("timed out") {
-                errorMessage = "L'analyse a pris trop de temps. Réessaie avec une photo plus simple."
-            } else {
-                errorMessage = "L'analyse n'a pas abouti. Vérifie ta connexion et réessaie."
-            }
-            AppLogger.analysis.report(error, context: "MealScan analyzePhoto")
+        // Annulée, puis relancée avec la même photo : la première demande
+        // tourne encore. On l'attend de nouveau, sans payer un second scan.
+        let demande: EnvoiPhoto
+        if let envoi {
+            demande = envoi
+        } else {
+            guard let neuve = await preparerLEnvoi(photo, scores: scores, alertes: alertes, vu: vu) else { return }
+            envoi = neuve
+            demande = neuve
         }
 
+        let issue = await demande.tache.result
+        // Annulée, retirée ou remplacée entre-temps : cette réponse n'a plus
+        // d'écran.
+        guard vu == regard else { return }
+        envoi = nil
+        arreterLAttente()
+        guard services.compte() == demande.compte else {
+            reset()
+            return
+        }
+        switch issue {
+        case .success(let reponse): await accueillir(reponse, demande)
+        case .failure(let erreur): expliquer(erreur)
+        }
+    }
+
+    /// « Annuler » pendant l'analyse : l'écran revient à l'état d'avant, photo
+    /// comprise. La demande déjà partie ne peut pas se reprendre au serveur ;
+    /// elle finit seule, et `analyzePhoto` la retrouve si la personne relance.
+    func annulerLAnalyse() {
+        guard isAnalyzing else { return }
+        regard += 1
+        arreterLAttente()
+        errorMessage = nil
+        enPause = true
+        guard let quitte = envoi else { return }
+        Task { @MainActor [weak self] in
+            let issue = await quitte.tache.result
+            guard let self, self.envoi?.id == quitte.id, !self.isAnalyzing else { return }
+            switch issue {
+            case .success(let reponse): self.updateScanQuota(reponse.rateLimit)
+            // Ratée dans son coin : la prochaine fois, on repart à neuf.
+            case .failure: self.envoi = nil
+            }
+        }
+    }
+
+    private func arreterLAttente() {
         isAnalyzing = false
+        analyseDepuis = nil
+    }
+
+    private enum SortDuScan {
+        /// Une autre photo a pris la place : ce repas-là compte quand même.
+        case garder
+        /// Annulée, puis retirée : ce repas ne doit pas apparaître.
+        case effacer
+    }
+
+    /// La photo quitte la page alors que sa demande est partie. Le serveur
+    /// enregistre le repas lui-même : on décide ici de ce qu'il devient.
+    private func quitterLEnvoi(_ sort: SortDuScan) {
+        regard += 1
+        arreterLAttente()
+        guard let quitte = envoi else { return }
+        envoi = nil
+        let services = self.services
+        Task { @MainActor [weak self] in
+            guard let reponse = try? await quitte.tache.value, reponse.error == nil,
+                  services.compte() == quitte.compte else { return }
+            self?.updateScanQuota(reponse.rateLimit)
+            switch sort {
+            case .garder:
+                await MealThumbnailStore.save(photo: quitte.photo, apercu: quitte.vignette, mealId: reponse.scan?.id)
+                services.noter(quitte.sansScores)
+            case .effacer:
+                // `fromCache` : la ligne existait avant cette demande, c'est un
+                // repas déjà noté. On n'y touche pas.
+                guard reponse.fromCache != true, let id = reponse.scan?.id else { return }
+                do {
+                    try await services.effacer(id)
+                } catch {
+                    AppLogger.database.report(error, context: "MealScan analyse annulée")
+                }
+            }
+            services.prevenirLeJournal()
+        }
+    }
+
+    private enum PhotoEncodee: Sendable {
+        case prete(String)
+        case illisible
+        case tropLourde
+    }
+
+    /// Lecture, réduction, compression et encodage : tout hors du fil
+    /// principal. L'encodage de quelques mégaoctets figeait l'attente.
+    nonisolated private static func encoder(_ photo: Data) -> PhotoEncodee {
+        guard let image = reduite(photo, cote: 1568) ?? UIImage(data: photo),
+              let compressee = compressImage(image) else { return .illisible }
+        // Le serveur refuse au-delà de 5 Mo.
+        guard compressee.count <= 5 * 1024 * 1024 else { return .tropLourde }
+        return .prete(compressee.base64EncodedString())
+    }
+
+    /// `nil` : la photo n'est pas partie (message posé, ou plus personne
+    /// n'attend).
+    private func preparerLEnvoi(_ photo: Data, scores: [String: Int]?, alertes: [String]?, vu: Int) async -> EnvoiPhoto? {
+        if photoPrete == nil {
+            let encodee = await Task.detached(priority: .userInitiated) { Self.encoder(photo) }.value
+            guard vu == regard else { return nil }
+            switch encodee {
+            case .prete(let texte):
+                photoPrete = texte
+            case .illisible:
+                arreterLAttente()
+                echouer("Impossible de préparer cette photo. Essaie avec une autre.", .autrePhoto)
+                return nil
+            case .tropLourde:
+                arreterLAttente()
+                echouer("Cette photo est trop lourde. Essaie avec une autre.", .autrePhoto)
+                return nil
+            }
+        }
+        guard let image = photoPrete else { return nil }
+
+        // Scores NAR locaux (déterministes) : le serveur personnalise tout le
+        // scan avec. Les besoins en sont dérivés (< 60).
+        let estimes = scores.flatMap { $0.isEmpty ? nil : $0 }
+        let mesScores: [String: Int]
+        if let estimes { mesScores = estimes } else { mesScores = await resolveUserScores() }
+        guard vu == regard else { return nil }
+        let besoins = estimes != nil && alertes != nil
+            ? (alertes ?? [])
+            : mesScores.filter { $0.value < 60 }.map { $0.key }
+
+        let corps = MealAnalyzeRequest(
+            image: image,
+            deficiencies: besoins,
+            scores: mesScores,
+            client: "ios",
+            contract: "v2",
+            consumedAt: consumedAtÀEnvoyer
+        )
+        let envoyer = services.envoyer
+        return EnvoiPhoto(
+            compte: services.compte(),
+            photo: photo,
+            vignette: apercuPhoto,
+            besoins: besoins,
+            sansScores: mesScores.isEmpty,
+            tache: Task { @MainActor in try await envoyer(corps) }
+        )
+    }
+
+    private func accueillir(_ response: EdgeMealResponse, _ demande: EnvoiPhoto) async {
+        if let brut = response.error {
+            // Le texte brut de la fonction Deno n'est ni traduit ni contrôlé :
+            // il part au journal, la personne lit une phrase française.
+            AppLogger.analysis.warning("MealScan edge error: \(brut, privacy: .public)")
+            let sansRepas = brut.lowercased().contains("not a food") || brut.lowercased().contains("analyzable")
+            if sansRepas { expliquer(PanneScan.pasUnRepas) } else { expliquer(PanneScan.autre) }
+            return
+        }
+        analysisResult = Self.resultat(de: response, besoins: demande.besoins)
+        presentation = PresentationDuResultat()
+        presenterSiPossible()
+
+        // Compteur journalier : la fonction renvoie remaining + daily_limit.
+        updateScanQuota(response.rateLimit)
+        services.noter(demande.sansScores)
+        // Vignette LOCALE de la photo : elle ne quitte jamais l'appareil
+        // (meal_scans ne stocke aucune image, décision RGPD/coût). Écrite avant
+        // de prévenir le journal, qui la cherche en se redessinant.
+        await MealThumbnailStore.save(photo: demande.photo, apercu: demande.vignette, mealId: response.scan?.id)
+        // Le repas est DÉJÀ dans meal_scans, écrit par la fonction Edge (source
+        // d'autorité). On ne réécrit donc PAS ici : on prévient les écrans.
+        services.prevenirLeJournal()
+    }
+
+    /// La réponse du serveur, en français et à l'échelle de la personne.
+    private static func resultat(de response: EdgeMealResponse, besoins userDeficiencies: [String]) -> MealAnalysisResult {
+        // Les champs legacy vivent sous `scan`. Labels/emojis TOUJOURS depuis
+        // NutrientData (règle canonique — jamais l'IA).
+        let scan = response.scan
+        let macros = MacroNutrients(
+            calories: scan?.macros?.calories ?? 0,
+            proteins: scan?.macros?.proteins ?? 0,
+            carbs: scan?.macros?.carbs ?? 0,
+            fats: scan?.macros?.fats ?? 0,
+            fiber: scan?.macros?.fiber ?? 0
+        )
+
+        // Le serveur compte sur la référence générique : on ramène au besoin
+        // de la personne, comme le Journal (`EchelleApports`).
+        let facteurs = EchelleApports.facteurs()
+
+        // Micros du repas (totaux) → jauges, ciblées sur les besoins de l'user.
+        let micros: [MicroNutrient] = (scan?.micros ?? []).compactMap { m in
+            guard let nid = m.id, !nid.isEmpty, let def = NutrientData.definition(for: nid) else { return nil }
+            return MicroNutrient(
+                nutrientId: nid,
+                label: def.label,
+                emoji: def.emoji,
+                pctRDA: EchelleApports.pourcentage(m.pctRDA ?? 0, id: nid, facteurs: facteurs),
+                isDeficiency: userDeficiencies.contains(nid),
+                amount: m.amount,
+                unit: m.unit
+            )
+        }
+
+        // Conseils dérivés du perfect mix serveur (l'ancien champ `advice`
+        // n'existe plus dans la fonction).
+        let advice = MealAdvice(
+            coversDeficiencies: userDeficiencies.filter { d in
+                EchelleApports.pourcentage((scan?.micros ?? []).first { $0.id == d }?.pctRDA ?? 0, id: d, facteurs: facteurs) >= 25
+            },
+            suggestedAdditions: (scan?.perfectMix?.suggestions ?? []).compactMap { $0.name }.filter { !$0.isEmpty },
+            swaps: []
+        )
+
+        // Cartes par aliment : contributions AUX BESOINS de l'user (teinte +
+        // jauges) ; forces générales hors besoins dans topNutrients.
+        let foods: [DetectedFood] = (scan?.detectedFoods ?? []).compactMap { f in
+            guard let name = f.nameFr, !name.isEmpty else { return nil }
+            let perFood: [FoodContribution] = (f.micros ?? []).compactMap { n in
+                guard let nid = n.id, !nid.isEmpty, let def = NutrientData.definition(for: nid), (n.pctRDA ?? 0) > 0 else { return nil }
+                return FoodContribution(
+                    nutrientId: nid, label: def.label,
+                    pctRDA: EchelleApports.pourcentage(n.pctRDA ?? 0, id: nid, facteurs: facteurs),
+                    amount: n.amount, unit: n.unit
+                )
+            }
+            let contributions = perFood.filter { userDeficiencies.contains($0.nutrientId) }.sorted { $0.pctRDA > $1.pctRDA }
+            let tops = perFood.filter { !userDeficiencies.contains($0.nutrientId) }.sorted { $0.pctRDA > $1.pctRDA }
+            let fm = FoodMacros(
+                calories: f.macros?.calories ?? 0,
+                proteins: f.macros?.proteins ?? 0,
+                carbs: f.macros?.carbs ?? 0,
+                fats: f.macros?.fats ?? 0,
+                fiber: f.macros?.fiber ?? 0
+            )
+            return DetectedFood(name: name, emoji: "", contributions: contributions, macros: fm, topNutrients: tops,
+                                confidence: f.confidence, novaClass: f.novaClass)
+        }
+
+        let detectedNames: [String] = (scan?.detectedFoods ?? []).compactMap { f in
+            guard let n = f.nameFr, !n.isEmpty else { return nil }
+            return n
+        }
+
+        return MealAnalysisResult(
+            detectedFoods: detectedNames,
+            foods: foods,
+            macros: macros,
+            micros: micros,
+            advice: advice,
+            warnings: [],
+            userNeeds: userDeficiencies,
+            scanV2: response.scanV2,
+            mealScore: scan?.mealScore ?? scan?.scoreBreakdown?.total,
+            scoreReasons: scan?.scoreBreakdown?.reasons ?? []
+        )
+    }
+
+    // MARK: - Pannes
+
+    /// Pourquoi l'analyse n'a pas abouti. Pur, testé.
+    enum PanneScan: Error, Equatable {
+        case quota
+        case horsLigne
+        /// Partie, jamais revenue : délai dépassé ou réseau coupé en route.
+        case reponsePerdue
+        case tropLourde
+        case pasUnRepas
+        case autre
+    }
+
+    nonisolated static func panne(_ erreur: Error) -> PanneScan {
+        if let connue = erreur as? PanneScan { return connue }
+        // Le quota se lit sur le code HTTP : « rate » ou « quota » dans le
+        // texte d'une autre erreur faisait annoncer à un abonné qu'il avait
+        // épuisé ses scans (audit du 13 oct. 2026).
+        if let serveur = erreur as? FunctionsError, case .httpError(let code, _) = serveur {
+            switch code {
+            case 429: return .quota
+            case 413: return .tropLourde
+            // « Photo non identifiée comme un repas » : l'app répondait
+            // « vérifie ta connexion ».
+            case 422: return .pasUnRepas
+            case 408, 504: return .reponsePerdue
+            default: return .autre
+            }
+        }
+        if PanneReseau.estHorsLigne(erreur) { return .horsLigne }
+        if PanneReseau.aPerduLaReponse(erreur) { return .reponsePerdue }
+        return .autre
+    }
+
+    private func expliquer(_ erreur: Error) {
+        switch Self.panne(erreur) {
+        case .quota:
+            handleDailyQuotaReached()
+            return
+        case .horsLigne:
+            echouer("Pas de connexion. Ta photo est gardée : réessaie dès que le réseau revient.", .reessayer)
+        case .reponsePerdue:
+            echouer("L'analyse a pris trop de temps. Ta photo est gardée, tu peux réessayer.", .reessayer)
+            // Le serveur a parfois fini quand même : le repas est alors dans le
+            // journal, et le relancer ne le comptera pas deux fois.
+            services.prevenirLeJournal()
+        case .tropLourde:
+            echouer("Cette photo est trop lourde. Essaie avec une autre.", .autrePhoto)
+        case .pasUnRepas:
+            echouer("Je ne vois pas de repas sur cette photo. Essaie avec une photo de ton assiette.", .autrePhoto)
+        case .autre:
+            echouer("L'analyse n'a pas abouti. Ta photo est gardée, réessaie dans un instant.", .reessayer)
+        }
+        AppLogger.analysis.report(erreur, context: "MealScan analyzePhoto")
     }
 
     /// Quota du jour atteint alors que l'app voit un abonné : c'est le quota
     /// du GRATUIT (3) que le serveur applique encore, faute d'avoir suivi
     /// l'achat. Une seconde chance une fois le serveur réaligné ; s'il répond
     /// encore 429, c'est la vraie limite (30), et le message le dit.
-    private func envoyerEnAbonne(_ requestBody: MealAnalyzeRequest) async throws -> EdgeMealResponse {
+    static func envoyerEnAbonne(_ requestBody: MealAnalyzeRequest) async throws -> EdgeMealResponse {
         do {
             return try await envoyer(requestBody)
         } catch let erreur as FunctionsError {
@@ -735,7 +1016,7 @@ final class MealScanViewModel: ObservableObject {
     /// Protégée : verrouiller le téléphone pendant l'analyse ne coupe plus
     /// l'envoi (le serveur enregistre le repas lui-même ; une réponse perdue
     /// faisait croire à un échec, puis à un doublon).
-    private func envoyer(_ requestBody: MealAnalyzeRequest) async throws -> EdgeMealResponse {
+    private static func envoyer(_ requestBody: MealAnalyzeRequest) async throws -> EdgeMealResponse {
         try await TacheProtegee.executer("Photo du repas") {
             try await withThrowingTaskGroup(of: EdgeMealResponse.self) { group in
                 group.addTask {
@@ -748,13 +1029,13 @@ final class MealScanViewModel: ObservableObject {
                 // Timeout task
                 group.addTask {
                     try await Task.sleep(nanoseconds: 130_000_000_000) // 130 seconds
-                    throw MealScanError.timeout
+                    throw PanneScan.reponsePerdue
                 }
 
                 // Return whichever finishes first; cancel the other
                 guard let result = try await group.next() else {
                     group.cancelAll()
-                    throw MealScanError.timeout
+                    throw PanneScan.reponsePerdue
                 }
                 group.cancelAll()
                 return result
@@ -766,14 +1047,23 @@ final class MealScanViewModel: ObservableObject {
     /// grand usage à l'écran (header plein cadre, 393 pt @3x) ; au-delà on ne
     /// ferait que porter des pixels invisibles.
     nonisolated static func apercu(de data: Data) -> UIImage? {
-        guard let image = UIImage(data: data) else { return nil }
-        let maxCote: CGFloat = 1200
-        let plusGrandCote = max(image.size.width, image.size.height)
-        guard plusGrandCote > maxCote else { return image }
-        let facteur = maxCote / plusGrandCote
-        let taille = CGSize(width: image.size.width * facteur,
-                            height: image.size.height * facteur)
-        return image.preparingThumbnail(of: taille) ?? image
+        reduite(data, cote: 1200)
+    }
+
+    /// Lit la photo directement à la bonne taille : décoder d'abord une image
+    /// de 48 mégapixels prenait près de 200 Mo de mémoire, de quoi faire
+    /// fermer l'app par iOS sur un iPhone ancien.
+    nonisolated static func reduite(_ data: Data, cote: Int) -> UIImage? {
+        let lecture = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, lecture) else { return nil }
+        let reduction: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: cote,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, reduction as CFDictionary) else { return nil }
+        return UIImage(cgImage: image)
     }
 
     // MARK: - Recherche d'aliment
@@ -809,7 +1099,7 @@ final class MealScanViewModel: ObservableObject {
                 scanDailyLimit = limit
                 UserDefaults.standard.set(limit, forKey: "hm_scan_daily_limit")
             }
-            errorMessage = "Tu as utilisé tes \(limit) scans du jour. Ça se recharge demain."
+            echouer("Tu as utilisé tes \(limit) scans du jour. Ça se recharge demain.", .compris)
         } else {
             // Pas de message d'erreur : c'est la feuille Premium « Oups ! »
             // (`LimiteDuJour`) qui DIT ce qui se passe (« Tu as utilisé tes 3
@@ -817,8 +1107,15 @@ final class MealScanViewModel: ObservableObject {
             // que Premium débloque. Un message rouge sous la photo, avec un
             // bouton « Réessayer » voué à l'échec, était une impasse.
             errorMessage = nil
+            enPause = true
             quotaExhausted = true
         }
+    }
+
+    /// Une autre feuille occupe l'écran : la limite se dit sur la page, plutôt
+    /// que dans une feuille Premium qu'iOS avalerait.
+    func direLaLimite() {
+        echouer("Tu as utilisé tes scans gratuits du jour. Ça se recharge demain.", .compris)
     }
 
     /// Met à jour + met en cache le compteur de scans restants.
@@ -827,6 +1124,7 @@ final class MealScanViewModel: ObservableObject {
         scansRemaining = value
         UserDefaults.standard.set(value, forKey: "hm_scans_remaining")
         UserDefaults.standard.set(Date(), forKey: "hm_scan_quota_date")
+        UserDefaults.standard.set(services.compte(), forKey: "hm_scan_quota_compte")
     }
 
     private func updateScanQuota(_ quota: EdgeRateLimit?) {
@@ -862,22 +1160,18 @@ final class MealScanViewModel: ObservableObject {
 
     // MARK: - Reset
 
+    /// La photo quitte la page : retirée par la personne, ou son parcours est
+    /// fini.
     func reset() {
         annulerPreparation()
+        quitterLEnvoi(.effacer)
         selectedImage = nil
+        photoPrete = nil
         apercuPhoto = nil
         analysisResult = nil
+        presentation = PresentationDuResultat()
         errorMessage = nil
         quotaExhausted = false
-    }
-
-    // MARK: - Errors
-
-    private enum MealScanError: Error {
-        case timeout
-        case imageTooLarge
-        case rateLimited
-        case notAnalyzable
-        case serverError(String)
+        enPause = false
     }
 }

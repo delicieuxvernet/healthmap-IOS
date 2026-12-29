@@ -57,6 +57,9 @@ struct JournalView: View {
     @State private var showCaptureChoice = false
     @State private var showCamera = false
     @State private var showPhotoLibrary = false
+    /// Quand le choix de la photo s'est ouvert, pour repérer une présentation
+    /// qu'iOS a avalée.
+    @State private var choixDePhotoLe = Date.distantPast
     @State private var showPaywall = false
     /// Carte des micronutriments touchée en gratuit : l'abonnement, avec sa
     /// zone de suivi (`journal_micros`).
@@ -211,7 +214,7 @@ struct JournalView: View {
     /// va monter.
     private var saisieOuverte: Bool {
         showVoice || showTexte || recherche != nil || showBarcode || repasOuvert != nil
-            || barcodeDetail != nil || selectedFood != nil || viewModel.analysisResult != nil
+            || barcodeDetail != nil || selectedFood != nil || viewModel.presentation.demandee
             || calculDictee != nil || chercheUnProduit
     }
 
@@ -233,11 +236,48 @@ struct JournalView: View {
             || limiteAtteinte != nil || selectedMicro != nil || selectedApport != nil
     }
 
-    /// Du choix de la photo à la fermeture de son résultat.
+    /// Du choix de la photo à la fermeture de son résultat. Sur un autre onglet
+    /// la photo ne couvre rien : elle attend, sans retenir le reste de l'app.
     private var photoEnCours: Bool {
+        choixDePhotoOuvert || (estOngletActif && viewModel.occupeLEcran)
+    }
+
+    private var choixDePhotoOuvert: Bool {
         showCaptureChoice || showCamera || showPhotoLibrary
-            || viewModel.photoEnPreparation || viewModel.selectedImage != nil
-            || viewModel.isAnalyzing || viewModel.analysisResult != nil
+    }
+
+    /// Le résultat d'une photo peut-il se présenter ? Pas pendant qu'une autre
+    /// feuille est là : iOS avalerait la seconde.
+    private var libreePourLeResultat: Bool {
+        estOngletActif && !choixDePhotoOuvert && !dicteeEnCours && calculDictee == nil
+            && !chercheUnProduit && echecCodeBarres == nil && !feuilleDeLecture
+            && !showVoice && !showTexte && recherche == nil && !showBarcode
+            && repasOuvert == nil && barcodeDetail == nil
+    }
+
+    /// À la sortie de CHAQUE feuille du Journal : le résultat qui attendait son
+    /// tour se présente, une fois l'écran vraiment rendu.
+    private func feuilleSortie() {
+        viewModel.ecranLibre = libreePourLeResultat
+        viewModel.feuilleSortie()
+    }
+
+    private func oublierLeChoixDePhoto() {
+        showCaptureChoice = false
+        showCamera = false
+        showPhotoLibrary = false
+    }
+
+    /// La personne change d'onglet ou revient dans l'app : ce qui a été demandé à iOS et ne s'est jamais affiché rend sa place. Sans
+    /// ça, le Journal se croyait occupé pour toujours et le bouton Photo ne
+    /// rouvrait plus l'appareil.
+    private func rattraperLaPhoto() {
+        if choixDePhotoOuvert, EcranPresente.rienNeCouvre,
+           Date().timeIntervalSince(choixDePhotoLe) > PresentationDuResultat.delaiDApparition {
+            oublierLeChoixDePhoto()
+        }
+        viewModel.ecranLibre = libreePourLeResultat
+        viewModel.laPersonneReprendLaMain()
     }
 
     /// `.healthmapMealScanned` veut dire « journal modifié » : ajout, retrait ou
@@ -397,11 +437,12 @@ struct JournalView: View {
     }
 
     /// Le résultat du scan est présenté en bottom-sheet : ouvert dès qu'une
-    /// analyse est prête, fermé → `reset()`.
+    /// analyse est prête ET que l'écran est libre ; à sa sortie, la photo a
+    /// fini son parcours (`resultatSorti`).
     private var resultBinding: Binding<Bool> {
         Binding(
-            get: { viewModel.analysisResult != nil },
-            set: { if !$0 { viewModel.reset() } }
+            get: { viewModel.presentation.demandee && viewModel.analysisResult != nil },
+            set: { if !$0 { viewModel.fermerLeResultat() } }
         )
     }
 
@@ -437,7 +478,10 @@ struct JournalView: View {
                 // on la referme en la balayant vers le bas (demande d'Arthur
                 // du 3 oct. 2026, plutôt que le retour « ‹ Journal »).
                 .sheet(item: $selectedMicro, onDismiss: {
-                    guard let lien = lienApresMicro else { return }
+                    guard let lien = lienApresMicro else {
+                        feuilleSortie()
+                        return
+                    }
                     lienApresMicro = nil
                     servirLienWidget(lien)
                 }) { ligne in
@@ -445,28 +489,28 @@ struct JournalView: View {
                 }
                 // Le Bilan complet garde sa propre pile de navigation : on le
                 // présente en feuille, jamais poussé (pile dans la pile).
-                .sheet(isPresented: $showPriseDeSang) {
+                .sheet(isPresented: $showPriseDeSang, onDismiss: feuilleSortie) {
                     PriseDeSangSheet()
                         .environmentObject(dashboardVM)
                         .healthMapFullSheet()
                 }
-                .sheet(isPresented: $showBilanComplet) {
+                .sheet(isPresented: $showBilanComplet, onDismiss: feuilleSortie) {
                     DashboardView()
                         .environmentObject(dashboardVM)
                         .healthMapFullSheet()
                 }
-                .sheet(isPresented: $montreCalendrier) { feuilleCalendrier }
-                .sheet(isPresented: $showActivite) {
+                .sheet(isPresented: $montreCalendrier, onDismiss: feuilleSortie) { feuilleCalendrier }
+                .sheet(isPresented: $showActivite, onDismiss: feuilleSortie) {
                     ActiviteSheet(
                         kcalActives: activeEnergyToday,
                         lie: healthLinked,
                         onLier: { await lierAppleSante() }
                     )
                 }
-                .sheet(item: $selectedApport) { apport in
+                .sheet(item: $selectedApport, onDismiss: feuilleSortie) { apport in
                     ApportV2DetailSheet(apport: apport)
                 }
-                .sheet(isPresented: $showVoice, onDismiss: { apresFeuilleVocale() }) {
+                .sheet(isPresented: $showVoice, onDismiss: { apresFeuilleVocale(); feuilleSortie() }) {
                     if let uid = AuthService.shared.cachedCurrentUserIdString {
                         VoiceMealSheet(
                             userId: uid,
@@ -494,7 +538,7 @@ struct JournalView: View {
                         JournalSansCompte()
                     }
                 }
-                .sheet(isPresented: $showTexte, onDismiss: { apresFeuilleVocale() }) {
+                .sheet(isPresented: $showTexte, onDismiss: { apresFeuilleVocale(); feuilleSortie() }) {
                     if let uid = AuthService.shared.cachedCurrentUserIdString {
                         VoiceMealSheet(
                             userId: uid,
@@ -523,16 +567,24 @@ struct JournalView: View {
                     showPhotoLibrary: $showPhotoLibrary,
                     selectedItem: $selectedItem,
                     journalOccupe: journalOccupe,
-                    onImage: { data in viewModel.recevoirPhoto(data) },
-                    onChoix: { item in viewModel.choisirPhoto(item) }
+                    onImage: { image in viewModel.recevoirPhoto(image: image) },
+                    onChoix: { item in viewModel.choisirPhoto(item) },
+                    onSortie: feuilleSortie
                 ))
-                .sheet(isPresented: $showPaywall) {
+                .modifier(SuiviDuResultat(
+                    viewModel: viewModel,
+                    libre: libreePourLeResultat,
+                    choix: [showCaptureChoice, showCamera, showPhotoLibrary],
+                    onChoix: { choixDePhotoLe = Date() },
+                    onRetour: { rattraperLaPhoto() }
+                ))
+                .sheet(isPresented: $showPaywall, onDismiss: feuilleSortie) {
                     PaywallView()
                 }
-                .sheet(item: $limiteAtteinte) { limite in
+                .sheet(item: $limiteAtteinte, onDismiss: feuilleSortie) { limite in
                     PaywallView(limite: limite).healthMapFullSheet()
                 }
-                .sheet(item: $repasOuvert, onDismiss: { servirLaGratification() }) { slot in
+                .sheet(item: $repasOuvert, onDismiss: { servirLaGratification(); feuilleSortie() }) { slot in
                     // La fiche de CE repas. Cibles réelles du profil : jamais
                     // d'objectif inventé (nil = les grammes seuls).
                     FicheRepasSheet(
@@ -546,6 +598,7 @@ struct JournalView: View {
                 }
                 // Résultat du scan en bottom-sheet (contenu immersif inchangé).
                 .sheet(isPresented: resultBinding, onDismiss: {
+                    viewModel.resultatSorti()
                     if bilanApresFermeture {
                         bilanApresFermeture = false
                         aCelebrer = nil
@@ -556,18 +609,21 @@ struct JournalView: View {
                 }) {
                     resultSheet
                 }
-                .sheet(item: $recherche, onDismiss: { servirLaGratification() }) { demande in
+                .sheet(item: $recherche, onDismiss: { servirLaGratification(); feuilleSortie() }) { demande in
                     searchSheet(demande)
                 }
                 // La fiche du produit s'ouvre une fois le scanner redescendu :
                 // jamais deux feuilles à la fois.
                 .sheet(isPresented: $showBarcode, onDismiss: {
-                    guard let code = scannedBarcode else { return }
+                    guard let code = scannedBarcode else {
+                        feuilleSortie()
+                        return
+                    }
                     Task { await résoudreCodeBarres(code) }
                 }) {
                     BarcodeScannerSheet { code in scannedBarcode = code }
                 }
-                .sheet(item: $barcodeDetail, onDismiss: { servirLaGratification() }) { detail in
+                .sheet(item: $barcodeDetail, onDismiss: { servirLaGratification(); feuilleSortie() }) { detail in
                     ajoutPortionSheet(detail)
                 }
                 .modifier(AlerteCodeBarres(echec: $echecCodeBarres) {
@@ -682,7 +738,7 @@ struct JournalView: View {
         }
         // Posée ici et non sur la carte : l'achat fait, la carte change de
         // visage et emportait la feuille avec elle.
-        .sheet(isPresented: $porteMicros) {
+        .sheet(isPresented: $porteMicros, onDismiss: feuilleSortie) {
             PaywallView(source: "journal_micros")
         }
         .onReceive(journal.ajouts) { ajout in saluer(ajout) }
@@ -1074,6 +1130,8 @@ struct JournalView: View {
             }
         }
         .onChange(of: estOngletActif) { _, actif in
+            if !actif { viewModel.mettreEnPause() }
+            rattraperLaPhoto()
             if actif {
                 creneau = .from(date: Date())
             } else if microPoussee {
@@ -1117,7 +1175,11 @@ struct JournalView: View {
             // non-abonné (demande d'Arthur du 7 oct. 2026 — un message
             // d'erreur seul était une impasse). Un abonné lit le message de
             // `handleDailyQuotaReached()` : il n'y a rien à lui vendre.
-            ouvrirLimiteScans()
+            if libreePourLeResultat, EcranPresente.rienNeCouvre {
+                ouvrirLimiteScans()
+            } else {
+                viewModel.direLaLimite()
+            }
         }
     }
 
@@ -1450,16 +1512,32 @@ struct JournalView: View {
                     return
                 }
                 HapticService.shared.tap()
-                if CameraPicker.isAvailable {
-                    showCaptureChoice = true
-                } else {
-                    showPhotoLibrary = true
-                }
+                ouvrirLeChoixDePhoto()
             },
             onRechercher: { HapticService.shared.tap(); recherche = RechercheJournal() },
             onCodeBarres: { HapticService.shared.tap(); showBarcode = true },
             onEcrire: { ecrireUnRepas() }
         )
+    }
+
+    /// Un doigt sur la page prouve que rien ne la couvre : une demande restée
+    /// en l'air est d'abord oubliée, sinon ce toucher ne ferait rien.
+    private func ouvrirLeChoixDePhoto() {
+        guard choixDePhotoOuvert else {
+            montrerLeChoixDePhoto()
+            return
+        }
+        oublierLeChoixDePhoto()
+        // Au tour suivant : SwiftUI doit d'abord voir la demande retombée.
+        DispatchQueue.main.async { montrerLeChoixDePhoto() }
+    }
+
+    private func montrerLeChoixDePhoto() {
+        if CameraPicker.isAvailable {
+            showCaptureChoice = true
+        } else {
+            showPhotoLibrary = true
+        }
     }
 
     /// « Écrire » : le texte suit l'analyse de la dictée, donc son quota aussi.
@@ -1512,40 +1590,77 @@ struct JournalView: View {
     @ViewBuilder
     private var captureBlock: some View {
         if viewModel.isAnalyzing {
-            carteAttente("Analyse en cours…",
-                         detail: "J'identifie les aliments et je calcule ce qu'ils t'apportent")
+            attenteDeLAnalyse
         } else if viewModel.photoEnPreparation {
-            carteAttente("Ta photo arrive…", detail: "Encore un instant")
-        } else if viewModel.selectedImage != nil {
+            carteAttente("Ta photo arrive…", detail: "Encore un instant.") { viewModel.annulerLArrivee() }
+        } else if viewModel.resultatEnAttente {
+            resultatPret
+        } else if viewModel.selectedImage != nil, viewModel.analysisResult == nil {
             captureZone
                 .padding(.top, DS.marge)
         }
 
         if let error = viewModel.errorMessage {
-            VStack(spacing: 10) {
-                HStack(spacing: Theme.spacingSM) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(Color.dsACombler)
-                        .accessibilityHidden(true)
-                    Text(error)
-                        .font(.dsLegende)
-                        .foregroundStyle(Color.dsTexte)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Button("Réessayer") { viewModel.reset() }
-                    .font(.dsSousTitreFort)
-                    .foregroundStyle(Color.dsAccent)
-                    .frame(minHeight: DS.cibleTactile)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(DS.paddingCarte)
-            .dsCard()
-            .padding(.top, DS.interCarte)
+            messageDErreur(error)
         }
     }
 
+    private func messageDErreur(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .foregroundStyle(Color.dsAccent)
+                    .accessibilityHidden(true)
+                Text(message)
+                    .font(.dsSousTitre)
+                    .foregroundStyle(Color.dsTexte)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // La photo est encore là : c'est son bouton qui propose la suite.
+            if viewModel.selectedImage == nil || viewModel.suiteErreur == .compris {
+                Button(viewModel.suiteErreur == .compris ? "D'accord" : "Choisir une autre photo") {
+                    if viewModel.suiteErreur == .compris {
+                        viewModel.oublierLErreur()
+                    } else {
+                        ouvrirLeChoixDePhoto()
+                    }
+                }
+                .font(.dsSousTitreFort)
+                .foregroundStyle(Color.dsAccent)
+                .frame(minHeight: DS.cibleTactile)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(DS.paddingCarte)
+        .dsCard()
+        .padding(.top, DS.interCarte)
+    }
+
+    /// L'attente dit où elle en est, et se quitte à tout moment.
+    private var attenteDeLAnalyse: some View {
+        TimelineView(.periodic(from: viewModel.analyseDepuis ?? Date(), by: 1)) { horloge in
+            let passe = max(0, horloge.date.timeIntervalSince(viewModel.analyseDepuis ?? horloge.date))
+            carteAttente("Analyse en cours…",
+                         detail: AttenteAnalyse.message(apres: passe),
+                         secondes: Int(passe)) {
+                HapticService.shared.lightTap()
+                viewModel.annulerLAnalyse()
+            }
+        }
+    }
+
+    /// Le résultat n'a pas pu s'ouvrir tout seul : il ne se perd pas.
+    private var resultatPret: some View {
+        DSEtatVide(icone: "checkmark", titre: "Ton repas est analysé",
+                   texte: "Il est dans ton journal.", bouton: "Voir le résultat") {
+            viewModel.voirLeResultat()
+        }
+        .padding(.top, DS.marge)
+    }
+
     /// La même carte pour les deux attentes : la photo qui arrive, l'analyse.
-    private func carteAttente(_ titre: String, detail: String) -> some View {
+    private func carteAttente(_ titre: String, detail: String, secondes: Int = 0,
+                              annuler: @escaping () -> Void) -> some View {
         VStack(spacing: Theme.spacingMD) {
             KiwiLoader(size: 64)
             Text(titre)
@@ -1555,9 +1670,22 @@ struct JournalView: View {
                 .font(.dsLegende)
                 .foregroundStyle(Color.dsSecondaire)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            if secondes >= 6 {
+                Text("\(secondes) s")
+                    .font(.dsValeurLigne)
+                    .foregroundStyle(Color.dsSecondaire)
+                    .accessibilityHidden(true)
+            }
+            Button("Annuler", action: annuler)
+                .font(.dsSousTitreFort)
+                .foregroundStyle(Color.dsAccent)
+                .frame(minWidth: 120, minHeight: DS.cibleTactile)
+                .contentShape(Rectangle())
+                .accessibilityIdentifier("journal.photo.annuler")
         }
         .frame(maxWidth: .infinity)
-        .padding(22)
+        .padding(20)
         .dsCard()
         .padding(.top, DS.marge)
     }
@@ -1758,15 +1886,24 @@ struct JournalView: View {
                     )
             }
 
-            DSCapsuleButton(titre: "Analyser ce repas") {
-                // Le scan suit le jour affiché, comme la recherche et la dictée.
-                viewModel.jourDeSaisie = journal.selectedDay
-                // Les apports estimés, comme partout ailleurs dans l'app.
-                let estimes = dashboardVM.estimation != nil
-                let scores = estimes ? dashboardVM.registre.mapValues(\.score) : nil
-                let alertes = estimes ? dashboardVM.apportsEnAlerte : nil
-                Task { await viewModel.analyzePhoto(scores: scores, alertes: alertes) }
+            if viewModel.errorMessage != nil, viewModel.suiteErreur == .autrePhoto {
+                DSCapsuleButton(titre: "Choisir une autre photo") { ouvrirLeChoixDePhoto() }
+            } else if viewModel.errorMessage == nil || viewModel.suiteErreur == .reessayer {
+                boutonAnalyser
             }
+        }
+    }
+
+    /// « Analyser », puis « Réessayer » après un raté : la même photo repart.
+    private var boutonAnalyser: some View {
+        DSCapsuleButton(titre: viewModel.errorMessage == nil ? "Analyser ce repas" : "Réessayer") {
+            // Le scan suit le jour affiché, comme la recherche et la dictée.
+            viewModel.jourDeSaisie = journal.selectedDay
+            // Les apports estimés, comme partout ailleurs dans l'app.
+            let estimes = dashboardVM.estimation != nil
+            let scores = estimes ? dashboardVM.registre.mapValues(\.score) : nil
+            let alertes = estimes ? dashboardVM.apportsEnAlerte : nil
+            Task { await viewModel.analyzePhoto(scores: scores, alertes: alertes) }
         }
     }
 
@@ -1832,7 +1969,7 @@ struct JournalView: View {
                             zone: .scanResultat
                         ) {
                             bilanApresFermeture = true
-                            viewModel.reset()
+                            viewModel.fermerLeResultat()
                         }
                         .padding(.horizontal, Theme.spacingLG)
                     }
@@ -1887,7 +2024,7 @@ struct JournalView: View {
                     // Résultat présenté en sheet : fermer suffit (reset → retour
                     // à l'accueil). Boutons calendrier/profil retirés (ils vivent
                     // sur l'accueil), par sobriété.
-                    headerCircleButton(icon: "xmark") { viewModel.reset() }
+                    headerCircleButton(icon: "xmark") { viewModel.fermerLeResultat() }
                         .accessibilityLabel("Fermer")
                     Spacer()
                 }
@@ -2304,7 +2441,7 @@ struct JournalView: View {
     /// capsule, à la hauteur des actions de feuille.
     private var scanAgainButton: some View {
         Button {
-            viewModel.reset()
+            viewModel.fermerLeResultat()
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: "camera.fill").font(.system(size: 15, weight: .semibold))
@@ -2535,16 +2672,26 @@ struct PhotoPresentations: ViewModifier {
     @Binding var showPhotoLibrary: Bool
     @Binding var selectedItem: PhotosPickerItem?
     let journalOccupe: Bool
-    let onImage: (Data) -> Void
+    let onImage: (UIImage) -> Void
     let onChoix: (PhotosPickerItem) -> Void
+    /// La caméra ou la galerie est sortie de l'écran.
+    let onSortie: () -> Void
+    /// Caméra refusée : la galerie monte une fois la caméra redescendue.
+    @State private var galerieEnsuite = false
     @Environment(ActiviteJournal.self) private var activite: ActiviteJournal?
 
     func body(content: Content) -> some View {
         content
             .onChange(of: journalOccupe) { _, occupe in activite?.saisieEnCours = occupe }
-            .fullScreenCover(isPresented: $showCamera) {
-                CameraPicker { data in onImage(data) }
-                    .ignoresSafeArea()
+            .fullScreenCover(isPresented: $showCamera, onDismiss: {
+                if galerieEnsuite {
+                    galerieEnsuite = false
+                    showPhotoLibrary = true
+                } else {
+                    onSortie()
+                }
+            }) {
+                CameraPicker(onPhoto: onImage, onGalerie: { galerieEnsuite = true })
             }
             .photosPicker(isPresented: $showPhotoLibrary, selection: $selectedItem, matching: .images)
             .onChange(of: selectedItem) { _, item in
@@ -2553,6 +2700,33 @@ struct PhotoPresentations: ViewModifier {
                 // changeait rien et le toucher restait sans effet.
                 selectedItem = nil
                 onChoix(item)
+            }
+    }
+}
+
+// MARK: - Le résultat d'une photo suit l'écran
+
+/// Dit au scan si l'écran est libre, et signale chaque retour dans l'app. Posé
+/// à part : la page entière n'a pas à se redessiner quand l'app change d'état.
+private struct SuiviDuResultat: ViewModifier {
+    let viewModel: MealScanViewModel
+    let libre: Bool
+    /// Menu, caméra, galerie : chaque ouverture remet l'heure à zéro.
+    let choix: [Bool]
+    let onChoix: () -> Void
+    let onRetour: () -> Void
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: libre && phase == .active, initial: true) { _, libre in
+                viewModel.ecranLibre = libre
+            }
+            .onChange(of: choix) { _, ouverts in
+                if ouverts.contains(true) { onChoix() }
+            }
+            .onChange(of: phase) { _, nouvelle in
+                if nouvelle == .active { onRetour() }
             }
     }
 }
