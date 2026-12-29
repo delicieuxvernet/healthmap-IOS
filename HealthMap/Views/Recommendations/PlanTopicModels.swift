@@ -67,20 +67,6 @@ struct PlanTopic: Identifiable {
             }
         }
     }
-    /// Accent des TEXTES : bleu pour un symptôme, vert encre pour un objectif
-    /// ET pour un apport. La couleur du nutriment est réservée au décor
-    /// (cf. `radialRing`) — elle ne tient pas le contraste AA en petit texte
-    /// sur fond clair. Le vert vif de la marque non plus.
-    /// Verre liquide : le bleu est celui de la palette, dans sa version foncée
-    /// pour le texte et à 10 % pour le fond.
-    var accent: Color { kind == .symptome ? Color.teinteProteinesTexte : Color.dsTexte }
-    var tint: Color {
-        switch kind {
-        case .symptome: return Color.teinteProteines.opacity(0.10)
-        case .objectif: return Color.dsRemplissage
-        case .apport: return (apportColor ?? Color.dsAccent).opacity(0.14)
-        }
-    }
     /// Nombre total de solutions disponibles pour ce bloc.
     var solutionsCount: Int { nutrition.count + habitudes.count + complements.count }
 }
@@ -187,7 +173,7 @@ private func planApportTopic(_ n: EnrichedNutrient, statut: StatutApport? = nil,
         PlanNutritionSolution(
             asset: food.asset,
             label: food.label,
-            note: "Riche en \(def.label.lowercased())",
+            note: "Riche en \(NomNutriment.minusculeInitiale(def.label))",
             // Rien d'inventé : un champ vide n'est pas affiché.
             qty: "",
             moment: quand,
@@ -196,26 +182,14 @@ private func planApportTopic(_ n: EnrichedNutrient, statut: StatutApport? = nil,
         )
     }
 
-    // « Par les habitudes » : le hack et la synergie de l'analyse d'abord ;
-    // à défaut, les repères génériques déjà posés par la vue objectifs.
+    // « Côté habitudes » : le hack et la synergie de l'analyse, ou rien. Un
+    // conseil de sommeil sous « Calcium » serait hors sujet.
     var habitudes: [PlanHabitSolution] = []
     if let hack = n.hack?.trimmingCharacters(in: .whitespacesAndNewlines), !hack.isEmpty {
         habitudes.append(PlanHabitSolution(symbol: "lightbulb.fill", text: "Le bon geste", note: hack))
     }
     if let synergie = n.synergie?.trimmingCharacters(in: .whitespacesAndNewlines), !synergie.isEmpty {
         habitudes.append(PlanHabitSolution(symbol: "arrow.triangle.merge", text: "La bonne association", note: synergie))
-    }
-    if habitudes.isEmpty {
-        habitudes = [
-            PlanHabitSolution(symbol: "sun.max.fill", text: "Un peu de lumière le matin",
-                              note: "10 min dehors réveillent ton horloge interne"),
-            PlanHabitSolution(symbol: "bed.double.fill", text: "Un sommeil régulier",
-                              note: "Couche-toi à heure fixe pour mieux récupérer")
-        ]
-        if n.id == "iron" {
-            habitudes[0] = PlanHabitSolution(symbol: "cup.and.saucer.fill", text: "Décale thé et café",
-                                             note: "Loin des repas riches en fer pour mieux l'absorber")
-        }
     }
 
     // « Par les compléments » : seulement pour un apport « à renforcer »,

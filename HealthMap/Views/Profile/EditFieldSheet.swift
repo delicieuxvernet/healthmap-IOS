@@ -1,24 +1,22 @@
 import SwiftUI
 
 // MARK: - Editable Field Descriptor
-/// Décrit un champ éditable : son type d'éditeur (text, number, picker, multi, toggle)
-/// et ses options si applicable. Pattern inspiré d'Apple Health : chaque field est
-/// édité dans son propre sheet contextuel plutôt qu'un gros formulaire.
+/// Décrit un champ éditable : son type d'éditeur et ses options. Chaque champ
+/// s'édite dans sa propre feuille, plutôt que dans un gros formulaire.
 struct EditableField: Identifiable, Equatable {
     enum Kind: Equatable {
         case text(placeholder: String)
         case number(unit: String, min: Int, max: Int)
-        case decimal(unit: String)
+        /// Un nombre à une décimale (le poids), écrit `74` ou `74.5`.
+        case decimal(unit: String, min: Double, max: Double)
         case pickerSingle(options: [(value: String, label: String)])
         case pickerMulti(options: [(value: String, label: String)])
-        case toggle
 
         static func == (lhs: Kind, rhs: Kind) -> Bool {
-            // Equatable simplifié — suffisant pour .sheet(item:) diffing
+            // Equatable simplifié : suffisant pour .sheet(item:)
             switch (lhs, rhs) {
             case (.text, .text), (.number, .number), (.decimal, .decimal),
-                 (.pickerSingle, .pickerSingle), (.pickerMulti, .pickerMulti),
-                 (.toggle, .toggle):
+                 (.pickerSingle, .pickerSingle), (.pickerMulti, .pickerMulti):
                 return true
             default: return false
             }
@@ -31,105 +29,137 @@ struct EditableField: Identifiable, Equatable {
     let kind: Kind
 }
 
+// MARK: - Ce qui a été saisi, vérifié (pur, testé)
+
+/// Lit une saisie et la rend prête à écrire dans le profil. `nil` : la saisie
+/// n'est pas utilisable, on ne l'enregistre pas.
+enum SaisieProfil {
+    static let aucun = "none"
+
+    /// « 74,5 » ou « 74.5 », espaces compris. Avant, la virgule du clavier
+    /// français n'était pas lue, et le minimum s'enregistrait à la place.
+    static func nombre(_ texte: String) -> Double? {
+        let propre = texte
+            .replacingOccurrences(of: ",", with: ".")
+            .filter { !$0.isWhitespace }
+        guard !propre.isEmpty, let valeur = Double(propre), valeur.isFinite else { return nil }
+        return valeur
+    }
+
+    static func entier(_ texte: String, min: Int, max: Int) -> String? {
+        guard let valeur = nombre(texte), valeur == valeur.rounded(),
+              valeur >= Double(min), valeur <= Double(max) else { return nil }
+        return String(Int(valeur))
+    }
+
+    static func decimal(_ texte: String, min: Double, max: Double) -> String? {
+        guard let valeur = nombre(texte), valeur >= min, valeur <= max else { return nil }
+        return ObjectifPoids.stockage(valeur)
+    }
+
+    static func prenom(_ texte: String) -> String? {
+        let propre = texte.trimmingCharacters(in: .whitespacesAndNewlines)
+        return propre.isEmpty ? nil : propre
+    }
+
+    /// Un choix touché dans une liste à réponses multiples, avec la règle du
+    /// questionnaire : « Aucun » exclut le reste, et une liste vide redevient
+    /// « Aucun ».
+    static func bascule(_ valeur: String, dans liste: [String], aucunPropose: Bool) -> [String] {
+        if valeur == aucun { return [aucun] }
+        var suite = liste.filter { $0 != aucun }
+        if suite.contains(valeur) {
+            suite.removeAll { $0 == valeur }
+        } else {
+            suite.append(valeur)
+        }
+        return suite.isEmpty && aucunPropose ? [aucun] : suite
+    }
+
+    /// Les vraies réponses d'une liste : « Aucun » n'en est pas une.
+    static func reponses(_ liste: [String]) -> [String] {
+        liste.filter { $0 != aucun }
+    }
+}
+
 // MARK: - Edit Field Sheet
-/// Sheet contextuel d'édition d'un field. Appelé depuis EditProfileView.
-/// Commit les changements via le callback `onSave` qui reçoit la nouvelle value.
-///
-/// Verre liquide (2 octobre 2026) : la feuille est en verre (`.verreFeuille()`),
-/// un champ de saisie en verre clair, un choix dans une carte de verre.
+/// La feuille d'un champ. « Enregistrer » ne s'allume que si la saisie est
+/// valable ; rien n'est écrit si rien n'a changé.
 struct EditFieldSheet: View {
     let field: EditableField
-    let currentValue: Any  // String, [String], Bool, selon le kind
-    let onSave: (Any) -> Void
+    /// Une liste pour un choix multiple, un seul élément sinon.
+    let currentValue: [String]
+    let onSave: ([String]) -> Void
 
     @Environment(\.dismiss) private var dismiss
     // Aucune valeur ici : avec Xcode 27, une valeur donnée à la déclaration
-    // l'emporte sur celle posée dans `init`. La fiche s'ouvrirait vide ou à 0.
-    @State private var textValue: String
-    @State private var intValue: Int
-    @State private var arrayValue: [String]
-    @State private var boolValue: Bool
-    @FocusState private var isInputFocused: Bool
+    // l'emporte sur celle posée dans `init`. La fiche s'ouvrirait vide.
+    @State private var texte: String
+    @State private var liste: [String]
+    @FocusState private var saisieActive: Bool
 
-    init(field: EditableField, currentValue: Any, onSave: @escaping (Any) -> Void) {
+    init(field: EditableField, currentValue: [String], onSave: @escaping ([String]) -> Void) {
         self.field = field
         self.currentValue = currentValue
         self.onSave = onSave
-        // Pré-calcule les @State DÈS le premier rendu pour qu'AUCUN contrôle ne
-        // reçoive une valeur hors plage. CRASH du 20 juin : un Stepper(value:in:)
-        // recevait intValue=0 (parse échouée — ex. sommeil "7.5" -> Int nil -> 0)
-        // sous le min (3) -> crash dur, l'app quittait. On parse les décimales
-        // et on CLAMPE impérativement dans [min, max].
-        var texte = ""
-        var entier = 0
-        var liste: [String] = []
-        var actif = false
-        switch field.kind {
-        case .text, .decimal, .pickerSingle:
-            texte = (currentValue as? String) ?? ""
-        case .number(_, let lo, let hi):
-            let parsed: Int
-            if let i = currentValue as? Int {
-                parsed = i
-            } else if let s = currentValue as? String, let d = Double(s) {
-                parsed = Int(d.rounded())
-            } else {
-                parsed = lo
-            }
-            entier = Swift.min(hi, Swift.max(lo, parsed))
-        case .pickerMulti:
-            liste = (currentValue as? [String]) ?? []
-        case .toggle:
-            actif = (currentValue as? Bool) ?? false
+        let premier = currentValue.first ?? ""
+        var depart = premier
+        // Un nombre s'affiche avec sa virgule, et sans rien arrondir : « 74.5 »
+        // se lit « 74,5 ».
+        if case .decimal = field.kind { depart = premier.replacingOccurrences(of: ".", with: ",") }
+        // D'anciens profils portent « 45.0 » pour un nombre entier.
+        if case .number = field.kind, let valeur = SaisieProfil.nombre(premier), abs(valeur) < 100_000 {
+            depart = String(Int(valeur.rounded()))
         }
-        _textValue = State(initialValue: texte)
-        _intValue = State(initialValue: entier)
-        _arrayValue = State(initialValue: liste)
-        _boolValue = State(initialValue: actif)
+        _texte = State(initialValue: depart)
+        _liste = State(initialValue: currentValue)
+    }
+
+    /// La valeur à écrire ; `nil` : la saisie n'est pas utilisable.
+    private var sortie: [String]? {
+        switch field.kind {
+        case .text: return SaisieProfil.prenom(texte).map { [$0] }
+        case .number(_, let min, let max): return SaisieProfil.entier(texte, min: min, max: max).map { [$0] }
+        case .decimal(_, let min, let max): return SaisieProfil.decimal(texte, min: min, max: max).map { [$0] }
+        case .pickerSingle: return texte.isEmpty ? nil : [texte]
+        case .pickerMulti: return liste
+        }
+    }
+
+    /// Ce qui manque, dit sous le champ dès qu'une saisie n'est pas valable.
+    private var aide: String? {
+        switch field.kind {
+        case .number(let unite, let min, let max): return "Entre \(min) et \(max) \(unite)."
+        case .decimal(let unite, let min, let max):
+            return "Entre \(ObjectifPoids.affichageCourt(min)) et \(ObjectifPoids.affichageCourt(max)) \(unite)."
+        case .text, .pickerSingle, .pickerMulti: return nil
+        }
     }
 
     var body: some View {
         NavigationStack {
-            // Verre liquide : plus d'aplat sous le contenu, c'est la feuille
-            // qui est en verre (`.verreFeuille()` plus bas).
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.spacingLG) {
-                    // Le libellé du champ, en titre de section (22 / 700).
-                    // L'emoji du descripteur n'est plus affiché : aucun emoji
-                    // dans l'interface.
-                    Text(field.label)
-                        .font(.dsSection)
-                        .tracking(DSTracking.section)
-                        .foregroundStyle(Color.dsTexte)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, Theme.spacingSM)
-                        .accessibilityAddTraits(.isHeader)
-
-                    // Éditeur selon le kind
-                    editeurHabille
+                VStack(alignment: .leading, spacing: 16) {
+                    editeur
+                    if let aide {
+                        Text(aide)
+                            .font(.dsLegende)
+                            .foregroundStyle(sortie == nil && !texte.isEmpty ? Color.dsAComblerTexte : Color.dsSecondaire)
+                            .padding(.horizontal, 4)
+                    }
                 }
                 .padding(.horizontal, DS.marge)
-                .padding(.bottom, Theme.spacingXXL)
+                .padding(.top, 8)
+                .padding(.bottom, DS.marge)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .navigationTitle("Modifier")
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom) { boutonEnregistrer }
+            .navigationTitle(field.label)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Annuler") { dismiss() }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("OK") {
-                        HapticService.shared.selection()
-                        onSave(currentOutput())
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Terminé") { isInputFocused = false }
-                        .fontWeight(.semibold)
                 }
             }
         }
@@ -138,146 +168,121 @@ struct EditFieldSheet: View {
         .verreFeuille()
     }
 
-    // MARK: - Habillage de l'éditeur
-
-    /// Un champ de saisie est en verre clair ; un choix, un compteur ou un
-    /// interrupteur se pose dans une carte de verre.
-    @ViewBuilder
-    private var editeurHabille: some View {
-        switch field.kind {
-        case .text, .decimal:
-            editor
-                .reglageChampVerre()
-        case .number, .pickerSingle, .pickerMulti, .toggle:
-            editor
-                .padding(.horizontal, DS.paddingCarte)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .dsCard()
+    private var boutonEnregistrer: some View {
+        DSCapsuleButton(titre: "Enregistrer") {
+            guard let sortie else { return }
+            if sortie != currentValue { onSave(sortie) }
+            dismiss()
         }
+        .disabled(sortie == nil)
+        .opacity(sortie == nil ? 0.5 : 1)
+        .padding(.horizontal, DS.marge)
+        .padding(.vertical, 12)
     }
 
-    // MARK: - Editor switch
+    // MARK: - L'éditeur du champ
+
     @ViewBuilder
-    private var editor: some View {
+    private var editeur: some View {
         switch field.kind {
         case .text(let placeholder):
-            TextField(placeholder, text: $textValue)
-                .font(.system(.body, design: .default))
-                .focused($isInputFocused)
+            TextField(placeholder, text: $texte)
+                .font(.dsCorps)
+                .focused($saisieActive)
                 .textInputAutocapitalization(.words)
+                .textContentType(.givenName)
                 .submitLabel(.done)
-                .onAppear { isInputFocused = true }
-
-        case .number(let unit, let min, let max):
-            HStack(spacing: Theme.spacingMD) {
-                Stepper(value: $intValue, in: min...max) {
-                    HStack {
-                        Text("\(intValue)")
-                            .font(.system(.title3, design: .default).weight(.semibold))
-                            .monospacedDigit()
-                            .contentTransition(.numericText(value: Double(intValue)))
-                        Text(unit)
-                            .font(.system(.body, design: .default))
-                            .foregroundStyle(Color.dsSecondaire)
-                    }
-                }
-            }
-            .tint(Color.dsAccent)
-
-        case .decimal(let unit):
-            HStack {
-                TextField("0", text: $textValue)
-                    .keyboardType(.decimalPad)
-                    .font(.system(.title3, design: .default).weight(.semibold))
-                    .focused($isInputFocused)
-                    .onAppear { isInputFocused = true }
-                Text(unit)
-                    .font(.system(.body, design: .default))
-                    .foregroundStyle(Color.dsSecondaire)
-            }
-
+                .reglageChampVerre()
+                .accessibilityLabel(field.label)
+                .onAppear { saisieActive = true }
+        case .number(let unite, let min, let max):
+            champNombre(unite: unite, clavier: .numberPad) { pasAPas(min: min, max: max) }
+        case .decimal(let unite, _, _):
+            champNombre(unite: unite, clavier: .decimalPad) { EmptyView() }
         case .pickerSingle(let options):
-            VStack(spacing: 0) {
-                ForEach(Array(options.enumerated()), id: \.offset) { idx, opt in
-                    Button {
-                        HapticService.shared.selection()
-                        textValue = opt.value
-                    } label: {
-                        HStack {
-                            Text(opt.label)
-                                .font(.system(.body, design: .default))
-                                .foregroundStyle(Color.dsTexte)
-                            Spacer()
-                            if textValue == opt.value {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(Color.dsAccent)
-                            }
-                        }
-                        .padding(.vertical, 12)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.healthMapPressed)
-                    if idx < options.count - 1 {
-                        DSSeparator(retrait: 0)
-                    }
-                }
-            }
-
+            listeDeChoix(options) { $0 == texte } toucher: { texte = $0 }
         case .pickerMulti(let options):
-            VStack(spacing: 0) {
-                ForEach(Array(options.enumerated()), id: \.offset) { idx, opt in
-                    Button {
-                        HapticService.shared.selection()
-                        if arrayValue.contains(opt.value) {
-                            arrayValue.removeAll { $0 == opt.value }
-                        } else {
-                            arrayValue.append(opt.value)
-                        }
-                    } label: {
-                        HStack {
-                            Text(opt.label)
-                                .font(.system(.body, design: .default))
-                                .foregroundStyle(Color.dsTexte)
-                            Spacer()
-                            Image(systemName: arrayValue.contains(opt.value) ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 20))
-                                .foregroundStyle(arrayValue.contains(opt.value) ? Color.dsAccent : Color.dsTertiaire)
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.vertical, 12)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.healthMapPressed)
-                    .accessibilityAddTraits(arrayValue.contains(opt.value) ? [.isButton, .isSelected] : .isButton)
-                    if idx < options.count - 1 {
-                        DSSeparator(retrait: 0)
-                    }
-                }
+            listeDeChoix(options) { liste.contains($0) } toucher: { valeur in
+                liste = SaisieProfil.bascule(valeur, dans: liste,
+                                             aucunPropose: options.contains { $0.value == SaisieProfil.aucun })
             }
-
-        case .toggle:
-            Toggle(isOn: $boolValue) {
-                Text(field.label)
-                    .font(.system(.body, design: .default))
-                    .foregroundStyle(Color.dsTexte)
-            }
-            .tint(Color.dsAccent)
         }
     }
 
-    // MARK: - Current output
-    private func currentOutput() -> Any {
-        switch field.kind {
-        case .text, .decimal, .pickerSingle:
-            return textValue
-        case .number:
-            return String(intValue)
-        case .pickerMulti:
-            return arrayValue
-        case .toggle:
-            return boolValue
+    /// Un nombre se tape ; les petits comptes ont aussi leur moins et leur plus.
+    private func champNombre<Suite: View>(unite: String, clavier: UIKeyboardType,
+                                          @ViewBuilder suite: () -> Suite) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            TextField("0", text: $texte)
+                .keyboardType(clavier)
+                .font(.dsValeur24)
+                .foregroundStyle(Color.dsTexte)
+                .focused($saisieActive)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: 32, alignment: .leading)
+                .accessibilityLabel("\(field.label), en \(unite)")
+            Text(unite)
+                .font(.dsCorps)
+                .foregroundStyle(Color.dsSecondaire)
+                .accessibilityHidden(true)
+            Spacer(minLength: 8)
+            suite()
         }
+        .padding(.vertical, 8)
+        .reglageChampVerre()
+        .contentShape(Rectangle())
+        .onTapGesture { saisieActive = true }
+        .onAppear { saisieActive = true }
+    }
+
+    private func pasAPas(min: Int, max: Int) -> some View {
+        // Bornée à la lecture : une valeur hors plage donnée à un `Stepper`
+        // ferme l'app (plantage du 20 juin 2026).
+        Stepper(field.label, value: Binding(
+            get: {
+                let valeur = SaisieProfil.nombre(texte) ?? Double(min)
+                return Int(Swift.min(Double(max), Swift.max(Double(min), valeur)))
+            },
+            set: { texte = String($0) }
+        ), in: min...max)
+        .labelsHidden()
+        .tint(Color.dsAccent)
+    }
+
+    private func listeDeChoix(_ options: [(value: String, label: String)],
+                              choisi: @escaping (String) -> Bool,
+                              toucher: @escaping (String) -> Void) -> some View {
+        DSGroupedList {
+            ForEach(Array(options.enumerated()), id: \.element.value) { rang, option in
+                if rang > 0 { DSSeparator() }
+                LigneDeChoix(libelle: option.label, choisi: choisi(option.value)) {
+                    HapticService.shared.selection()
+                    toucher(option.value)
+                }
+            }
+        }
+    }
+}
+
+/// Une réponse qui se touche : le libellé, puis la coche.
+struct LigneDeChoix: View {
+    let libelle: String
+    let choisi: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            DSRow(titre: libelle) {
+                Image(systemName: choisi ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(choisi ? Color.dsAccent : Color.dsTertiaire)
+                    .verrePop(choisi)
+                    .accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(.dsPress)
+        .accessibilityLabel(libelle)
+        .accessibilityValue(choisi ? "choisi" : "non choisi")
+        .accessibilityAddTraits(choisi ? [.isButton, .isSelected] : .isButton)
     }
 }

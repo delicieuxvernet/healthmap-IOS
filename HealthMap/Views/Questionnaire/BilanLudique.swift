@@ -138,7 +138,7 @@ struct BilanChemin: View {
             if faite {
                 Image(systemName: "checkmark")
                     .font(.system(size: 9, weight: .heavy))
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(Color.dsEncre)
             } else if ici {
                 Text(etape.emoji)
                     .dsPolice(14)
@@ -734,7 +734,7 @@ struct BilanTiroirNiveau: View {
                                 .frame(height: 28)
                                 .accessibilityHidden(true)
                             Text(choix.libelle)
-                                .font(BilanTypo.tuile)
+                                .font(BilanTypo.echelle)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.75)
                         }
@@ -820,7 +820,7 @@ struct BilanCartePisteCachee: View {
             Text("?")
                 .font(.system(size: 34, weight: .bold, design: .rounded))
             Text("Piste \(rang + 1)")
-                .font(BilanTypo.tuile)
+                .font(BilanTypo.echelle)
         }
         .foregroundStyle(Color.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

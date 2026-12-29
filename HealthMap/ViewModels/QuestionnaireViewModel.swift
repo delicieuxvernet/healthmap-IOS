@@ -1,4 +1,5 @@
 import Foundation
+import Supabase
 
 @MainActor
 final class QuestionnaireViewModel: ObservableObject {
@@ -36,6 +37,15 @@ final class QuestionnaireViewModel: ObservableObject {
     @Published private(set) var ecran: EcranBilan = .accueil
     @Published var isSubmitting = false
     @Published var errorMessage: String?
+    /// Les réponses sont enregistrées, la suite (le film, puis le bilan) se
+    /// prépare. Posé en même temps que la fin de l'envoi : l'écran « Voir mon
+    /// bilan » ne revient pas une image entre les deux.
+    @Published var suiteEnPreparation = false
+    /// Le film à jouer par-dessus la feuille. Il vit ici et pas dans la vue :
+    /// une feuille refermée puis rouverte pendant un envoi lent le retrouve.
+    @Published var filmPret: FilmBilan?
+    /// L'onglet à ouvrir une fois le film sorti de l'écran.
+    var destinationApresLeFilm: NavCardDestination?
     /// L'âge choisi est sous le minimum (`AgeMinimum`) : rien n'est gardé, ni
     /// l'âge ni le brouillon, et l'écran ne laisse pas avancer.
     @Published private(set) var sousAgeMinimum = false
@@ -51,6 +61,18 @@ final class QuestionnaireViewModel: ObservableObject {
     /// conditions, symptômes — jamais en clair au repos. `draftKey` ci-dessus n'est
     /// conservé que pour purger d'éventuels anciens drafts en clair (migration).
     private static let draftSecureKey = "questionnaire_draft"
+
+    /// Le compte ouvert sur l'appareil, connu SANS réseau (l'identifiant de la
+    /// session, pas celui du profil, qui demande parfois un aller-retour).
+    private static var compteOuvert: String? {
+        SupabaseService.shared.safeClient?.auth.currentUser?.id.uuidString
+    }
+
+    /// Un brouillon par compte : celui d'une autre personne ne se lit pas, et
+    /// il n'y a jamais à effacer l'un pour protéger l'autre.
+    static func cleDuBrouillon(compte: String) -> String {
+        "\(draftSecureKey)_\(compte)"
+    }
 
     /// On-disk shape of the draft. Versioned (`schema`) so a future breaking
     /// change to `UserProfile` can cleanly discard old drafts instead of
@@ -246,7 +268,7 @@ final class QuestionnaireViewModel: ObservableObject {
     /// Progression 0→1 DANS la section courante (la barre du header n'est plus
     /// globale). Repart de 0 à chaque nouvelle section. Basée sur (position-1)/N :
     /// la 1re question vaut 0 ; le dernier segment est rempli par l'animation de
-    /// fin de section au moment de valider (SectionCompletionOverlay).
+    /// fin de section au moment de valider.
     var sectionProgress: Double {
         let total = totalQuestionsInSection
         guard total > 0 else { return 0 }
@@ -896,30 +918,33 @@ final class QuestionnaireViewModel: ObservableObject {
 
     // MARK: - Submit
 
-    func submitQuestionnaire() async {
+    /// Rend vrai si, et seulement si, CET envoi est arrivé. Ne pas se fier à
+    /// `profile.completed` : il reste vrai après un premier bilan, et un second
+    /// envoi raté passait alors pour réussi.
+    @discardableResult
+    func submitQuestionnaire() async -> Bool {
         // Double-tap guard: prevent concurrent submissions
-        guard !isSubmitting else { return }
+        guard !isSubmitting else { return false }
 
         // Moins de 16 ans : le bilan ne part jamais (`AgeMinimum`).
         if sousAgeMinimum || AgeMinimum.estSousLeMinimum(profile.age) {
             errorMessage = AgeMinimum.message
-            return
+            return false
         }
 
         // Posé AVANT les attentes réseau : sur une connexion lente, le dernier
         // bouton semblait mort et un second toucher envoyait deux fois.
         isSubmitting = true
         errorMessage = nil
+        defer { isSubmitting = false }
 
-        // Force a session refresh to prevent JWT expiry during the update.
-        // Supabase Auth rafraîchit normalement tout seul ; on force ici un
-        // refresh explicite juste avant l'écriture critique.
-        try? await AuthService.shared.refreshSession()
-
-        guard let session = await AuthService.shared.currentSession else {
-            errorMessage = "Tu dois être connecté pour envoyer ton questionnaire."
-            isSubmitting = false
-            return
+        // `currentSession` renouvelle le jeton s'il a expiré. Quand le réseau
+        // manque, l'appareil connaît quand même la personne : l'échec se dit
+        // alors avec le bon mot (« pas de connexion »), pas « reconnecte-toi ».
+        let distante = await AuthService.shared.currentSession
+        guard let session = distante ?? AuthService.shared.sessionLocale else {
+            errorMessage = ConnectivityService.shared.isOnline ? Self.sessionExpiree : Self.horsLigne
+            return false
         }
 
         let userId = session.user.id.uuidString
@@ -938,13 +963,18 @@ final class QuestionnaireViewModel: ObservableObject {
         submissionProfile.completed = true
         submissionProfile.pathway = derivedPathway
 
+        let reponses = submissionProfile
         do {
-            try await DatabaseService.shared.saveProfile(
-                userId: userId,
-                email: email,
-                firstName: submissionProfile.firstName,
-                questionnaireData: submissionProfile
-            )
+            do {
+                try await DatabaseService.shared.saveProfile(
+                    userId: userId, email: email, firstName: reponses.firstName, questionnaireData: reponses)
+            } catch let erreur where Self.estUnJetonExpire(erreur) {
+                // Le jeton a expiré entre-temps : on le renouvelle, et on
+                // renvoie une fois sans rien demander.
+                try await AuthService.shared.refreshSession()
+                try await DatabaseService.shared.saveProfile(
+                    userId: userId, email: email, firstName: reponses.firstName, questionnaireData: reponses)
+            }
 
             // Server confirmed — NOW commit the flag to the published state
             profile.completed = true
@@ -962,24 +992,40 @@ final class QuestionnaireViewModel: ObservableObject {
             // copy. Done AFTER the badge unlock so a crash between save and
             // badge would still leave the draft around for a retry.
             Self.clearDraft()
+            suiteEnPreparation = true
+            return true
         } catch {
-            // Map to a user-readable message based on the error type
-            let desc = error.localizedDescription.lowercased()
-            if desc.contains("offline") || desc.contains("network") || desc.contains("internet") {
-                errorMessage = "Pas de connexion. Vérifie ton réseau puis réessaie."
-            } else if desc.contains("timeout") {
-                errorMessage = "Le serveur met trop de temps à répondre. Réessaie dans un instant."
-            } else if desc.contains("401") || desc.contains("jwt") || desc.contains("token") {
-                errorMessage = "Ta session a expiré. Reconnecte-toi puis réessaie."
-            } else {
-                errorMessage = "La sauvegarde a échoué. Réessaie dans un instant."
-            }
+            errorMessage = Self.message(pour: error)
             AppLogger.database.report(error, context: "Questionnaire submit — \(error)")
             // Intentionally keep the draft on failure so the user can retry
             // after reconnecting without losing their answers.
+            return false
         }
+    }
 
-        isSubmitting = false
+    static let horsLigne = "Pas de connexion. Vérifie ton réseau, puis réessaie."
+    static let sessionExpiree = "Ta session a expiré. Reconnecte-toi, puis réessaie."
+
+    /// Le serveur refuse le jeton : renouvelé, le même envoi passe.
+    static func estUnJetonExpire(_ erreur: Error) -> Bool {
+        if case .auth(.sessionExpired) = HealthMapError.from(erreur) { return true }
+        let texte = erreur.localizedDescription.lowercased()
+        return texte.contains("jwt") || texte.contains("401") || texte.contains("refresh token")
+    }
+
+    /// Ce qui a empêché l'envoi, en une phrase qui dit quoi faire.
+    static func message(pour erreur: Error) -> String {
+        if estUnJetonExpire(erreur) { return sessionExpiree }
+        switch HealthMapError.from(erreur) {
+        case .network(.offline):
+            return horsLigne
+        case .network(.timeout):
+            return "Le serveur met trop de temps à répondre. Réessaie dans un instant."
+        case .network(.unknown):
+            return "La connexion a coupé. Réessaie dans un instant."
+        default:
+            return "Tes réponses ne sont pas parties. Réessaie dans un instant."
+        }
     }
 
     // MARK: - Draft persistence helpers
@@ -998,11 +1044,8 @@ final class QuestionnaireViewModel: ObservableObject {
         // Moins de 16 ans : rien ne s'écrit sur le téléphone (`AgeMinimum`).
         guard !sousAgeMinimum else { return }
 
-        // Grab current userId synchronously from cached session if available.
-        // Depuis Clerk : lookup sync dans le cache `ClerkProfileResolver`. nil
-        // si l'async resolve n'a jamais tourné (boot à froid, fresh signin) —
-        // on accepte : le draft sera juste non-scopé, la prochaine écriture
-        // (dès que resolve async aura tourné) le re-scopera.
+        // `userId` (l'identifiant du profil) reste écrit pour une version plus
+        // ancienne de l'app ; c'est la clé, par compte, qui fait foi ici.
         let currentUserId = AuthService.shared.cachedCurrentUserIdString
 
         let draft = Draft(
@@ -1020,7 +1063,12 @@ final class QuestionnaireViewModel: ObservableObject {
 
         // Stockage CHIFFRÉ (AES-256-GCM + clé Keychain) — les données de santé du
         // questionnaire ne sont jamais écrites en clair sur le disque (RGPD art.32).
-        SecureStorageService.shared.save(draft, forKey: Self.draftSecureKey)
+        if let compte = Self.compteOuvert {
+            SecureStorageService.shared.save(draft, forKey: Self.cleDuBrouillon(compte: compte))
+            SecureStorageService.shared.remove(forKey: Self.draftSecureKey)
+        } else {
+            SecureStorageService.shared.save(draft, forKey: Self.draftSecureKey)
+        }
         AppLogger.ui.debug("Questionnaire draft saved (question \(self.currentQuestionIndex, privacy: .public))")
     }
 
@@ -1031,15 +1079,35 @@ final class QuestionnaireViewModel: ObservableObject {
     /// six-month-old draft to suddenly reappear — stale data is worse than
     /// no data for a health questionnaire).
     private func restoreDraftIfAvailable() {
-        var draft: Draft? = SecureStorageService.shared.load(forKey: Self.draftSecureKey)
+        // Personne n'est connecté : rien à reprendre, et rien à effacer. Un
+        // brouillon ne se perd jamais parce qu'un identifiant a tardé.
+        guard let compte = Self.compteOuvert else { return }
+        let cle = Self.cleDuBrouillon(compte: compte)
+        var draft: Draft? = SecureStorageService.shared.load(forKey: cle)
+
+        // Brouillon d'avant la 2.2.0, à une clé commune à tous les comptes.
+        // Sans propriétaire, il est de ce compte : la clé commune est balayée à
+        // chaque connexion et à chaque déconnexion. Avec un autre propriétaire,
+        // il s'efface. Propriétaire pas encore connu : il attend.
+        if draft == nil, let commun: Draft = SecureStorageService.shared.load(forKey: Self.draftSecureKey) {
+            let profilId = AuthService.shared.cachedCurrentUserIdString
+            if commun.userId == nil || commun.userId == profilId {
+                draft = commun
+                SecureStorageService.shared.save(commun, forKey: cle)
+                SecureStorageService.shared.remove(forKey: Self.draftSecureKey)
+            } else if profilId != nil {
+                SecureStorageService.shared.remove(forKey: Self.draftSecureKey)
+            }
+        }
 
         // Migration : un ancien draft en clair (UserDefaults) est récupéré, re-chiffré,
         // puis purgé — pour ne plus jamais laisser de données de santé en clair au repos.
         if draft == nil,
            let legacy = UserDefaults.standard.data(forKey: Self.draftKey),
-           let decoded = try? JSONDecoder().decode(Draft.self, from: legacy) {
+           let decoded = try? JSONDecoder().decode(Draft.self, from: legacy),
+           decoded.userId != nil, decoded.userId == AuthService.shared.cachedCurrentUserIdString {
             draft = decoded
-            SecureStorageService.shared.save(decoded, forKey: Self.draftSecureKey)
+            SecureStorageService.shared.save(decoded, forKey: cle)
         }
         UserDefaults.standard.removeObject(forKey: Self.draftKey)
 
@@ -1047,22 +1115,6 @@ final class QuestionnaireViewModel: ObservableObject {
 
         guard draft.schema == Self.draftSchemaVersion else {
             AppLogger.ui.notice("Discarding draft with mismatched schema \(draft.schema, privacy: .public)")
-            Self.clearDraft()
-            return
-        }
-
-        // Cross-user safety: discard drafts that belong to a different
-        // authenticated user. The clearLocalCaches() prefix sweep on sign-out is
-        // the first line of defense; this check is the safety net. Drafts with NO
-        // userId (legacy or saved during a token-refresh window) are also discarded.
-        let currentUserId = AuthService.shared.cachedCurrentUserIdString
-        guard let draftUserId = draft.userId, let currentUserId else {
-            AppLogger.ui.notice("Discarding draft with missing userId (draft: \(draft.userId ?? "nil", privacy: .private(mask: .hash)), current: \(currentUserId ?? "nil", privacy: .private(mask: .hash)))")
-            Self.clearDraft()
-            return
-        }
-        if draftUserId != currentUserId {
-            AppLogger.ui.notice("Discarding draft from different user (draft: \(draftUserId, privacy: .private(mask: .hash)) vs current: \(currentUserId, privacy: .private(mask: .hash)))")
             Self.clearDraft()
             return
         }
@@ -1121,6 +1173,9 @@ final class QuestionnaireViewModel: ObservableObject {
     /// stale. Static so it's callable from paths that don't have a view
     /// model instance (e.g. a hypothetical "discard my answers" button).
     static func clearDraft() {
+        if let compte = compteOuvert {
+            SecureStorageService.shared.remove(forKey: cleDuBrouillon(compte: compte))
+        }
         SecureStorageService.shared.remove(forKey: draftSecureKey)
         UserDefaults.standard.removeObject(forKey: draftKey) // purge legacy clair
         AppLogger.ui.debug("Questionnaire draft cleared")

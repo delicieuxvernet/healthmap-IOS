@@ -746,6 +746,9 @@ final class SubscriptionService: ObservableObject {
     func restorePurchases() async throws {
         let info = try await Purchases.shared.restorePurchases()
         applyFresh(customerInfo: info)
+        // Les droits d'Apple, lus sur l'appareil : sans eux, un achat valide que
+        // RevenueCat ne connaît pas encore passait pour « aucun abonnement ».
+        await rafraichirFiletStoreKit()
     }
 
     // MARK: - Grace Period

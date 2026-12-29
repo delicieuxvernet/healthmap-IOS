@@ -175,8 +175,8 @@ extension Color {
             ? UIColor.systemGray5
             : UIColor(red: 0xEF / 255, green: 0xE5 / 255, blue: 0xDB / 255, alpha: 1)
     })
-    /// Piste inactive d'une jauge, pastille d'icône neutre —
-    /// `rgba(120,120,128,.12)` : translucide, pour rester juste sur le verre.
+    /// Piste inactive d'une jauge, pastille d'icône neutre : brun translucide,
+    /// pour rester juste sur le verre.
     static let dsRemplissage = Verre.remplissage
     /// Disque du jour courant dans le semainier — l'encre Aube `#2B1D16`.
     static let dsEncre = Color(uiColor: UIColor { trait in
@@ -447,7 +447,7 @@ extension ButtonStyle where Self == DSPressStyle {
 
 // MARK: - Voile de marque (240 pt en haut d'écran)
 
-/// Le seul vestige du crème : un dégradé vertical de `#E9F2E2` vers le
+/// Un dégradé vertical de l'ambre pâle (`dsVoile`) vers le
 /// transparent sur les 240 premiers points, posé sous le contenu.
 struct DSBrandWash: View {
     var body: some View {

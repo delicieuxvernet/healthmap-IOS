@@ -265,8 +265,8 @@ struct SphereDeVerre: View {
                     colors: [
                         Color.white.opacity(0.96 * blanc),
                         Color.white.opacity(0.6 * blanc),
-                        Color(white: 0.92).opacity(0.5 * blanc),
-                        Color(white: 0.82).opacity(0.62 * blanc),
+                        Color.dsBoutonNeutre.opacity(0.5 * blanc),
+                        Color.dsTrait.opacity(0.62 * blanc),
                     ],
                     center: UnitPoint(x: 0.32, y: 0.28),
                     startRadius: 0,

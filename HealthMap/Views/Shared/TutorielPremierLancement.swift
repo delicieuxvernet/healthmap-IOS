@@ -9,11 +9,10 @@ import SwiftUI
 // bouton « Suivant » factice. Elle apprend en produisant sa première donnée,
 // ce qui règle du même coup l'écran vide.
 //
-// Verre liquide (2 octobre 2026) : le voile est celui du système (`VerreVoile` :
-// encre vert-noir à 22 % sur un flou vivant), et non plus une encre à 64 %.
-// La cible ressort parce qu'elle est la seule chose NETTE de l'écran. La bulle
-// et la carte de bienvenue sont du verre flottant ; leurs actions, le verre
-// teinté vert de l'action principale.
+// Le voile est celui du système (`VerreVoile` : encre brune à 22 % sur un flou
+// vivant). La cible ressort parce qu'elle est la seule chose NETTE de l'écran.
+// La bulle et la carte de bienvenue sont du verre flottant ; leurs actions,
+// l'orange de l'action principale.
 //
 // Règles de la maquette :
 //   • « Passer » visible à chaque étape ;
@@ -35,6 +34,12 @@ import SwiftUI
 // Les étapes 1, 2, 5 et 6 vivent en surcouche de MainTabView ; l'étape 4 dans
 // la feuille de dictée (une feuille est son propre arbre de vues, une surcouche
 // racine ne la couvrirait pas).
+//
+// 2.2.0 : la racine n'affiche le tutoriel que quand la file lui donne son tour
+// (`FileDesSurcouches`). Une photo, une dictée, une feuille ou un autre onglet
+// le retirent de l'écran ; il revient ensuite à la même étape. Et l'étape 4,
+// qui n'a pas d'écran à la racine, ne peut plus rester orpheline : si la
+// dictée se referme sans rien dire, `reprendreLaMain()` passe à la suite.
 //
 // 20 septembre 2026 : le « + » flottant et sa feuille d'ajout ont quitté le
 // Journal, la saisie est sur la page. L'étape 2 vise donc le bouton « Dicter »
@@ -66,6 +71,16 @@ enum TutorielEtape: Int {
     }
 }
 
+extension TutorielEtape {
+    /// L'étape a un écran à la racine. Les autres vivent dans leur feuille.
+    var seMontreALaRacine: Bool {
+        switch self {
+        case .bienvenue, .bouton, .valeur, .suite: return true
+        case .dicter, .verifier: return false
+        }
+    }
+}
+
 /// État du tutoriel, partagé entre MainTabView et les feuilles.
 /// Persistance : 0 = jamais lancé · 1-6 = étape en cours · 7 = terminé.
 @MainActor
@@ -74,6 +89,11 @@ final class TutorielService: ObservableObject {
 
     @Published private(set) var etape: TutorielEtape?
 
+    /// Fini pendant cette ouverture de l'app. Les arguments de lancement des
+    /// captures masquent ce qu'on écrit dans les préférences : sans ce drapeau,
+    /// le tutoriel se réarmerait aussitôt fermé.
+    private var finiCetteFois = false
+
     private let cle = "tutoriel.premier.etape"
     private var defauts: UserDefaults { .standard }
 
@@ -81,14 +101,29 @@ final class TutorielService: ObservableObject {
 
     // MARK: Cycle de vie
 
-    /// Armé depuis MainTabView quand le Journal est réellement à l'écran
-    /// (bilan chargé, récap passé). `ancienTourVu` : les comptes qui ont déjà
+    /// A-t-il encore quelque chose à dire ? La racine ne lui garde une place
+    /// dans la file que dans ce cas.
+    var resteADire: Bool {
+        #if DEBUG
+        if Self.enCaptures { return etape != nil || !relancePourCapturesFaite }
+        #endif
+        return etape != nil || (!finiCetteFois && defauts.integer(forKey: cle) < 7)
+    }
+
+    /// Armé par la racine quand la file lui donne son tour : le Journal est à
+    /// l'écran, rien ne le couvre. `ancienTourVu` : les comptes qui ont déjà
     /// vu l'ancien tour d'onglets ne reçoivent pas le tutoriel d'office —
     /// il reste relançable depuis Réglages.
     func armer(ancienTourVu: Bool) {
-        guard etape == nil else { return }
+        guard etape == nil, resteADire else { return }
+        #if DEBUG
+        // Rejoué même sur le compte d'audit, qui a « déjà vu » l'ancien tour.
+        if Self.enCaptures {
+            relancerPourCaptures()
+            return
+        }
+        #endif
         let stocke = defauts.integer(forKey: cle)
-        guard stocke < 7 else { return }
         if stocke == 0 {
             if ancienTourVu {
                 defauts.set(7, forKey: cle)
@@ -118,6 +153,7 @@ final class TutorielService: ObservableObject {
 
     func terminer() {
         etape = nil
+        finiCetteFois = true
         defauts.set(7, forKey: cle)
     }
 
@@ -127,8 +163,9 @@ final class TutorielService: ObservableObject {
     #if DEBUG
     /// Captures d'écran (`-captureTutoriel`) : rejoue le tutoriel une seule
     /// fois par lancement, même marqué terminé. Absent du binaire App Store.
+    private static let enCaptures = ProcessInfo.processInfo.arguments.contains("-captureTutoriel")
     private var relancePourCapturesFaite = false
-    func relancerPourCaptures() {
+    private func relancerPourCaptures() {
         guard !relancePourCapturesFaite, etape == nil else { return }
         relancePourCapturesFaite = true
         // `-captureTutorielEtape 5` ouvre directement une étape.
@@ -149,6 +186,10 @@ final class TutorielService: ObservableObject {
     /// Dictée abandonnée (feuille fermée sans enregistrer) : on saute la
     /// valeur — elle n'existe pas sans repas — et on montre la suite.
     func dicteeAbandonnee() { if etape == .verifier { aller(.suite) } }
+    /// La racine a retrouvé la main (aucune dictée, aucune feuille) alors que
+    /// l'étape vit dans une feuille : cette feuille s'est refermée sans
+    /// prévenir. Même issue qu'une dictée abandonnée.
+    func reprendreLaMain() { dicteeAbandonnee() }
     func apportOuvert() { if etape == .valeur { aller(.suite) } }
     /// Pas de carte d'apports sur le Journal (bilan absent ou en préparation) :
     /// l'étape 5 n'a rien à montrer.
@@ -533,10 +574,10 @@ struct TutorielOverlayPrincipal: View {
     @ObservedObject var service: TutorielService
     let ancres: [TutorielCible: Anchor<CGRect>]
     let proxy: GeometryProxy
-    /// Les étapes qui montrent le Journal (bouton Dicter, carte apports) ne se
-    /// posent que lui à l'écran — les onglets restent tous montés, leurs
-    /// ancres existent donc même hors écran.
-    var journalVisible: Bool = true
+    /// C'est son tour dans la file de la racine : le Journal est à l'écran et
+    /// rien ne le couvre. Les onglets restent tous montés, leurs ancres
+    /// existent donc même hors écran.
+    let aSonTour: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Cadre de la cible dans le repère de la surcouche (pour poser la bulle).
@@ -571,10 +612,11 @@ struct TutorielOverlayPrincipal: View {
     }
 
     var body: some View {
-        if let etape = service.etape,
-           journalVisible || etape == .bienvenue || etape == .suite {
+        if aSonTour, let etape = service.etape, etape.seMontreALaRacine {
             contenu(etape)
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.99)))
+                // Le geste de sortie de VoiceOver marche aussi, à toute étape.
+                .accessibilityAction(.escape) { service.passer() }
         }
     }
 

@@ -1,0 +1,649 @@
+{
+ "documents": [
+  {
+   "id": "cgu",
+   "titre": "Conditions d'utilisation",
+   "maj": "Dernière mise à jour : 26 décembre 2026",
+   "blocs": [
+    {
+     "genre": "p",
+     "texte": "Les règles du jeu entre toi et Kiwio, écrites le plus simplement possible."
+    },
+    {
+     "genre": "h2",
+     "texte": "1. Qui édite Kiwio"
+    },
+    {
+     "genre": "p",
+     "texte": "L'application Kiwio est éditée par Arthur Vernet, entrepreneur individuel. Ses coordonnées sont dans les [mentions légales](https://delicieuxvernet.github.io/kiwio/mentions-legales.html). En créant un compte, tu acceptes ces conditions."
+    },
+    {
+     "genre": "h2",
+     "texte": "2. Kiwio ne remplace pas un médecin"
+    },
+    {
+     "genre": "p",
+     "texte": "Kiwio est un compagnon de bien-être et d'information nutritionnelle. Il estime tes apports à partir de ce que tu déclares et de références publiques, et t'aide à repérer par où commencer."
+    },
+    {
+     "genre": "li",
+     "texte": "Kiwio **ne pose aucun diagnostic** et **ne prescrit aucun traitement**. Ses chiffres sont des estimations, pas des mesures médicales."
+    },
+    {
+     "genre": "li",
+     "texte": "La lecture d'une prise de sang (fonction bêta) est indicative : montre toujours tes résultats à un médecin."
+    },
+    {
+     "genre": "li",
+     "texte": "Avant de changer de traitement, de commencer un complément alimentaire, ou si tu es enceinte, allaitante ou suivie pour une pathologie, parles-en à un professionnel de santé."
+    },
+    {
+     "genre": "li",
+     "texte": "En cas d'urgence, appelle le **15** ou le **112**."
+    },
+    {
+     "genre": "h2",
+     "texte": "3. Qui peut utiliser Kiwio"
+    },
+    {
+     "genre": "p",
+     "texte": "Kiwio est réservé aux personnes de **16 ans et plus**. Ton compte est personnel : tu ne le partages pas, et tu gardes ton mot de passe secret. Tu t'engages à donner des informations exactes, puisque ton bilan en dépend."
+    },
+    {
+     "genre": "h2",
+     "texte": "4. Ce que fait l'intelligence artificielle"
+    },
+    {
+     "genre": "p",
+     "texte": "Tes scores sont calculés par des formules fixes. Une intelligence artificielle sert à expliquer ton bilan, à reconnaître les aliments d'une photo ou d'une phrase, et à lire une prise de sang. Elle peut se tromper : vérifie ce qui est noté, et corrige-le au besoin. Le fonctionnement et les données concernées sont détaillés dans la [politique de confidentialité](https://delicieuxvernet.github.io/kiwio/confidentialite.html)."
+    },
+    {
+     "genre": "h2",
+     "texte": "5. Compléments alimentaires"
+    },
+    {
+     "genre": "p",
+     "texte": "Quand ton bilan en fait ressortir, Kiwio te dit quel type de complément chercher et pourquoi, sans dose. Ce sont des informations générales : Kiwio ne vend rien, ne touche aucune commission, et tu achètes où tu veux. Demande conseil à un pharmacien ou à un médecin avant d'en prendre."
+    },
+    {
+     "genre": "h2",
+     "texte": "6. Gratuit et Premium"
+    },
+    {
+     "genre": "p",
+     "texte": "Le bilan, le journal, tes apports à renforcer et leurs causes sont gratuits. Kiwio Premium ajoute des fonctions décrites dans l'app avant tout achat."
+    },
+    {
+     "genre": "li",
+     "texte": "**Prix** : affichés dans l'app, dans ta monnaie, avant l'achat. Ils sont fixés par Kiwio et facturés par Apple."
+    },
+    {
+     "genre": "li",
+     "texte": "**Renouvellement** : l'abonnement (hebdomadaire ou annuel) se renouvelle automatiquement à la fin de chaque période, au même prix, sauf si tu le résilies au moins 24 heures avant."
+    },
+    {
+     "genre": "li",
+     "texte": "**Essai gratuit** : quand il est proposé, il n'est offert qu'une fois par compte Apple. Sans résiliation au moins 24 heures avant sa fin, l'abonnement payant démarre."
+    },
+    {
+     "genre": "li",
+     "texte": "**Résiliation** : à tout moment, dans Réglages › ton nom › Abonnements sur ton iPhone, ou depuis Kiwio (Réglages › Gérer mon abonnement). Tu gardes Premium jusqu'à la fin de la période payée."
+    },
+    {
+     "genre": "li",
+     "texte": "**Remboursement** : les paiements passent par Apple, qui traite les demandes de remboursement sur [reportaproblem.apple.com](https://reportaproblem.apple.com)."
+    },
+    {
+     "genre": "p",
+     "texte": "Les conditions d'Apple pour les achats sur l'App Store ([contrat de licence standard](https://www.apple.com/legal/internet-services/itunes/dev/stdeula/)) s'appliquent aussi."
+    },
+    {
+     "genre": "h2",
+     "texte": "7. Bon usage"
+    },
+    {
+     "genre": "p",
+     "texte": "Tu t'engages à ne pas détourner Kiwio : pas d'accès automatisé ou massif, pas de tentative de contourner les limites ou Premium, pas d'atteinte à la sécurité du service, pas de copie ou de revente de son contenu. En cas d'abus grave, Kiwio peut suspendre le compte concerné, après t'avoir prévenu sauf urgence."
+    },
+    {
+     "genre": "h2",
+     "texte": "8. Propriété"
+    },
+    {
+     "genre": "p",
+     "texte": "L'application, ses textes, ses visuels, la mascotte et le nom Kiwio appartiennent à leur éditeur. Les données publiques utilisées (Ciqual, Open Food Facts…) restent soumises à leurs licences, citées dans l'app et dans les [mentions légales](https://delicieuxvernet.github.io/kiwio/mentions-legales.html). Ce que tu saisis dans Kiwio reste à toi."
+    },
+    {
+     "genre": "h2",
+     "texte": "9. Disponibilité et responsabilité"
+    },
+    {
+     "genre": "p",
+     "texte": "Kiwio fait de son mieux pour que l'app fonctionne en continu et que ses informations soient justes, mais ne peut pas garantir l'absence de toute erreur ou interruption. Kiwio n'est pas responsable des décisions prises sans avis médical sur la seule base de ses estimations. Rien dans ces conditions ne limite tes droits de consommateur ni la responsabilité de Kiwio en cas de faute de sa part."
+    },
+    {
+     "genre": "h2",
+     "texte": "10. Tes données et la fin de ton compte"
+    },
+    {
+     "genre": "p",
+     "texte": "Tes données sont traitées comme décrit dans la [politique de confidentialité](https://delicieuxvernet.github.io/kiwio/confidentialite.html). Tu peux supprimer ton compte à tout moment depuis les Réglages de l'app, ou depuis la page [supprimer ton compte](https://delicieuxvernet.github.io/kiwio/suppression-compte.html). Supprimer le compte n'annule pas l'abonnement Apple : résilie-le aussi."
+    },
+    {
+     "genre": "h2",
+     "texte": "11. Changements"
+    },
+    {
+     "genre": "p",
+     "texte": "Ces conditions peuvent évoluer avec l'app. En cas de changement important, Kiwio te prévient dans l'app avant qu'il s'applique. Si tu n'es pas d'accord, tu peux supprimer ton compte et résilier ton abonnement."
+    },
+    {
+     "genre": "h2",
+     "texte": "12. Litiges"
+    },
+    {
+     "genre": "p",
+     "texte": "Ces conditions sont soumises au droit français. En cas de problème, écris d'abord à [{contact}](mailto:{contact}) : la plupart des difficultés se règlent ainsi."
+    },
+    {
+     "genre": "p",
+     "texte": "Si ta réclamation écrite n'aboutit pas, tu peux recourir gratuitement au médiateur de la consommation dont relève Kiwio, la **Société de la Médiation Professionnelle** : en ligne sur [mediateur-consommation-smp.fr](https://www.mediateur-consommation-smp.fr), ou par courrier à Société de la Médiation Professionnelle, Alteritae, 5 rue Salvaing, 12000 Rodez. Tu peux aussi saisir le tribunal compétent."
+    }
+   ]
+  },
+  {
+   "id": "mentions",
+   "titre": "Mentions légales",
+   "maj": "",
+   "blocs": [
+    {
+     "genre": "h2",
+     "texte": "Éditeur"
+    },
+    {
+     "genre": "p",
+     "texte": "L'application Kiwio et le site delicieuxvernet.github.io/kiwio sont édités par :"
+    },
+    {
+     "genre": "h3",
+     "texte": "Nom"
+    },
+    {
+     "genre": "p",
+     "texte": "Arthur Vernet, entrepreneur individuel (EI), nom commercial Kiwio"
+    },
+    {
+     "genre": "h3",
+     "texte": "SIRET"
+    },
+    {
+     "genre": "p",
+     "texte": "993 355 221 00025, immatriculé au Registre national des entreprises"
+    },
+    {
+     "genre": "h3",
+     "texte": "E-mail"
+    },
+    {
+     "genre": "p",
+     "texte": "[{contact}](mailto:{contact})"
+    },
+    {
+     "genre": "h3",
+     "texte": "Directeur de la publication"
+    },
+    {
+     "genre": "p",
+     "texte": "Arthur Vernet"
+    },
+    {
+     "genre": "h2",
+     "texte": "Hébergement"
+    },
+    {
+     "genre": "h3",
+     "texte": "Site delicieuxvernet.github.io/kiwio"
+    },
+    {
+     "genre": "p",
+     "texte": "GitHub, Inc., 88 Colin P. Kelly Jr. Street, San Francisco, CA 94107, États-Unis · [github.com](https://github.com)"
+    },
+    {
+     "genre": "h3",
+     "texte": "Données de l'app"
+    },
+    {
+     "genre": "p",
+     "texte": "Supabase, serveurs situés dans l'Union européenne (Irlande) · [supabase.com](https://supabase.com)"
+    },
+    {
+     "genre": "h2",
+     "texte": "Médiation de la consommation"
+    },
+    {
+     "genre": "p",
+     "texte": "En cas de litige non résolu par une réclamation écrite à [{contact}](mailto:{contact}), tu peux saisir gratuitement le médiateur de la consommation : Société de la Médiation Professionnelle, [mediateur-consommation-smp.fr](https://www.mediateur-consommation-smp.fr), Alteritae, 5 rue Salvaing, 12000 Rodez."
+    },
+    {
+     "genre": "h2",
+     "texte": "Données personnelles"
+    },
+    {
+     "genre": "p",
+     "texte": "Tout ce qui concerne tes données est expliqué dans la [politique de confidentialité](https://delicieuxvernet.github.io/kiwio/confidentialite.html). Les règles d'utilisation sont dans les [conditions d'utilisation](https://delicieuxvernet.github.io/kiwio/cgu.html)."
+    },
+    {
+     "genre": "h2",
+     "texte": "Sources, crédits et licences"
+    },
+    {
+     "genre": "li",
+     "texte": "**Table de composition nutritionnelle Ciqual 2020** (ANSES) et **étude INCA 3** : données publiques réutilisées sous [Licence Ouverte Etalab 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/)."
+    },
+    {
+     "genre": "li",
+     "texte": "**Open Food Facts** : données des produits sous licence [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/), photos des produits sous licence [CC BY-SA](https://creativecommons.org/licenses/by-sa/3.0/deed.fr), par les contributeurs d'[Open Food Facts](https://world.openfoodfacts.org)."
+    },
+    {
+     "genre": "li",
+     "texte": "**Fluent Emoji** © Microsoft Corporation, sous licence MIT."
+    },
+    {
+     "genre": "li",
+     "texte": "Bibliothèques open source sous licence MIT : supabase-swift (Supabase), purchases-ios (RevenueCat), sentry-cocoa (Sentry)."
+    },
+    {
+     "genre": "li",
+     "texte": "Repères nutritionnels : ANSES, EFSA, OMS."
+    },
+    {
+     "genre": "p",
+     "texte": "Le reste de l'application (textes, visuels, mascotte, nom Kiwio) appartient à son éditeur. Toute reproduction sans autorisation est interdite."
+    }
+   ]
+  },
+  {
+   "id": "confidentialite",
+   "titre": "Politique de confidentialité",
+   "maj": "Dernière mise à jour : 26 décembre 2026",
+   "blocs": [
+    {
+     "genre": "p",
+     "texte": "Ce que Kiwio fait de tes données, avec qui, combien de temps, et comment tu gardes la main dessus."
+    },
+    {
+     "genre": "h2",
+     "texte": "En bref"
+    },
+    {
+     "genre": "li",
+     "texte": "Kiwio ne vend aucune donnée, n'affiche aucune publicité et n'utilise aucun traceur publicitaire."
+    },
+    {
+     "genre": "li",
+     "texte": "Tes données de santé ne servent qu'à calculer ton bilan et tes conseils, avec ton accord explicite."
+    },
+    {
+     "genre": "li",
+     "texte": "Les photos de repas et les documents de prise de sang sont lus, puis oubliés : Kiwio ne garde jamais le fichier."
+    },
+    {
+     "genre": "li",
+     "texte": "Tu peux exporter ou supprimer toutes tes données à tout moment, depuis les Réglages de l'app."
+    },
+    {
+     "genre": "h2",
+     "texte": "1. Qui est responsable"
+    },
+    {
+     "genre": "p",
+     "texte": "Le responsable du traitement est **Arthur Vernet**, entrepreneur individuel qui édite l'application Kiwio. Ses coordonnées sont dans les [mentions légales](https://delicieuxvernet.github.io/kiwio/mentions-legales.html)."
+    },
+    {
+     "genre": "p",
+     "texte": "Pour toute question sur tes données : [{contact}](mailto:{contact})."
+    },
+    {
+     "genre": "h2",
+     "texte": "2. Les données traitées, et pourquoi"
+    },
+    {
+     "genre": "h3",
+     "texte": "Ton compte"
+    },
+    {
+     "genre": "p",
+     "texte": "Adresse e-mail, prénom, mot de passe (stocké chiffré, jamais lisible), ou l'identifiant fourni par Apple ou Google si tu te connectes avec eux."
+    },
+    {
+     "genre": "note",
+     "texte": "Pour : créer ton compte et te connecter. Base légale : l'exécution du service que tu demandes."
+    },
+    {
+     "genre": "h3",
+     "texte": "Ton profil et tes habitudes"
+    },
+    {
+     "genre": "p",
+     "texte": "Tes réponses au questionnaire : âge, sexe, taille, poids, alimentation et repas types, activité, sommeil, stress, tabac et alcool, médicaments, antécédents, opérations, allergies, confort digestif, grossesse et règles, ressentis et symptômes. Puis ce que tu notes ensuite : repas, eau, poids, poids souhaité, check-ins."
+    },
+    {
+     "genre": "note",
+     "texte": "Pour : calculer tes apports, ton bilan, tes priorités et tes rappels. Base légale : ton consentement explicite (voir la partie 3)."
+    },
+    {
+     "genre": "h3",
+     "texte": "Tes repas"
+    },
+    {
+     "genre": "p",
+     "texte": "Ce que tu écris, dictes ou photographies pour noter un repas, et les aliments que tu cherches ou scannes. La photo est envoyée pour être analysée puis effacée : seul le résultat (les aliments et leurs quantités) est gardé. Quand tu dictes, ton iPhone transcrit ta voix lui-même quand il le peut ; sinon, la reconnaissance vocale d'Apple s'en charge. Seul le texte transcrit est envoyé à Kiwio, jamais l'enregistrement."
+    },
+    {
+     "genre": "note",
+     "texte": "Pour : remplir ton journal et faire bouger tes chiffres. Base légale : ton consentement explicite."
+    },
+    {
+     "genre": "h3",
+     "texte": "Ta prise de sang (fonction bêta, Premium)"
+    },
+    {
+     "genre": "p",
+     "texte": "La photo ou le PDF de tes résultats est lu puis oublié : Kiwio ne garde jamais le document. Seules les valeurs mesurées sont conservées, avec une empreinte technique du fichier qui sert à éviter de lire deux fois le même document et ne permet pas de le reconstituer."
+    },
+    {
+     "genre": "note",
+     "texte": "Pour : prendre en compte tes valeurs mesurées dans tes apports. Base légale : ton consentement explicite."
+    },
+    {
+     "genre": "h3",
+     "texte": "Apple Santé (si tu l'autorises)"
+    },
+    {
+     "genre": "p",
+     "texte": "Lecture seule de ton poids, de tes pas, de ton sommeil et de ton énergie active. Kiwio n'écrit rien dans Apple Santé."
+    },
+    {
+     "genre": "note",
+     "texte": "Pour : ajuster ton budget du jour à ton activité. Base légale : ton consentement, que tu donnes et retires dans les réglages Santé de ton iPhone."
+    },
+    {
+     "genre": "h3",
+     "texte": "Ton abonnement"
+    },
+    {
+     "genre": "p",
+     "texte": "Ton statut Premium et l'historique de tes achats, transmis par Apple. Kiwio ne voit jamais ta carte bancaire ni tes moyens de paiement : le paiement se fait chez Apple."
+    },
+    {
+     "genre": "note",
+     "texte": "Pour : ouvrir les fonctions Premium. Base légale : l'exécution du contrat d'abonnement."
+    },
+    {
+     "genre": "h3",
+     "texte": "Mesure d'usage et rapports de plantage"
+    },
+    {
+     "genre": "p",
+     "texte": "Les écrans ouverts et les actions faites dans l'app, sans leur contenu (jamais tes réponses ni tes repas), et, en cas de plantage, des informations techniques : modèle d'iPhone, version d'iOS et de l'app, déroulé de l'erreur. Ces rapports sont nettoyés avant envoi : ni e-mail, ni adresse IP, ni donnée de santé."
+    },
+    {
+     "genre": "note",
+     "texte": "Pour : comprendre ce qui sert, corriger les bugs. Base légale : l'intérêt légitime à faire fonctionner et améliorer l'app. Tu peux t'y opposer en écrivant à [{contact}](mailto:{contact})."
+    },
+    {
+     "genre": "h3",
+     "texte": "Sécurité"
+    },
+    {
+     "genre": "p",
+     "texte": "Un journal des connexions et des suppressions de compte (date, adresse IP, type d'appareil), sans aucune donnée de santé."
+    },
+    {
+     "genre": "note",
+     "texte": "Pour : protéger ton compte et le service contre les abus. Base légale : l'intérêt légitime à sécuriser le service."
+    },
+    {
+     "genre": "h2",
+     "texte": "3. Tes données de santé et ton consentement"
+    },
+    {
+     "genre": "p",
+     "texte": "Ton questionnaire, tes repas, ta prise de sang et tes ressentis disent quelque chose de ta santé. La loi les protège plus que les autres données : Kiwio ne les traite qu'avec ton **consentement explicite**, que tu donnes dans l'app avant de remplir ton bilan."
+    },
+    {
+     "genre": "p",
+     "texte": "Tu peux retirer ce consentement à tout moment, sans avoir à te justifier : depuis les Réglages de l'app (suppression de tes données ou de ton compte) ou en écrivant à [{contact}](mailto:{contact}). Le retrait ne remet pas en cause ce qui a été fait avant, mais Kiwio cesse alors de calculer ton bilan."
+    },
+    {
+     "genre": "p",
+     "texte": "Kiwio est un compagnon de bien-être : il ne pose aucun diagnostic et ne remplace pas un avis médical."
+    },
+    {
+     "genre": "h2",
+     "texte": "4. L'analyse par intelligence artificielle"
+    },
+    {
+     "genre": "p",
+     "texte": "Tes scores sont calculés par Kiwio lui-même, avec des formules fixes. Une intelligence artificielle, Claude, du prestataire Anthropic, sert à **expliquer** ton bilan, à reconnaître les aliments d'une photo ou d'une phrase, et à lire une prise de sang. Pour cela, Kiwio lui envoie uniquement ce qu'il faut pour la demande en cours : par exemple tes réponses et tes scores pour ton bilan, ou la photo d'un repas."
+    },
+    {
+     "genre": "li",
+     "texte": "Anthropic n'a pas le droit d'entraîner ses modèles sur ces données (conditions commerciales d'Anthropic)."
+    },
+    {
+     "genre": "li",
+     "texte": "Anthropic les efface de ses serveurs sous 30 jours, sauf si ses systèmes de sécurité signalent un contenu abusif, qu'il peut alors garder plus longtemps."
+    },
+    {
+     "genre": "li",
+     "texte": "Anthropic est situé aux États-Unis : voir les garanties dans la partie 5."
+    },
+    {
+     "genre": "p",
+     "texte": "Une IA peut se tromper. Les explications de Kiwio sont des repères, pas un avis médical."
+    },
+    {
+     "genre": "h2",
+     "texte": "5. Qui reçoit tes données"
+    },
+    {
+     "genre": "p",
+     "texte": "Personne n'achète tes données. Seuls ces prestataires les reçoivent, pour la part dont ils ont besoin, et uniquement pour le compte de Kiwio :"
+    },
+    {
+     "genre": "li",
+     "texte": "**Supabase** : base de données, connexion et fonctions du service. Serveurs dans l'Union européenne (Irlande)."
+    },
+    {
+     "genre": "li",
+     "texte": "**Anthropic** : analyse par IA (partie 4). États-Unis."
+    },
+    {
+     "genre": "li",
+     "texte": "**RevenueCat** : gestion des abonnements (identifiant de compte et historique d'achats, sans donnée de santé). États-Unis."
+    },
+    {
+     "genre": "li",
+     "texte": "**Apple** : paiement des abonnements, « Se connecter avec Apple », reconnaissance vocale quand ton iPhone ne peut pas la faire seul. Apple Santé reste sur ton iPhone."
+    },
+    {
+     "genre": "li",
+     "texte": "**Google** : uniquement si tu choisis « Continuer avec Google »."
+    },
+    {
+     "genre": "li",
+     "texte": "**PostHog** : mesure d'usage, sans contenu. Serveurs dans l'Union européenne."
+    },
+    {
+     "genre": "li",
+     "texte": "**Sentry** : rapports de plantage, sans donnée de santé. États-Unis."
+    },
+    {
+     "genre": "li",
+     "texte": "**Open Food Facts** : quand tu scannes un code-barres, seul le code est envoyé à cette base publique, sans aucune donnée te concernant."
+    },
+    {
+     "genre": "li",
+     "texte": "**GitHub** : hébergement du site delicieuxvernet.github.io/kiwio. États-Unis."
+    },
+    {
+     "genre": "p",
+     "texte": "Quand un prestataire est hors de l'Union européenne, le transfert est encadré par les clauses contractuelles types de la Commission européenne ou par le cadre de protection des données UE–États-Unis (Data Privacy Framework), selon le prestataire."
+    },
+    {
+     "genre": "p",
+     "texte": "Kiwio peut enfin devoir transmettre des données à une autorité qui les exige légalement."
+    },
+    {
+     "genre": "h2",
+     "texte": "6. Combien de temps"
+    },
+    {
+     "genre": "li",
+     "texte": "**Ton compte et toutes tes données** : tant que ton compte existe. Quand tu le supprimes, elles sont effacées tout de suite."
+    },
+    {
+     "genre": "li",
+     "texte": "**Repas et notes du journal que tu supprimes** : effacés définitivement 30 jours après."
+    },
+    {
+     "genre": "li",
+     "texte": "**Photos de repas et documents de prise de sang** : jamais conservés par Kiwio. Chez Anthropic : 30 jours au plus (partie 4)."
+    },
+    {
+     "genre": "li",
+     "texte": "**Statistiques d'usage** : 13 mois au plus, et effacées avec ton compte quand tu le supprimes."
+    },
+    {
+     "genre": "li",
+     "texte": "**Compteurs d'utilisation** (limites quotidiennes) : 7 jours."
+    },
+    {
+     "genre": "li",
+     "texte": "**Journal technique des paiements** : 90 jours ; ton identifiant y est effacé dès que tu supprimes ton compte."
+    },
+    {
+     "genre": "li",
+     "texte": "**Rapports de plantage** : 90 jours au plus."
+    },
+    {
+     "genre": "li",
+     "texte": "**Journal de sécurité** : 12 mois, puis effacé automatiquement. Ton adresse e-mail n'y figure que sous forme d'empreinte irréversible, jamais en clair."
+    },
+    {
+     "genre": "p",
+     "texte": "Supprimer ton compte n'annule pas un abonnement en cours : annule-le dans les réglages de ton compte Apple. Apple conserve ses propres traces d'achat selon sa politique."
+    },
+    {
+     "genre": "h2",
+     "texte": "7. Ce que Kiwio ne fait jamais"
+    },
+    {
+     "genre": "li",
+     "texte": "Vendre, louer ou échanger tes données."
+    },
+    {
+     "genre": "li",
+     "texte": "Te montrer de la publicité, ou te suivre d'une app à l'autre (aucun identifiant publicitaire)."
+    },
+    {
+     "genre": "li",
+     "texte": "Partager tes données Apple Santé avec un tiers, ou s'en servir pour de la publicité ou du marketing."
+    },
+    {
+     "genre": "li",
+     "texte": "Toucher une commission sur les compléments ou produits qu'il te suggère."
+    },
+    {
+     "genre": "li",
+     "texte": "Garder la photo de ton assiette ou le document de ta prise de sang."
+    },
+    {
+     "genre": "h2",
+     "texte": "8. Tes droits"
+    },
+    {
+     "genre": "p",
+     "texte": "Tu peux à tout moment :"
+    },
+    {
+     "genre": "li",
+     "texte": "**accéder** à tes données et en recevoir une copie : Réglages › Exporter mes données ;"
+    },
+    {
+     "genre": "li",
+     "texte": "**les corriger** : directement dans l'app ;"
+    },
+    {
+     "genre": "li",
+     "texte": "**les effacer** : Réglages › Supprimer mon compte, ou depuis la page [supprimer ton compte](https://delicieuxvernet.github.io/kiwio/suppression-compte.html) ;"
+    },
+    {
+     "genre": "li",
+     "texte": "**retirer ton consentement**, **t'opposer** à un traitement ou en demander la **limitation** ;"
+    },
+    {
+     "genre": "li",
+     "texte": "**récupérer** tes données dans un format réutilisable (portabilité) ;"
+    },
+    {
+     "genre": "li",
+     "texte": "donner des **directives** sur le sort de tes données après ton décès."
+    },
+    {
+     "genre": "p",
+     "texte": "Pour tout ce qui ne se fait pas dans l'app, écris à [{contact}](mailto:{contact}), depuis l'adresse de ton compte. Réponse sous un mois au plus."
+    },
+    {
+     "genre": "p",
+     "texte": "Si tu estimes que tes droits ne sont pas respectés, tu peux adresser une réclamation à la CNIL : [cnil.fr/plaintes](https://www.cnil.fr/fr/plaintes), ou 3 place de Fontenoy, TSA 80715, 75334 Paris Cedex 07."
+    },
+    {
+     "genre": "h2",
+     "texte": "9. Sécurité"
+    },
+    {
+     "genre": "li",
+     "texte": "Tous les échanges entre l'app et les serveurs sont chiffrés."
+    },
+    {
+     "genre": "li",
+     "texte": "La base de données est chiffrée sur ses serveurs, et chaque compte ne peut lire que ses propres données."
+    },
+    {
+     "genre": "li",
+     "texte": "Le brouillon de ton questionnaire est chiffré sur ton iPhone."
+    },
+    {
+     "genre": "p",
+     "texte": "En cas de violation de données qui présente un risque pour toi, la CNIL est prévenue sous 72 heures, et toi aussi si le risque est élevé."
+    },
+    {
+     "genre": "h2",
+     "texte": "10. Âge minimum"
+    },
+    {
+     "genre": "p",
+     "texte": "Kiwio est réservé aux personnes de **16 ans et plus**. Kiwio ne collecte pas sciemment de données sur des personnes plus jeunes. Si tu penses qu'un enfant a créé un compte, écris à [{contact}](mailto:{contact}) : le compte sera supprimé."
+    },
+    {
+     "genre": "h2",
+     "texte": "11. Le site delicieuxvernet.github.io/kiwio et les cookies"
+    },
+    {
+     "genre": "p",
+     "texte": "Le site delicieuxvernet.github.io/kiwio n'utilise aucun cookie et aucun outil de mesure d'audience. Son hébergeur, GitHub, enregistre l'adresse IP des visiteurs pour la sécurité de ses serveurs. C'est pourquoi aucun bandeau de consentement n'est affiché."
+    },
+    {
+     "genre": "h2",
+     "texte": "12. Changements"
+    },
+    {
+     "genre": "p",
+     "texte": "Si cette politique change de façon importante, Kiwio te prévient dans l'app avant que le changement s'applique. La date de dernière mise à jour figure en haut de cette page."
+    }
+   ]
+  }
+ ]
+}

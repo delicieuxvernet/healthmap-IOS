@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - Deux semaines de repas, avant la toile et les suivis du bilan
+// MARK: - Deux semaines de repas (« Ta semaine »), affichées dès le premier repas noté
 
 private extension ProgresDuJournal {
     var titre: String { mesure == .calories ? "Énergie" : mesure.label }
@@ -44,55 +44,48 @@ private extension ProgresDuJournal.Semaine {
 
 struct ProgresJournal: View {
     let repas: [MealJournalService.MealRecord]
-    let chargement: Bool
     let calcul: (ProgresDuJournal) -> Void
 
     @State private var mesure: ProgresDuJournal.Mesure = .fiber
-    @State private var precedente = false
+    /// Le choix de la personne ; `nil` tant qu'elle n'a rien touché.
+    @State private var precedente: Bool? = nil
     @Environment(\.accessibilityReduceMotion) private var reduire
     @Environment(\.colorScheme) private var apparence
     @Namespace private var curseur
 
     private var accent: Color { apparence == .dark ? .dsAccentPale : .dsAccent }
 
+    /// Rien cette semaine, mais des repas la semaine d'avant : on montre ceux-là
+    /// plutôt qu'un graphique vide.
+    private func montrePrecedente(_ bilan: ProgresDuJournal) -> Bool {
+        precedente ?? (bilan.recente.nombreJours == 0)
+    }
+
     var body: some View {
         let bilan = ProgresDuJournal(repas: repas, mesure: mesure)
-        let semaine = precedente ? bilan.precedente : bilan.recente
-        let vide = bilan.recente.nombreJours + bilan.precedente.nombreJours == 0
+        let avant = montrePrecedente(bilan)
+        let semaine = avant ? bilan.precedente : bilan.recente
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                DSLargeTitle(titre: "Progrès")
-                Spacer()
-                Button { calcul(bilan) } label: {
-                    Image(systemName: "info.circle")
-                        .font(.dsHeadline)
-                        .frame(width: DS.cibleTactile, height: DS.cibleTactile)
-                        .verreClair(Circle())
-                }
-                .buttonStyle(.dsPress)
-                .accessibilityLabel("Comprendre le calcul des moyennes")
-            }
-            .padding(.top, DS.hautTitreOnglet)
-
-            if vide && chargement {
-                ProgressView("Lecture de ton journal")
-                    .frame(maxWidth: .infinity, minHeight: 100)
-            } else if vide {
-                sansRepas
+            selection(avant: avant)
+            if let moyenne = semaine.moyenne {
+                graphique(bilan, semaine, moyenne: moyenne, avant: avant)
             } else {
-                selection
-                if let moyenne = semaine.moyenne {
-                    graphique(bilan, semaine, moyenne: moyenne)
-                } else {
-                    sansRepas
-                }
-                comparaison(bilan)
+                rienDeNote
             }
+            comparaison(bilan)
         }
         .foregroundStyle(Color.dsTexte)
     }
 
-    private var selection: some View {
+    /// Une période sans repas : une ligne, pas une carte.
+    private var rienDeNote: some View {
+        Text("Rien de noté sur cette période.")
+            .font(.dsSousTitre)
+            .foregroundStyle(Color.dsSecondaire)
+            .frame(maxWidth: .infinity, minHeight: 88)
+    }
+
+    private func selection(avant: Bool) -> some View {
         VStack(spacing: 2) {
             DSLigneOuColonne(espacement: 0) {
                 segment(.fiber)
@@ -102,12 +95,11 @@ struct ProgresJournal: View {
             .padding(4)
             .verre(.piste, forme: RoundedRectangle(cornerRadius: 19, style: .continuous))
             DSLigneOuColonne(espacement: 0) {
-                periode(false)
-                periode(true)
+                periode(false, actif: !avant)
+                periode(true, actif: avant)
             }
         }
-        .padding(.top, DS.interCarte)
-        .padding(.bottom, 6)
+        .padding(.bottom, 4)
     }
 
     private func segment(_ option: ProgresDuJournal.Mesure) -> some View {
@@ -136,9 +128,8 @@ struct ProgresJournal: View {
         .accessibilityIdentifier("progres.mesure." + option.rawValue)
     }
 
-    private func periode(_ avant: Bool) -> some View {
-        let actif = precedente == avant
-        return Button {
+    private func periode(_ avant: Bool, actif: Bool) -> some View {
+        Button {
             guard !actif else { return }
             HapticService.shared.selection()
             withAnimation(reduire ? nil : .kiwiVif) { precedente = avant }
@@ -163,7 +154,7 @@ struct ProgresJournal: View {
     }
 
     private func graphique(_ bilan: ProgresDuJournal, _ semaine: ProgresDuJournal.Semaine,
-                           moyenne: Double) -> some View {
+                           moyenne: Double, avant: Bool) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             Label("\(bilan.titre) · \(semaine.periode)", systemImage: "chart.xyaxis.line")
                 .font(.dsLegendeMoyenne)
@@ -175,7 +166,7 @@ struct ProgresJournal: View {
                     .monospacedDigit()
                     .contentTransition(reduire ? .identity : .numericText())
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if !precedente, let ecart = bilan.ecart {
+                if !avant, let ecart = bilan.ecart {
                     Text(bilan.variationLisible(ecart))
                         .font(.dsLegendeMoyenne)
                         .accessibilityLabel("Écart avec les 7 jours précédents. \(bilan.variationLisible(ecart))")
@@ -190,37 +181,12 @@ struct ProgresJournal: View {
         .dsCard()
     }
 
-    private var sansRepas: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Aucun repas sur ces 7 jours", systemImage: "fork.knife")
-                .font(.dsHeadline)
-            Text("Chaque repas que tu notes dans le Journal complète ton graphique.")
-                .font(.dsSousTitre)
-                .foregroundStyle(Color.dsSecondaire)
-            Button {
-                HapticService.shared.tap()
-                NotificationCenter.default.post(name: .healthmapNavigateToTab,
-                                                object: NavCardDestination.scanner.rawValue)
-            } label: {
-                Label("Ouvrir mon journal", systemImage: "book")
-                    .font(.dsSousTitreFort)
-                    .foregroundStyle(accent)
-                    .frame(minHeight: DS.cibleTactile)
-            }
-            .buttonStyle(.dsPress)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(DS.paddingCarte)
-        .dsCard()
-        .padding(.top, DS.interCarte)
-    }
-
     private func comparaison(_ bilan: ProgresDuJournal) -> some View {
         let observation = bilan.observation
         return VStack(spacing: 2) {
             DSLigneOuColonne(espacement: 4) {
                 Text("Les deux semaines")
-                    .dsPolice(19, .bold)
+                    .font(.dsHeadline)
                     .accessibilityAddTraits(.isHeader)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button { calcul(bilan) } label: {

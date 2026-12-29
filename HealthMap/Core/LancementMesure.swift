@@ -2,7 +2,7 @@ import Foundation
 import Darwin
 
 /// Chiffre le lancement : du démarrage du processus au premier écran utile
-/// (le moment où l'écran de lancement s'efface). La dernière valeur est gardée
+/// (le Journal si la personne est connectée, la connexion sinon). La dernière valeur est gardée
 /// pour le badge de build du Profil, afin qu'on puisse la citer.
 enum LancementMesure {
     private static let cle = "kiwio_derniere_duree_lancement"

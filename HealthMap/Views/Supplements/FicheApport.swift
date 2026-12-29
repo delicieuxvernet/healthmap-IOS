@@ -10,6 +10,9 @@ import SwiftUI
 // chez toi, à quoi sert l'apport, le détail du calcul (replié), comment le
 // prendre, ce à quoi faire attention, et l'autre voie.
 //
+// Depuis la 2.2.0 : la prise, les précautions et l'autre voie passent avant les
+// explications, et le calcul replié ferme la fiche.
+//
 // Deux décisions du 20 septembre 2026 encadrent le contenu :
 //   • « Ce que ça peut expliquer chez toi » ne cite que la table déterministe
 //     `SymptomesApports`. Le score a décidé ; le symptôme éclaire, il ne
@@ -251,12 +254,26 @@ struct FicheApportSheet: View {
                     bloc("Ce que tu peux faire, dès aujourd'hui") { gestesBloc(gestes) }
                 }
 
+                // Ce qui se fait et ce à quoi faire attention passent avant les
+                // explications : c'est ce qu'on vient chercher.
+                if !contexte.specs.isEmpty || contexte.noteDePrise != nil {
+                    bloc(contexte.voie == .assiette ? "Comment l'intégrer" : "Comment le prendre") { priseCarte }
+                }
+
+                if !contexte.precautions.isEmpty {
+                    bloc("Précautions et interactions") { precautionsCarte }
+                }
+
+                if !contexte.alternatives.isEmpty || contexte.ctaAlternative != nil {
+                    bloc(contexte.voie == .assiette ? "Ou en complément" : "Ou par l'assiette") { alternativesCarte }
+                }
+
                 if let eclairage = contexte.eclairage, !eclairage.isEmpty {
                     bloc("Ce que ça peut expliquer chez toi") { texteCarte(eclairage) }
                 }
 
                 if let role = contexte.role, !role.isEmpty {
-                    bloc("Ce que ça fait") { texteCarte(role) }
+                    bloc("À quoi ça sert") { texteCarte(role) }
                 }
 
                 // Apport estimé : pas de « point de départ » ni de points à
@@ -269,16 +286,14 @@ struct FicheApportSheet: View {
                     calculBloc
                 }
 
-                if !contexte.specs.isEmpty || contexte.noteDePrise != nil {
-                    bloc(contexte.voie == .assiette ? "Comment l'intégrer" : "Comment le prendre") { priseCarte }
-                }
-
-                if !contexte.precautions.isEmpty {
-                    bloc("Précautions et interactions") { precautionsCarte }
-                }
-
-                if !contexte.alternatives.isEmpty || contexte.ctaAlternative != nil {
-                    bloc(contexte.voie == .assiette ? "Ou en complément" : "Ou par l'assiette") { alternativesCarte }
+                if contexte.voie == .complements {
+                    Text("Kiwio t'aide à y voir clair. Il ne remplace pas l'avis d'un médecin ou d'un pharmacien.")
+                        .font(.dsLegende)
+                        .tracking(DSTracking.legende)
+                        .foregroundStyle(Color.dsSecondaire)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 20)
+                        .padding(.horizontal, 4)
                 }
             }
             .padding(.horizontal, DS.marge)

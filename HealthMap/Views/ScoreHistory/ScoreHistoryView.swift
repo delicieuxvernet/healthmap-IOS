@@ -1,258 +1,286 @@
 import SwiftUI
-import Charts
 import Accessibility
 
-// MARK: - Score History View (evolution du score)
+// MARK: - Évolution du score
+//
+// Un relevé par jour, sur une échelle qui ne bouge pas (0 à 100). Un point, deux
+// points ou trois mois : la courbe dit toujours ce qu'elle sait, et le dit en
+// pointillé quand elle enjambe des jours sans relevé. Seuls les relevés du
+// calcul actuel sont là (`ScoreHistoryService.loadHistory`) : ceux d'avant
+// suivaient une autre échelle.
+
 struct ScoreHistoryView: View {
     @EnvironmentObject var dashboardVM: DashboardViewModel
-    @Environment(\.dismiss) private var dismiss
 
-    @State private var history: [ScoreSnapshot] = []
-    @State private var isLoading = true
-    @State private var scoreDeltaInfo: (delta: Int, weeks: Int, text: String)?
+    /// Les relevés, du plus récent au plus ancien ; nil pendant la lecture.
+    @State private var releves: [ScoreSnapshot]? = nil
+    /// La période affichée, calculée quand elle change (le doigt sur la courbe
+    /// ne la recalcule pas).
+    @State private var serie: [ScoreJour] = []
+    @State private var periode = 30
+    @State private var choisi: Int? = nil
+    @State private var trace = false
+    @State private var montreOffre = false
     // Observé pour re-rendre l'écran quand `isPremium` bascule (achat depuis
     // la porte) : `premiumVisible` est alors réévalué immédiatement.
     @ObservedObject private var subscriptionService = SubscriptionService.shared
 
-    /// Famille 2 (verrouillé) : le dernier delta reste net (le présent), la
-    /// trajectoire (courbe + tableau) est l'ordonnance. Rien à gater tant qu'il
-    /// n'y a pas d'historique traçable — ni tant que le bilan n'est pas fait
-    /// (`premiumVisible`, décision fondateur V12a).
-    private var gateTrajectory: Bool { dashboardVM.premiumVisible && history.count >= 2 }
+    /// Le présent (score du jour, écart) reste net ; la trajectoire (courbe et
+    /// relevés) est la part Premium. Rien à réserver avec un seul relevé.
+    private var verrouille: Bool { dashboardVM.premiumVisible && tendance != nil }
+    private var tendance: ScoreTendance? { ScoreCourbeCalcul.tendance(serie) }
 
     var body: some View {
         ZStack {
             // Page poussée : le fond de verre de l'app, sous son voile.
             VerrePageFond()
-
-            if isLoading {
-                VStack(spacing: Theme.spacingMD) {
-                    KiwiLoader(size: 52)
-                    Text("Chargement de l'historique...")
-                        .font(Theme.captionFont)
-                        .foregroundStyle(Color.dsSecondaire)
-                }
-            } else {
-                ScrollView {
-                    VStack(spacing: Theme.spacingLG) {
-                        // Delta card — le présent, toujours net.
-                        if let info = scoreDeltaInfo, history.count >= 2 {
-                            deltaCard(delta: info.delta, text: info.text)
-                        }
-
-                        if history.count >= 2 {
-                            if gateTrajectory {
-                                // Famille 2 : silhouette de la courbe + du tableau
-                                // sous flou, la trajectoire chiffrée est gatée.
-                                GatedOverlay(intensity: .locked) {
-                                    VStack(spacing: Theme.spacingLG) {
-                                        chartSection
-                                        historyTable
-                                    }
-                                }
-                                UnlockDoor(
-                                    icon: "chart.xyaxis.line",
-                                    title: "Vois ta trajectoire complète",
-                                    subtitle: "Ta courbe et ton historique, semaine après semaine",
-                                    zone: "historique_score"
-                                )
-                                .padding(.horizontal, Theme.spacingLG)
-                            } else {
-                                chartSection
-                                if !history.isEmpty {
-                                    historyTable
-                                }
-                            }
-                        } else {
-                            emptyState
-                            if !history.isEmpty {
-                                historyTable
-                            }
-                        }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if releves != nil && dashboardVM.healthScore <= 0 && serie.allSatisfy({ $0.score == nil }) {
+                        sansScore
+                    } else {
+                        carte
+                            .dsSquelette(releves == nil)
+                        suite
                     }
-                    .padding(.vertical, Theme.spacingMD)
                 }
+                .padding(.horizontal, DS.marge)
+                .padding(.vertical, 16)
+                .containerRelativeFrame(.horizontal)
             }
         }
         .navigationTitle("Évolution du score")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await loadHistory() }
+        .task { await lire() }
+        .onChange(of: periode) { _, _ in recalculer() }
+        .onChange(of: dashboardVM.healthScore) { _, _ in recalculer() }
+        .sheet(isPresented: $montreOffre) { PaywallView(source: "historique_score") }
     }
 
-    // MARK: - Delta Card
-    private func deltaCard(delta: Int, text: String) -> some View {
-        HStack(spacing: Theme.spacingSM) {
-            Image(systemName: delta > 0 ? "arrow.up.right" : delta < 0 ? "arrow.down.right" : "minus")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(delta > 0 ? Color.scoreGood : delta < 0 ? Color.scoreDeficient : Color.dsSecondaire)
+    // MARK: - La carte : le score, sa réponse, sa courbe
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(text)
-                    .dsPolice(16, .bold)
-                    .foregroundStyle(delta > 0 ? Color.scoreGood : delta < 0 ? Color.scoreDeficient : Color.dsSecondaire)
-
-                if let first = history.sorted(by: { $0.date < $1.date }).first {
-                    Text("Depuis le \(first.dateFormatted)")
-                        .font(Theme.captionFont)
+    private var carte: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DSLigneOuColonne(alignementLigne: .bottom, espacement: 8) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Ton score aujourd'hui")
+                        .font(.dsSousTitreMoyen)
                         .foregroundStyle(Color.dsSecondaire)
+                    DSGrandChiffre(valeur: "\(max(0, dashboardVM.healthScore))", unite: "sur 100", taille: 56)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let tendance {
+                    Text(tendance.pastille)
+                        .font(.dsLegendeMoyenne.weight(.semibold))
+                        .foregroundStyle(Color.dsAccent)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.dsAccentPale, in: Capsule())
+                        .padding(.bottom, 8)
                 }
             }
+            .accessibilityElement(children: .combine)
 
-            Spacer()
+            Text(phrase)
+                .font(.dsSousTitre)
+                .tracking(DSTracking.sousTitre)
+                .foregroundStyle(Color.dsSecondaire)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
+
+            if !verrouille {
+                if options.count > 1 {
+                    VerreBascule(selection: $periode, options: options)
+                        .padding(.top, 16)
+                }
+                courbe
+                    .padding(.top, 16)
+            }
         }
-        .padding(Theme.spacingMD)
-        .dsCard()
-        .padding(.horizontal, Theme.spacingLG)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dsCard(rayon: Verre.rayonCarteFlottante)
     }
 
-    // MARK: - Chart
-    private var chartSection: some View {
-        VStack(alignment: .leading, spacing: Theme.spacingSM) {
-            Text("Évolution")
-                .font(Theme.captionBoldFont)
-                .foregroundStyle(Color.dsSecondaire)
-                .padding(.horizontal, Theme.spacingLG)
+    private var phrase: String {
+        guard let tendance, let premier = serie.first(where: { $0.score != nil }) else {
+            return "C'est ton premier relevé. Il y en a un par jour : la courbe se trace dès demain."
+        }
+        return tendance.reponse + " Premier relevé de la période : le \(ProgresDates.jourCourt(premier.jour))."
+    }
 
-            Chart {
-                // Reference lines
-                RuleMark(y: .value("Excellent", 75))
-                    .foregroundStyle(Color.scoreGood.opacity(0.3))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
+    /// Une période ne se propose que si l'historique la remplit.
+    private var options: [(valeur: Int, libelle: String)] {
+        let jours = ScoreCourbeCalcul.joursUtiles(releves ?? [], periode: 90)
+        var sortie: [(valeur: Int, libelle: String)] = [(valeur: 7, libelle: "7 jours")]
+        if jours > 7 { sortie.append((valeur: 30, libelle: "30 jours")) }
+        if jours > 30 { sortie.append((valeur: 90, libelle: "3 mois")) }
+        return sortie
+    }
 
-                RuleMark(y: .value("Moyen", 50))
-                    .foregroundStyle(Color.scoreLow.opacity(0.3))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
-
-                // Score line
-                ForEach(history.sorted(by: { $0.date < $1.date })) { snapshot in
-                    LineMark(
-                        x: .value("Date", snapshot.date),
-                        y: .value("Score", snapshot.score)
+    private var courbe: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            GeometryReader { geo in
+                ScoreCourbe(serie: serie, hauteur: Self.hauteur, repere: true, trace: trace, choisi: choisi)
+                    .contentShape(Rectangle())
+                    .onTapGesture(coordinateSpace: .local) { lieu in
+                        choisir(lieu.x, largeur: geo.size.width)
+                    }
+                    // Le glissé ne prend la main que s'il va de côté : la page
+                    // continue de défiler sous le doigt.
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 12)
+                            .onChanged { geste in
+                                guard abs(geste.translation.width) > abs(geste.translation.height) else { return }
+                                choisir(geste.location.x, largeur: geo.size.width)
+                            }
                     )
-                    .foregroundStyle(Color.dsAccent)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5))
-
-                    PointMark(
-                        x: .value("Date", snapshot.date),
-                        y: .value("Score", snapshot.score)
-                    )
-                    .foregroundStyle(Color.dsAccent)
-                    .symbolSize(40)
-                }
             }
-            .chartYScale(domain: 0...100)
-            .chartYAxis {
-                AxisMarks(values: [0, 25, 50, 75, 100])
-            }
-            .frame(height: 200)
-            .padding(.horizontal, Theme.spacingLG)
-            // VoiceOver : une phrase qui résume la courbe, puis le graphique
-            // audio (rotor « Graphique audio ») pour l'écouter point par point.
-            // Le détail chiffré reste dans l'historique juste en dessous.
+            .frame(height: Self.hauteur)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Courbe de ton score")
-            .accessibilityValue(ScoreHistoriqueAudio.resume(history))
-            .accessibilityChartDescriptor(ScoreHistoriqueAudio(points: history))
+            .accessibilityValue(ScoreHistoriqueAudio.resume(serie))
+            .accessibilityChartDescriptor(ScoreHistoriqueAudio(serie: serie))
+
+            HStack {
+                Text(serie.first.map { ProgresDates.jourCourt($0.jour) } ?? "")
+                Spacer(minLength: 8)
+                Text("Aujourd'hui")
+            }
+            .font(.dsLegende)
+            .foregroundStyle(Color.dsSecondaire)
+            .accessibilityHidden(true)
+
+            Text(lecture)
+                .font(choisi == nil ? Font.dsLegende : Font.dsLegendeMoyenne)
+                .foregroundStyle(choisi == nil ? Color.dsSecondaire : Color.dsTexte)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, Theme.spacingSM)
-        .dsCard()
-        .padding(.horizontal, Theme.spacingLG)
     }
 
-    // MARK: - Empty State
-    private var emptyState: some View {
-        VStack(spacing: Theme.spacingMD) {
-            // Le signe Kiwio : l'état vide garde la marque
-            KiwiSigne(taille: 72)
+    private static let hauteur: CGFloat = 200
 
-            Text("Pas encore assez de données")
-                .font(Theme.headlineFont)
-                .foregroundStyle(Color.dsTexte)
-
-            Text("Complète tes suivis hebdomadaires pour voir l'évolution de ton score dans le temps.")
-                .font(Theme.bodyFont)
-                .foregroundStyle(Color.dsSecondaire)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, Theme.spacingXL)
+    /// Le jour touché, sinon ce que dit le pointillé quand il y en a un.
+    private var lecture: String {
+        if let choisi, serie.indices.contains(choisi) {
+            let jour = serie[choisi]
+            let date = ProgresDates.jourCourt(jour.jour)
+            return jour.score.map { "\(date) : \($0) sur 100" } ?? "\(date) : pas de relevé"
         }
-        .padding(Theme.spacingXL)
+        if ScoreCourbeCalcul.liaisons(serie).contains(where: { !$0.plein }) {
+            return "En pointillé : des jours sans relevé."
+        }
+        return "Touche la courbe pour lire un jour."
     }
 
-    // MARK: - History Table
-    private var historyTable: some View {
-        VStack(alignment: .leading, spacing: Theme.spacingSM) {
-            Text("Historique")
-                .font(Theme.captionBoldFont)
-                .foregroundStyle(Color.dsSecondaire)
+    private func choisir(_ x: CGFloat, largeur: CGFloat) {
+        guard largeur > 0, !serie.isEmpty else { return }
+        let rang = min(serie.count - 1, max(0, Int(x / largeur * CGFloat(serie.count))))
+        guard rang != choisi else { return }
+        HapticService.shared.selection()
+        choisi = rang
+    }
 
-            ForEach(history.sorted(by: { $0.date > $1.date }).prefix(12)) { snapshot in
-                HStack(spacing: Theme.spacingSM) {
-                    Text(snapshot.dateFormatted)
-                        .dsPolice(13, .medium)
-                        .foregroundStyle(Color.dsTexte)
-                        .frame(minWidth: 60, alignment: .leading)
+    // MARK: - Sous la carte : les relevés, ou la porte
 
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(Verre.remplissage)
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(Color.globalScoreColor(for: snapshot.score))
-                                .frame(width: geo.size.width * CGFloat(snapshot.score) / 100.0)
-                        }
-                    }
-                    .frame(height: 16)
-
-                    Text("\(snapshot.score)%")
-                        .dsPolice(13, .bold)
-                        .foregroundStyle(HealthScale.couleurTexte(for: snapshot.score))
-                        .frame(minWidth: 40, alignment: .trailing)
+    @ViewBuilder
+    private var suite: some View {
+        if verrouille {
+            DSRappelPremium(titre: "Vois ta trajectoire complète",
+                            texte: "Ta courbe et chaque relevé, jour après jour.") {
+                montreOffre = true
+            }
+            .padding(.top, DS.interCarte)
+        } else if !lignes.isEmpty {
+            DSSectionHeader(titre: "Tes relevés")
+            VStack(spacing: 0) {
+                ForEach(lignes) { ligne in
+                    rangee(ligne)
+                    if ligne.id != lignes.last?.id { DSSeparator() }
                 }
-                // Une ligne = un élément VoiceOver : « 3 sept., 68 % ».
-                .accessibilityElement(children: .combine)
             }
+            .dsCard()
         }
-        .padding(Theme.spacingMD)
-        .dsCard()
-        .padding(.horizontal, Theme.spacingLG)
+        Text("Le score est la moyenne de tes dix apports. Les relevés commencent le \(ProgresDates.jourCourt(ScoreGlobal.depuis)) : avant, il se calculait autrement.")
+            .font(.dsLegende)
+            .foregroundStyle(Color.dsSecondaire)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 16)
     }
 
-    // MARK: - Load History
-    private func loadHistory() async {
-        isLoading = true
+    private struct Ligne: Identifiable {
+        let id: Date
+        let score: Int
+        /// L'écart avec le relevé d'avant ; nil pour le premier.
+        let ecart: Int?
+    }
 
-        // Get userId for Supabase fetch
-        let userId: String?
-        if let session = await AuthService.shared.currentSession {
-            userId = session.user.id.uuidString
-        } else {
-            userId = nil
+    /// Les douze derniers relevés de la période, du plus récent au plus ancien.
+    private var lignes: [Ligne] {
+        let mesures = ScoreCourbeCalcul.releves(serie)
+        guard mesures.count >= 2 else { return [] }
+        let toutes = mesures.enumerated().compactMap { rang, index -> Ligne? in
+            guard let score = serie[index].score else { return nil }
+            let avant = rang > 0 ? serie[mesures[rang - 1]].score : nil
+            return Ligne(id: serie[index].jour, score: score, ecart: avant.map { score - $0 })
         }
+        return Array(toutes.suffix(12).reversed())
+    }
 
-        if let userId {
-            history = await ScoreHistoryService.shared.loadHistory(userId: userId)
-        } else {
-            // No session — fallback to UserDefaults only
-            history = await ScoreHistoryService.shared.loadHistory(userId: "")
-        }
-
-        // Le score a changé de sens le 23 déc. 2026 (`ScoreGlobal`) : les
-        // relevés d'avant ne se comparent pas à ceux d'après.
-        history = history.filter { $0.date >= ScoreGlobal.depuis }
-
-        // Always add current score as latest if not already present today
-        if dashboardVM.healthScore > 0 {
-            let today = Calendar.current.startOfDay(for: Date())
-            let hasTodayEntry = history.contains { Calendar.current.isDate($0.date, inSameDayAs: today) }
-            if !hasTodayEntry {
-                history.append(ScoreSnapshot(date: Date(), score: dashboardVM.healthScore, source: "current"))
+    private func rangee(_ ligne: Ligne) -> some View {
+        HStack(spacing: 12) {
+            Text(ProgresDates.jourCourt(ligne.id))
+                .font(.dsSousTitre)
+                .foregroundStyle(Color.dsTexte)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let ecart = ligne.ecart, ecart != 0 {
+                Text((ecart > 0 ? "+" : "\u{2212}") + "\(abs(ecart))")
+                    .font(.dsLegendeMoyenne)
+                    .monospacedDigit()
+                    .foregroundStyle(ecart > 0 ? Color.dsAccent : Color.dsSecondaire)
             }
+            Text("\(ligne.score)")
+                .font(.dsValeurLigneForte)
+                .foregroundStyle(Color.dsTexte)
+                .frame(minWidth: 32, alignment: .trailing)
         }
+        .padding(.horizontal, DS.paddingCarte)
+        .frame(minHeight: DS.cibleTactile)
+        .accessibilityElement(children: .combine)
+    }
 
-        // Compute delta
-        scoreDeltaInfo = ScoreHistoryService.shared.getScoreDelta(history: history)
+    private var sansScore: some View {
+        DSEtatVide(icone: "chart.line.uptrend.xyaxis",
+                   titre: "Ton score arrive avec ton bilan",
+                   texte: "Réponds au questionnaire : un relevé s'ajoute ensuite chaque jour.",
+                   bouton: "Répondre au questionnaire") {
+            dashboardVM.demarrerBilan()
+        }
+    }
 
-        isLoading = false
+    // MARK: - Lire
+
+    private func lire() async {
+        guard releves == nil else { return }
+        let compte = AuthService.shared.sessionLocale?.user.id.uuidString
+        let lus = await ScoreHistoryService.shared.loadHistory(userId: compte ?? "")
+        guard AuthService.shared.sessionLocale?.user.id.uuidString == compte else { return }
+        releves = lus
+        // La plus longue période que l'historique remplit, un mois au plus.
+        periode = ScoreCourbeCalcul.joursUtiles(lus, periode: 30) > 7 ? 30 : 7
+        recalculer()
+        trace = true
+    }
+
+    private func recalculer() {
+        let lus = releves ?? []
+        choisi = nil
+        serie = ScoreCourbeCalcul.serie(
+            lus,
+            scoreDuJour: dashboardVM.healthScore,
+            jours: ScoreCourbeCalcul.joursUtiles(lus, periode: periode)
+        )
     }
 }
 
@@ -261,7 +289,11 @@ struct ScoreHistoryView: View {
 /// La courbe du score pour VoiceOver : un résumé parlé, et la description
 /// qui alimente le graphique audio d'iOS.
 private struct ScoreHistoriqueAudio: AXChartDescriptorRepresentable {
-    let points: [ScoreSnapshot]
+    let serie: [ScoreJour]
+
+    private var mesures: [(date: Date, score: Int)] {
+        serie.compactMap { jour in jour.score.map { (date: jour.jour, score: $0) } }
+    }
 
     private static func jour(_ date: Date) -> String {
         date.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "fr_FR")))
@@ -269,23 +301,24 @@ private struct ScoreHistoriqueAudio: AXChartDescriptorRepresentable {
 
     /// « De 52 le 3 septembre à 68 le 9 octobre. Plus haut 70, plus bas 48,
     /// sur 12 relevés. »
-    static func resume(_ historique: [ScoreSnapshot]) -> String {
-        let tries = historique.sorted { $0.date < $1.date }
-        guard let premier = tries.first, let dernier = tries.last else {
+    static func resume(_ serie: [ScoreJour]) -> String {
+        let mesures = ScoreHistoriqueAudio(serie: serie).mesures
+        guard let premier = mesures.first, let dernier = mesures.last else {
             return "Aucun relevé."
         }
-        let scores = tries.map(\.score)
+        guard mesures.count > 1 else { return "Un relevé : \(premier.score) le \(jour(premier.date))." }
+        let scores = mesures.map { $0.score }
         let haut = scores.max() ?? dernier.score
         let bas = scores.min() ?? dernier.score
         return "De \(premier.score) le \(jour(premier.date)) à \(dernier.score) le \(jour(dernier.date)). "
-            + "Plus haut \(haut), plus bas \(bas), sur \(tries.count) relevés."
+            + "Plus haut \(haut), plus bas \(bas), sur \(mesures.count) relevés."
     }
 
     func makeChartDescriptor() -> AXChartDescriptor {
-        let tries = points.sorted { $0.date < $1.date }
-        let debut = tries.first?.date.timeIntervalSince1970 ?? 0
+        let points = mesures
+        let debut = points.first?.date.timeIntervalSince1970 ?? 0
         // Un axe ne peut pas être réduit à un point : un jour de marge.
-        let fin = max(tries.last?.date.timeIntervalSince1970 ?? 0, debut + 86_400)
+        let fin = max(points.last?.date.timeIntervalSince1970 ?? 0, debut + 86_400)
 
         let axeDates = AXNumericDataAxisDescriptor(
             title: "Date",
@@ -297,24 +330,25 @@ private struct ScoreHistoriqueAudio: AXChartDescriptorRepresentable {
         let axeScore = AXNumericDataAxisDescriptor(
             title: "Score",
             range: 0...100,
-            gridlinePositions: [50, 75]
+            gridlinePositions: [0, 50, 100]
         ) { valeur in
             "\(Int(valeur.rounded())) sur 100"
         }
-        let serie = AXDataSeriesDescriptor(
+        let donnees = AXDataSeriesDescriptor(
             name: "Score",
-            isContinuous: true,
-            dataPoints: tries.map {
+            // Des jours manquent : des notes séparées, pas une ligne continue.
+            isContinuous: ScoreCourbeCalcul.liaisons(serie).allSatisfy { $0.plein },
+            dataPoints: points.map {
                 AXDataPoint(x: $0.date.timeIntervalSince1970, y: Double($0.score))
             }
         )
         return AXChartDescriptor(
             title: "Évolution de ton score",
-            summary: Self.resume(points),
+            summary: Self.resume(serie),
             xAxis: axeDates,
             yAxis: axeScore,
             additionalAxes: [],
-            series: [serie]
+            series: [donnees]
         )
     }
 }

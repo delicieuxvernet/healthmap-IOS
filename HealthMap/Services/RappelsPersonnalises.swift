@@ -42,8 +42,9 @@ import UserNotifications
 //   · un repas déjà noté (ou préparé d'avance) sur un créneau annule le rappel
 //     de ce créneau ;
 //   · le mode Zen coupe tout — il le promet dans les Réglages ;
-//   · déconnexion = tout est retiré (un autre compte ne doit jamais voir
-//     « ton fer » de l'utilisateur précédent sur l'écran verrouillé) ;
+//   · déconnexion = tout est retiré, même une planification en cours et les
+//     rappels déjà affichés (un autre compte ne doit jamais voir « ton fer »
+//     de l'utilisateur précédent sur l'écran verrouillé) ;
 //   · seules les habitudes ALIMENTAIRES du questionnaire peuvent s'afficher :
 //     ni traitement, ni âge, ni tabac sur un écran verrouillé.
 
@@ -495,7 +496,30 @@ enum RappelsPersonnalises {
         set { UserDefaults.standard.set(newValue, forKey: cleActifs) }
     }
 
+    // MARK: - Identifiants posés
+
+    /// Les rappels d'une journée, dans l'ordre où ils sonnent.
+    static let types = ["brief", "declic", "midi", "encas", "semaine", "soir", "appel"]
+
+    /// Tous les identifiants que `planifier` peut poser, et ceux d'avant. Ils
+    /// se déduisent : les retirer ne demande pas de lire le centre d'iOS, donc
+    /// pas d'attendre sa réponse. `Reglages220Tests` vérifie que `planifier`
+    /// n'en pose jamais un autre.
+    static var tousLesIdentifiants: [String] {
+        var ids: [String] = types.flatMap { type in (0..<horizonJours).map { "\(prefixe)\(type).\($0)" } }
+        ids += ["\(prefixe)retour", "\(prefixe)sang"]
+        return ids + anciensIdentifiants
+    }
+
     // MARK: - Application (UNUserNotificationCenter)
+
+    /// Le numéro de la planification en cours. Une planification attend iOS puis
+    /// le réseau : pendant ce temps, une autre peut partir (la dernière gagne),
+    /// ou la personne peut se déconnecter (plus rien ne doit être posé : ces
+    /// phrases nomment ses apports sur l'écran verrouillé).
+    @MainActor private static var passage = 0
+    /// Compte les effacements (déconnexion, rappels coupés).
+    @MainActor private static var effacements = 0
 
     /// Recalcule et remplace TOUS les rappels. Silencieux si les notifications
     /// ne sont pas autorisées : on ne masque pas un refus derrière des requêtes
@@ -513,14 +537,19 @@ enum RappelsPersonnalises {
             return
         }
 
+        passage += 1
+        let monPassage = passage
+        let mesEffacements = effacements
+        let compte = AuthService.shared.cachedCurrentUserIdString
+
         let center = UNUserNotificationCenter.current()
         let reglages = await center.notificationSettings()
+        guard monPassage == passage else { return }
         // Le brief décide d'inviter ou non aux notifications SANS attendre iOS
         // (il doit s'afficher à l'instant où l'app s'ouvre) : on lui laisse ici
         // le dernier état connu.
         BriefDuJourStore.memoriserStatutNotifications(reglages.authorizationStatus.rawValue)
-        guard reglages.authorizationStatus == .authorized
-                || reglages.authorizationStatus == .provisional else {
+        guard [.authorized, .provisional, .ephemeral].contains(reglages.authorizationStatus) else {
             AppLogger.push.notice("Rappels non planifiés : notifications non autorisées")
             return
         }
@@ -541,7 +570,7 @@ enum RappelsPersonnalises {
         )
         let jusqua = calendar.date(byAdding: .day, value: horizonJours + 1, to: aujourdhui) ?? maintenant
         var contexte = ContexteRappels(cibles: ciblesDuBilan)
-        if let userId = AuthService.shared.cachedCurrentUserIdString,
+        if let userId = compte,
            let bruts = try? await MealJournalService.shared.loadRange(userId: userId, from: depuis, to: jusqua) {
             let repas = EchelleApports.repas(
                 bruts,
@@ -552,6 +581,10 @@ enum RappelsPersonnalises {
                 cibles: ciblesDuBilan, repas: repas, maintenant: maintenant, calendar: calendar
             )
         }
+        // Le journal a pu mettre du temps à répondre : déconnexion, autre compte
+        // ou planification plus récente entre-temps, on s'efface.
+        guard monPassage == passage, compte == AuthService.shared.cachedCurrentUserIdString else { return }
+
         let gamification = GamificationService.shared
         if let dernier = gamification.lastCheckinDate, calendar.isDate(dernier, inSameDayAs: maintenant) {
             contexte.serieDuJour = gamification.currentStreak
@@ -560,7 +593,7 @@ enum RappelsPersonnalises {
 
         let rappels = planifier(contexte: contexte, maintenant: maintenant, calendar: calendar)
 
-        await retirerTout(center: center)
+        center.removePendingNotificationRequests(withIdentifiers: tousLesIdentifiants)
         for rappel in rappels {
             let contenu = UNMutableNotificationContent()
             contenu.title = rappel.titre
@@ -574,30 +607,27 @@ enum RappelsPersonnalises {
             } catch {
                 AppLogger.push.report(error, context: "replanifier rappels")
             }
+            // Effacé pendant qu'iOS enregistrait ce rappel : on le reprend.
+            if mesEffacements != effacements {
+                center.removePendingNotificationRequests(withIdentifiers: [rappel.id])
+            }
+            guard monPassage == passage else { return }
         }
         AppLogger.push.info("Rappels personnalisés planifiés : \(rappels.count, privacy: .public)")
     }
 
-    /// Retire tous les rappels Kiwio (actuels et anciens). Sans attente : sûr
-    /// depuis la déconnexion ou le mode Zen.
+    /// Retire tous les rappels Kiwio : ceux qui attendent leur heure, et ceux
+    /// déjà affichés sur l'écran verrouillé (ils nomment les apports du
+    /// compte). Tout de suite, sans attendre iOS : sûr depuis la déconnexion.
     @MainActor
     static func toutAnnuler() {
+        passage += 1
+        effacements += 1
         RappelRituel.shared.desactiver()
-        let prefixe = Self.prefixe
-        let anciens = Self.anciensIdentifiants
-        UNUserNotificationCenter.current().getPendingNotificationRequests { requetes in
-            let ids = requetes.map(\.identifier).filter { $0.hasPrefix(prefixe) }
-            // Les rappels de l'offre de lancement partent avec eux (déconnexion,
-            // rappels coupés, mode Zen).
-            UNUserNotificationCenter.current()
-                .removePendingNotificationRequests(withIdentifiers: ids + anciens
-                    + [RappelsLancement.idAnnonce, RappelsLancement.idDerniersJours])
-        }
-    }
-
-    private static func retirerTout(center: UNUserNotificationCenter) async {
-        let requetes = await center.pendingNotificationRequests()
-        let ids = requetes.map(\.identifier).filter { $0.hasPrefix(prefixe) }
-        center.removePendingNotificationRequests(withIdentifiers: ids + anciensIdentifiants)
+        // Les rappels de l'offre de lancement partent avec eux.
+        let ids = tousLesIdentifiants + [RappelsLancement.idAnnonce, RappelsLancement.idDerniersJours]
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ids)
+        center.removeDeliveredNotifications(withIdentifiers: ids)
     }
 }

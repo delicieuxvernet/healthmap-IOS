@@ -1,115 +1,138 @@
 import SwiftUI
 
-// MARK: - Standard ou Premium : la carte aux kiwis (maquette validée le 9 octobre 2026)
+// MARK: - Standard ou Premium : le tableau aux kiwis (2.2.0)
 //
 // Première étape de la feuille Premium, à chaque ouverture tant qu'on n'est
-// pas abonné. Une carte de verre DÉTACHÉE des bords (comme la feuille de
-// dictée), posée en bas, qui laisse voir l'écran au-dessus et tient sans
-// défiler : le titre, puis dix lignes, la colonne Standard, puis la colonne
-// Premium posée sur une bande vert pâle, la mascotte perchée en haut.
+// pas abonné. Une vraie feuille, du haut en bas : le titre, la légende des deux
+// kiwis, dix lignes, puis l'action et le prix, épinglés.
+//
+// C'était une carte détachée posée en bas d'une feuille transparente : au-dessus
+// d'elle, une grande bande blanche ne disait rien.
 //
 // Un kiwi frais (`fluent_kiwi`) : c'est inclus. Un kiwi raplapla
-// (`fluent_kiwi_ecrase`, le même kiwi aplati, terni, sa chair et son jus
-// répandus) : ça ne l'est pas. À l'arrivée, les frais apparaissent en
-// tournant, les raplaplas tombent et s'écrasent, ligne après ligne.
+// (`fluent_kiwi_ecrase`) : ça ne l'est pas. À l'arrivée, les frais apparaissent
+// en tournant, les raplaplas tombent et s'écrasent, ligne après ligne.
 //
-// « Passer à Premium » mène aux formules de la même feuille (prix, essai et
-// mentions restent lus chez Apple, dans PaywallView) ; « Plus tard » et la
-// croix referment. Les lignes viennent de `ComparatifPremium.lignes` : rien
-// n'est écrit ici. En très grande taille de texte, la carte défile.
+// Les lignes viennent de `ComparatifPremium.lignes`, le prix de l'App Store :
+// rien n'est écrit ici.
 
 struct ComparatifPremiumView: View {
     let onContinuer: () -> Void
     let onPlusTard: () -> Void
-    /// « J'ai un code promo » en haut de la carte : l'étape d'ouverture de la
-    /// feuille Premium pour un compte gratuit, le code doit s'y voir.
+    /// « 7 jours gratuits, puis 30,00 € par an. » ; `nil` tant que l'App Store
+    /// n'a pas répondu.
+    var prix: String?
+    /// « J'ai un code promo » en haut : le code doit se voir dès l'ouverture.
     var codePromoEnCours = false
     var onCodePromo: (() -> Void)?
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Aux tailles d'accessibilité, un libellé de ligne prend autant de
     /// lignes qu'il lui faut (« Vitamines et minéraux en… », AX3).
     @Environment(\.dynamicTypeSize) private var tailleTexte
-    /// Les kiwis se posent, une fois la carte montée.
+    /// Les kiwis se posent, une fois la feuille là.
     @State private var poses = false
 
-    /// Marge entre la carte et les bords de l'écran.
-    private static let marge: CGFloat = 8
-    private static let largeurStandard: CGFloat = 68
-    private static let largeurPremium: CGFloat = 76
+    private static let largeurStandard: CGFloat = 72
+    private static let largeurPremium: CGFloat = 80
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            carte
-            ScrollView { carte }
-        }
-        .padding(.horizontal, Self.marge)
-        .padding(.bottom, Self.marge)
-        // La carte se pose en bas, à la taille de ce qu'elle montre.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        // Au-dessus d'elle : presque rien, mais touchable, pour que le glissé
-        // qui referme parte aussi de là.
-        .background(Color.black.opacity(0.001))
-        .ignoresSafeArea(.container, edges: .bottom)
-        .task {
-            guard !reduceMotion else {
-                poses = true
-                return
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                enTete
+                tableau
+                    .padding(.horizontal, DS.paddingCarte)
+                    .padding(.vertical, 12)
+                    .dsCard()
+                    .padding(.top, DS.marge)
             }
-            // La carte monte d'abord, les kiwis se posent ensuite.
-            try? await Task.sleep(for: .milliseconds(250))
-            poses = true
+            .padding(.horizontal, DS.marge)
+            .padding(.bottom, DS.marge)
+            .containerRelativeFrame(.horizontal)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .top, spacing: 0) { barre }
+        .safeAreaInset(edge: .bottom, spacing: 0) { action }
+        .onAppear { poses = true }
     }
 
-    // MARK: La carte
+    // MARK: Autour du tableau
 
-    private var carte: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // En haut : le code promo à gauche, la croix à droite (comme sur
-            // les formules), puis le titre sur toute la largeur.
-            HStack(alignment: .center, spacing: 8) {
-                if let onCodePromo {
-                    BoutonCodePromo(enCours: codePromoEnCours, action: onCodePromo)
-                }
-                Spacer(minLength: 0)
-                DSCloseButton { onPlusTard() }
+    private var barre: some View {
+        HStack(alignment: .center, spacing: 8) {
+            if let onCodePromo {
+                BoutonCodePromo(enCours: codePromoEnCours, action: onCodePromo)
             }
-            .padding(.top, -6)
+            Spacer(minLength: 0)
+            DSCloseButton { onPlusTard() }
+        }
+        .padding(.horizontal, DS.paddingCarte)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+    }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Standard ou Premium ?")
-                    .dsPolice(22, .bold)
-                    .tracking(-0.6)
-                    .foregroundStyle(Color.dsTexte)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Kiwi frais : c'est inclus. Kiwi raplapla : ça ne l'est pas.")
-                    .font(.dsLegende)
-                    .foregroundStyle(Color.dsSecondaire)
-                    .fixedSize(horizontal: false, vertical: true)
+    private var enTete: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Standard ou Premium ?")
+                .font(.dsGrandTitre)
+                .tracking(DSTracking.grandTitre)
+                .foregroundStyle(Color.dsTexte)
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            legende
+        }
+        .padding(.top, 8)
+    }
+
+    /// La clé de lecture : les deux kiwis, chacun avec ce qu'il veut dire.
+    private var legende: some View {
+        DSLigneOuColonne(alignementLigne: .center, alignementColonne: .leading, espacement: 16) {
+            HStack(spacing: 6) {
+                Fluent3DIcon(name: Fluent3D.kiwi, size: 22)
+                Text("Kiwi frais : inclus")
             }
-            .padding(.top, 6)
+            HStack(spacing: 6) {
+                Image("fluent_kiwi_ecrase")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 32)
+                    .saturation(1.35)
+                    .accessibilityHidden(true)
+                Text("Kiwi raplapla : pas inclus")
+            }
+        }
+        .font(.dsLegende)
+        .foregroundStyle(Color.dsSecondaire)
+        // Chaque ligne du tableau dit déjà « inclus » ou « non inclus ».
+        .accessibilityHidden(true)
+    }
 
-            tableau
-                .padding(.top, 16)
-
+    private var action: some View {
+        VStack(spacing: 4) {
             PremiumAction(titre: "Passer à Premium", action: onContinuer)
-                .padding(.top, 20)
                 .accessibilityIdentifier("comparatif.continuer")
+
+            // La place du prix est gardée : rien ne saute quand il arrive.
+            Text(prix ?? " ")
+                .font(.dsLegende)
+                .foregroundStyle(Color.dsSecondaire)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+                .accessibilityHidden(prix == nil)
 
             Button(action: onPlusTard) {
                 Text("Plus tard")
-                    .font(.dsLegende)
-                    .foregroundStyle(Color.dsSecondaire)
+                    .font(.dsSousTitre)
+                    .foregroundStyle(Color.dsAccent)
                     .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.dsPress)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 20)
-        .padding(.bottom, 8)
-        .verreFeuilleDetachee()
+        .padding(.horizontal, DS.marge)
+        .padding(.top, 12)
+        .background { Rectangle().fill(.regularMaterial).ignoresSafeArea() }
     }
 
     // MARK: Le tableau
@@ -134,7 +157,7 @@ struct ComparatifPremiumView: View {
     private var bandePremium: some View {
         let forme = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return VerrePlaque(forme: forme, matiere: VerreMatiere.clairActif)
-            .overlay(forme.strokeBorder(Color.teinteKiwi.opacity(0.5), lineWidth: 1.5))
+            .overlay(forme.strokeBorder(Color.teinteKiwi.opacity(0.5), lineWidth: 1))
             .frame(width: Self.largeurPremium)
             .padding(.vertical, -4)
             .accessibilityHidden(true)
@@ -158,8 +181,8 @@ struct ComparatifPremiumView: View {
             .frame(width: Self.largeurPremium)
             .padding(.bottom, 6)
         }
-        .frame(height: 76)
-        // Les colonnes font 68 et 76 pt : « Standard » et « Premium » y
+        .frame(height: 72)
+        // Les colonnes font 72 et 80 pt : « Standard » et « Premium » y
         // tiennent à la taille d'iOS, pas au-delà (« St… / Pre… » en AX3).
         // L'en-tête garde donc cette taille, comme une barre d'onglets ; chaque
         // ligne dit les deux colonnes à VoiceOver.
@@ -181,7 +204,7 @@ struct ComparatifPremiumView: View {
             cellule(ligne.premium, rang: rang, premium: true)
                 .frame(width: Self.largeurPremium)
         }
-        .frame(minHeight: 38)
+        .frame(minHeight: 40)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ComparatifPremium.descriptionVocale(ligne))
     }
@@ -191,7 +214,8 @@ struct ComparatifPremiumView: View {
     /// la colonne Standard.
     @ViewBuilder
     private func cellule(_ offre: OffreComparee, rang: Int, premium: Bool) -> some View {
-        let delai = 0.1 + Double(rang) * 0.07 + (premium ? 0.12 : 0)
+        // La feuille monte d'abord, les kiwis se posent ensuite.
+        let delai = 0.3 + Double(rang) * 0.05 + (premium ? 0.1 : 0)
         switch offre {
         case .inclus:
             KiwiFrais(pose: poses, delai: delai)
@@ -249,7 +273,10 @@ private struct KiwiRaplapla: View {
         Image("fluent_kiwi_ecrase")
             .resizable()
             .scaledToFit()
-            .frame(width: 36)
+            .frame(width: 40)
+            // Terni, il se confondait avec le fond : on lui rend du vert.
+            .saturation(1.35)
+            .shadow(color: Verre.encreOmbre.opacity(0.18), radius: 2, y: 1)
             .accessibilityHidden(true)
     }
 
@@ -289,7 +316,7 @@ private struct KiwiRaplapla: View {
                         SpringKeyframe(1, duration: 0.3)
                     }
                 }
-                // Avant que la carte ne soit montée : rien à voir.
+                // Avant que la feuille ne soit montée : rien à voir.
                 .opacity(pose ? 1 : 0)
         }
     }

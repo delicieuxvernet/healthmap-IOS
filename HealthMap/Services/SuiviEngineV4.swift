@@ -392,7 +392,10 @@ enum SuiviEngineV4 {
         let week = WeekScoreEngine.currentWeekInterval(containing: now, calendar: calendar)
         let previousStart = calendar.date(byAdding: .day, value: -7, to: week.start) ?? week.start
 
-        let current = fortnight.filter { week.contains($0.consumedAt) }
+        // La lecture du journal rend aussi les repas prévus : ceux des jours à
+        // venir ne comptent pas dans la semaine.
+        let demain = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        let current = fortnight.filter { week.contains($0.consumedAt) && $0.consumedAt < demain }
         let previous = fortnight.filter { $0.consumedAt >= previousStart && $0.consumedAt < week.start }
 
         var ids = focusIds
@@ -730,6 +733,20 @@ enum SuiviEngineV4 {
     }
 }
 
+// MARK: - La clé d'un jour
+
+/// « 2026-12-26 » : le jour dans une clé de stockage. Un formateur créé à
+/// chaque appel coûtait une lecture par jour de suivi, à chaque passe de
+/// l'écran ; un formateur gardé, lui, restait dans le fuseau du lancement.
+enum CleDuJour {
+    static func texte(_ date: Date, fuseau: TimeZone = .current) -> String {
+        var calendrier = Calendar(identifier: .gregorian)
+        calendrier.timeZone = fuseau
+        let c = calendrier.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+}
+
 // MARK: - Historique local des ressentis (lecture seule, mêmes clés que SuiviView)
 //
 // SuiviView persiste le ressenti du jour sous
@@ -747,12 +764,7 @@ enum SuiviCheckinHistory {
     private static func dayKey(_ day: String) -> String {
         "healthmap_suivi_checkin_\(uid)_\(day)"
     }
-    private static func dayString(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f.string(from: date)
-    }
+    private static func dayString(_ date: Date) -> String { CleDuJour.texte(date) }
 
     /// Ressentis des `days` derniers jours (le plus ANCIEN d'abord, le plus
     /// récent en dernier). Un jour sans réponse est simplement absent — la série
@@ -925,10 +937,7 @@ enum RituelStore {
         AuthService.shared.cachedCurrentUserIdString ?? "anonymous"
     }
     private static func todayKeyString() -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f.string(from: Date())
+        CleDuJour.texte(Date())
     }
     private static var key: String {
         "healthmap_rituel_checked_\(uid)_\(todayKeyString())"

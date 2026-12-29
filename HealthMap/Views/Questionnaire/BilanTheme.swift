@@ -5,17 +5,15 @@ import SwiftUI
 // Une couleur par étape : c'est ce qui dit, sans lire, qu'on a changé de
 // chapitre (« plus de couleurs, plus de formes », demande d'Arthur).
 //
-// Écart ASSUMÉ à la règle du 23 août 2026 (« le vert ne colore que ce qui se
-// tape ») : ici la couleur porte un sens, l'étape, comme la couleur d'une jauge
-// porte un statut. Ce qui fait avancer reste vert : le bouton du bas ne change
-// jamais de couleur.
+// 2.2.0 : les quatre étapes montent comme un lever de soleil (corail, orange,
+// ambre, or). Plus de violet : l'accent de l'app est l'orange, et le vert ne
+// dit plus que « atteint ». Le bouton du bas ne change jamais de couleur.
 //
 // ── Verre liquide (2 octobre 2026) ──────────────────────────────────────────
 // Les couleurs sortent de la palette du verre (`Color.teinte…`) : une teinte
 // par étape, sa version foncée pour le texte. L'étape se lit désormais sur le
 // FOND (la teinte des halos, `teinteVerre`), sur le nom du chapitre et sur le
-// segment de la barre. Une réponse choisie, elle, passe au verre vert : le
-// vert kiwi reste la couleur de ce qui se touche.
+// segment de la barre. Une réponse choisie passe au verre orangé.
 
 /// Les trois nuances d'une couleur du questionnaire.
 struct TeinteBilan {
@@ -54,11 +52,11 @@ extension EtapeBilan {
     var teinte: TeinteBilan {
         switch self {
         case .toi: return TeinteBilan(vive: .teinteProteines, encre: .teinteProteinesTexte)
-        // L'orange le plus foncé de la palette : le nom du chapitre se lit
-        // sur le halo pêche du fond (contraste supérieur à 4,5 pour 1).
+        // L'encre est la version foncée de chaque teinte : le nom du chapitre
+        // se lit sur le halo pêche du fond (contraste supérieur à 4,5 pour 1).
         case .quotidien: return TeinteBilan(vive: .teinteLipides, encre: .teinteLipidesTexte)
-        case .forme: return TeinteBilan(vive: .teinteFer, encre: .teinteFerTexte)
-        case .assiette: return .kiwi
+        case .forme: return TeinteBilan(vive: .teinteVitamineD, encre: .teinteVitamineDTexte)
+        case .assiette: return TeinteBilan(vive: .teinteGlucides, encre: .teinteAmbreEncre)
         }
     }
 
@@ -166,15 +164,15 @@ enum BilanVerre {
 /// Des styles de texte système, donc Dynamic Type suit partout.
 enum BilanTypo {
     /// Titre d'écran.
-    static let titre: Font = .system(.title2, design: .default).weight(.bold)
+    static let titre: Font = .system(.title, design: .default).weight(.bold)
     /// La raison de la question, sous le titre.
     static let pourquoi: Font = .system(.subheadline, design: .default)
     /// Libellé d'un groupe de réponses.
     static let etiquette: Font = .system(.footnote, design: .default).weight(.semibold)
     /// Texte d'une tuile.
-    static let tuile: Font = .system(.footnote, design: .default).weight(.semibold)
-    /// Texte d'une tuile d'échelle, plus serré.
-    static let echelle: Font = .system(.caption, design: .default).weight(.semibold)
+    static let tuile: Font = .system(.subheadline, design: .default).weight(.semibold)
+    /// Texte d'une tuile d'une rangée serrée.
+    static let echelle: Font = .system(.footnote, design: .default).weight(.semibold)
     /// L'emoji d'une tuile.
     static let emoji: Font = .system(.title2, design: .default)
     /// La valeur centrale d'une molette : un grand chiffre, en SF Pro Rounded.
@@ -183,7 +181,7 @@ enum BilanTypo {
     static let moletteVoisine: Font = .system(.subheadline, design: .rounded).weight(.semibold).monospacedDigit()
 
     /// La question montrée, une à la fois (questionnaire ludique).
-    static let question: Font = .system(.title2, design: .rounded).weight(.bold)
+    static let question: Font = titre
     /// L'image d'une grande carte de réponse.
     static let grandEmoji: Font = .system(size: 34)
     /// Le mot d'une grande carte de réponse.

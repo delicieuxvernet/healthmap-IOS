@@ -600,7 +600,7 @@ if MODE == "age-rating"
       { data: { type: "ageRatingDeclarations", id: decl.dig("data", "id"),
                 attributes: { ageRatingOverrideV2: cible,
                               healthOrWellnessTopics: true,
-                              developerAgeRatingInfoUrl: "https://www.healthmap.fr/cgu.html" } } })
+                              developerAgeRatingInfoUrl: "https://delicieuxvernet.github.io/kiwio/cgu.html" } } })
   end
   exit 0
 end
@@ -922,7 +922,7 @@ if MODE == "apply-app"
       and both subscriptions are already approved.
 
       Terms of Use (EULA): https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
-      Privacy Policy: https://healthmap.fr/privacy
+      Privacy Policy: https://delicieuxvernet.github.io/kiwio/confidentialite.html
       (Both are also tappable at the bottom of the paywall in-app. The EULA
       link is also included in the App Description, per 3.1.2(c).)
     NOTES
@@ -1354,7 +1354,7 @@ if MODE == "new-version"
     Kiwio ne remplace pas un avis médical, et sa lecture d'une prise de sang ne remplace pas celle d'un médecin : montre-lui toujours tes résultats. C'est ton compagnon bien-être au quotidien.
 
     Conditions d'utilisation (CGU) : https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
-    Confidentialité : https://healthmap.fr/privacy
+    Confidentialité : https://delicieuxvernet.github.io/kiwio/confidentialite.html
   FICHE
 
   promo_fiche = ENV["PROMO"].to_s.empty? ? <<~FICHE.strip : ENV["PROMO"]
@@ -1377,6 +1377,20 @@ if MODE == "new-version"
     end
     write("fiche #{loc} (#{attrs.keys.join(", ")})", :patch, "/v1/appStoreVersionLocalizations/#{l["id"]}",
       { data: { type: "appStoreVersionLocalizations", id: l["id"], attributes: attrs } })
+  end
+
+  # L'adresse de confidentialité vit au niveau de l'app, pas de la version :
+  # healthmap.fr ne répond plus depuis novembre 2026, et Apple ouvre ce lien.
+  # Les fiches déjà publiées (non modifiables) répondent une erreur sans gravité.
+  confidentialite = "https://delicieuxvernet.github.io/kiwio/confidentialite.html"
+  get_all("/v1/apps/#{app_id}/appInfos?limit=5").each do |ai|
+    get_all("/v1/appInfos/#{ai["id"]}/appInfoLocalizations?limit=20").each do |ail|
+      next if ail.dig("attributes", "privacyPolicyUrl").to_s == confidentialite
+      write("privacyPolicyUrl #{ail.dig("attributes", "locale")}", :patch,
+        "/v1/appInfoLocalizations/#{ail["id"]}",
+        { data: { type: "appInfoLocalizations", id: ail["id"],
+                  attributes: { privacyPolicyUrl: confidentialite } } })
+    end
   end
 
   code, v = req(:get, "/v1/appStoreVersions/#{version_id}")
@@ -2024,7 +2038,7 @@ end
 #     le 1er abonnement — FIRST_SUBSCRIPTION_MUST_BE_SUBMITTED_ON_VERSION).
 if MODE == "fix-meta"
   terms_url = "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
-  privacy_url = "https://healthmap.fr/privacy"
+  privacy_url = "https://delicieuxvernet.github.io/kiwio/confidentialite.html"
 
   # 1) Rendre la version éditable : annuler toute soumission en cours.
   cancel_states = %w[READY_FOR_REVIEW WAITING_FOR_REVIEW UNRESOLVED_ISSUES]
