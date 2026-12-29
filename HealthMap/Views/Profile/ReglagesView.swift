@@ -439,7 +439,7 @@ struct ReglagesView: View {
                 userId: session.user.id.uuidString,
                 authEmail: authViewModel.userEmail,
                 scores: estime ? dashboardVM.registre.mapValues(\.score) : nil,
-                statuts: estime ? dashboardVM.statuts.mapValues(\.libelleCourt) : nil
+                statuts: estime ? dashboardVM.statuts : nil
             )
             if !DataExportService.shared.presentShareSheet(data: data, filename: filename) {
                 messageExport = "Le fichier n'a pas pu s'ouvrir. Réessaie dans un instant."

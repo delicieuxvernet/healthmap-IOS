@@ -318,7 +318,7 @@ struct JournalNonEnregistres: View {
                     .font(.dsHeadline)
                     .tracking(DSTracking.corps)
                     .foregroundStyle(Color.dsTexte)
-                Text("Vérifie ta connexion, puis renvoie-le.")
+                Text("Gardé sur ton téléphone, il partira au retour du réseau.")
                     .font(.dsSousTitre)
                     .tracking(DSTracking.sousTitre)
                     .foregroundStyle(Color.dsSecondaire)

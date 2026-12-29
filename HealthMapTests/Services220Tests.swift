@@ -151,7 +151,10 @@ final class Services220Tests: XCTestCase {
     // MARK: - Rien de personnel ne sort
 
     func testLeScoreNePartPasDansLesStatistiques() {
-        let sortie = AnalyticsService.sanitizeForTesting(["score": 72, "health_score": 72, "deficiencies_count": 3, "screen": "recap"])
+        let sortie = AnalyticsService.sanitizeForTesting([
+            "score": 72, "health_score": 72, "deficiencies_count": 3, "manques": 2,
+            "cas": "manques", "colonnes": 4, "screen": "recap"
+        ])
         XCTAssertEqual(sortie, ["screen": "recap"])
     }
 }

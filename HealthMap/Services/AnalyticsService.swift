@@ -363,7 +363,8 @@ final class AnalyticsService: AnalyticsServiceProtocol {
         "questionnaire_data", "ai_analysis", "symptoms", "medications",
         "period_flow", "pregnancy_status", "height", "weight", "age", "phone",
         // Le score et ce qui le compose parlent de la santé de la personne.
-        "health_score", "score", "deficiencies_count"
+        "health_score", "score", "deficiencies_count",
+        "manques", "cas", "colonnes"
     ]
 
     /// Test hook: exposes the sanitizer so unit tests can assert PII stripping

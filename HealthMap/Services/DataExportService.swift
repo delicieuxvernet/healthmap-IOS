@@ -122,7 +122,7 @@ final class DataExportService {
     /// l'ancien calcul du seul questionnaire.
     func generateExport(userId: String, authEmail: String?,
                         scores: [String: Int]? = nil,
-                        statuts: [String: String]? = nil) async throws -> (data: Data, filename: String) {
+                        statuts: [String: StatutApport]? = nil) async throws -> (data: Data, filename: String) {
         // 0. Tout ce que le serveur garde (repas, journal, prises de sang, bilans…).
         let serveur = await chargerExportServeur()
         let serveurComplet = Self.serveurEstComplet(serveur)
@@ -141,7 +141,7 @@ final class DataExportService {
                 ?? questionnaire.map { HealthCalculator.analyzeNutrientScores(profile: $0) } ?? [:]
 
             aiExport = AIAnalysisExport(
-                healthScore: scores.flatMap { ScoreGlobal.valeur(couvertures: $0) }
+                healthScore: scores.flatMap { ScoreGlobal.valeur(couvertures: $0, statuts: statuts ?? [:]) }
                     ?? questionnaire.map { HealthCalculator.calculateHealthScore(profile: $0) },
                 overallLabel: aiRaw.summary?.overallLabel,
                 headline: aiRaw.summary?.headline,
@@ -149,7 +149,7 @@ final class DataExportService {
                     NutrientExport(
                         name: def.label,
                         score: localScores[def.id.rawValue] ?? 50,
-                        status: statuts?[def.id.rawValue]
+                        status: statuts?[def.id.rawValue]?.libelleCourt
                             ?? NutrientStatus(score: localScores[def.id.rawValue] ?? 50).rawValue,
                         verdict: aiRaw.nutrientRisks?.first(where: { $0.id == def.id.rawValue })?.verdict
                     )
