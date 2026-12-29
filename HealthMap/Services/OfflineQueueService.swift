@@ -14,11 +14,12 @@ struct QueuedOperation: Codable, Identifiable, Sendable {
     let createdAt: Date
     var retryCount: Int
 
+    /// `scoreHistory` et `jsonbScoreHistory` n'étaient plus jamais mis en file.
+    /// Une file écrite avant leur retrait se lit encore : l'élément inconnu
+    /// tombe, les autres restent (`ElementDeFile`).
     enum OperationType: String, Codable, Sendable {
-        case scoreHistory
         case analyticsEvent
         case analyticsPostHog
-        case jsonbScoreHistory   // Web JSONB column sync
         case streakSync          // Streak cross-platform sync
     }
 
@@ -31,16 +32,16 @@ struct QueuedOperation: Codable, Identifiable, Sendable {
     }
 }
 
-// MARK: - Score History Payload
-struct ScoreHistoryPayload: Codable, Sendable {
-    let userId: String
-    let healthScore: Int
-    let topDeficiencies: [DeficiencyItem]
-    let trigger: String
+/// Un élément illisible (type retiré, champ changé) ne fait pas perdre la file.
+private struct ElementDeFile: Codable {
+    let operation: QueuedOperation?
 
-    struct DeficiencyItem: Codable, Sendable {
-        let id: String
-        let score: Int
+    init(from decoder: Decoder) throws {
+        operation = try? QueuedOperation(from: decoder)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try operation?.encode(to: encoder)
     }
 }
 
@@ -146,9 +147,15 @@ final actor OfflineQueueService {
         let newCount: Int = storageLock.withLock {
             var queue = loadQueueLocked()
 
-            // Evict oldest if at capacity
+            // Une série plus récente remplace celle qui attendait : la rejouer
+            // après écrirait l'ancienne par-dessus.
+            if operation.type == .streakSync {
+                queue.removeAll { $0.type == .streakSync }
+            }
+
+            // Evict oldest if at capacity : une statistique d'abord.
             if queue.count >= maxOperations {
-                queue.removeFirst()
+                queue.remove(at: queue.firstIndex { $0.type != .streakSync } ?? 0)
             }
 
             queue.append(operation)
@@ -177,6 +184,18 @@ final actor OfflineQueueService {
     /// Synchronous fire-and-forget — the actual flush runs inside the actor.
     nonisolated func flush() {
         Task { await self.performFlush() }
+        // Les repas ont leur propre file, mais le même signal de départ.
+        Task { @MainActor in await FileDesRepas.renvoyer() }
+    }
+
+    /// Ce qu'il advient d'un élément qu'on a essayé d'envoyer.
+    private enum Issue {
+        case partie
+        /// Le serveur a dit non : compte dans `maxRetries`.
+        case refusee
+        /// Un autre compte est connecté, ou la session n'est pas encore là.
+        case plusTard
+        case sansReseau
     }
 
     /// Actor-isolated body of `flush()`. The `isFlushing` guard prevents
@@ -199,12 +218,11 @@ final actor OfflineQueueService {
             level: .info
         )
 
-        var remaining: [QueuedOperation] = []
-
-        for var op in queue {
+        for op in queue {
             // Drop expired
             if Date().timeIntervalSince(op.createdAt) > expiryInterval {
                 AppLogger.network.notice("OfflineQueue: expired \(op.type.rawValue, privacy: .public) (age: \(Int(Date().timeIntervalSince(op.createdAt) / 86400), privacy: .public)d)")
+                retirer(op.id)
                 continue
             }
 
@@ -215,31 +233,41 @@ final actor OfflineQueueService {
                     "OfflineQueue operation exhausted retries: \(op.type.rawValue)",
                     level: .warning
                 )
+                retirer(op.id)
                 continue
             }
 
-            let success = await executeOperation(op)
-            if success {
-                AppLogger.network.debug("OfflineQueue: flushed \(op.type.rawValue, privacy: .public)")
-            } else {
-                op.retryCount += 1
-                remaining.append(op)
+            // Chaque issue est écrite tout de suite : l'app fermée au milieu ne
+            // renvoie pas ce qui est déjà parti.
+            switch await executeOperation(op) {
+            case .partie:
+                retirer(op.id)
+            case .refusee:
+                compterUnRefus(op.id)
+            case .plusTard:
+                continue
+            case .sansReseau:
+                // Les suivantes attendraient chacune leur délai pour rien, et
+                // une coupure ne doit pas user les cinq essais.
+                AppLogger.network.info("OfflineQueue: network lost, will resume later")
+                return
             }
         }
+    }
 
-        // Persist the post-flush queue. Note that any *new* items enqueued
-        // concurrently while we were awaiting the network would have been
-        // appended to the on-disk queue via the storage lock. To avoid
-        // clobbering them, we re-load, replace the items we tried, and save.
+    nonisolated private func retirer(_ id: UUID) {
         storageLock.withLock {
             let current = loadQueueLocked()
-            let triedIds = Set(queue.map { $0.id })
-            let untouched = current.filter { !triedIds.contains($0.id) }
-            saveQueueLocked(untouched + remaining)
+            saveQueueLocked(current.filter { $0.id != id })
         }
+    }
 
-        if !remaining.isEmpty {
-            AppLogger.network.info("OfflineQueue: \(remaining.count, privacy: .public) operations still pending")
+    nonisolated private func compterUnRefus(_ id: UUID) {
+        storageLock.withLock {
+            var current = loadQueueLocked()
+            guard let index = current.firstIndex(where: { $0.id == id }) else { return }
+            current[index].retryCount += 1
+            saveQueueLocked(current)
         }
     }
 
@@ -263,34 +291,31 @@ final actor OfflineQueueService {
 
     // MARK: - Execute Single Operation
 
-    private func executeOperation(_ op: QueuedOperation) async -> Bool {
+    /// Les droits du serveur ne laissent écrire que son propre compte : une
+    /// ligne d'un autre compte serait refusée à chaque essai.
+    private func estLeCompteConnecte(_ userId: String) async -> Bool {
+        let courant = await AuthService.shared.cachedCurrentUserIdString
+        return courant?.caseInsensitiveCompare(userId) == .orderedSame
+    }
+
+    private func executeOperation(_ op: QueuedOperation) async -> Issue {
         do {
             switch op.type {
-            case .scoreHistory:
-                let payload = try JSONDecoder().decode(ScoreHistoryPayload.self, from: op.payload)
-                let deficiencies = payload.topDeficiencies.map { (id: $0.id, score: $0.score) }
-                try await DatabaseService.shared.saveScoreSnapshot(
-                    userId: payload.userId,
-                    healthScore: payload.healthScore,
-                    topDeficiencies: deficiencies,
-                    trigger: payload.trigger
-                )
-                return true
-
             case .analyticsEvent:
                 let payload = try JSONDecoder().decode(AnalyticsEventPayload.self, from: op.payload)
-                guard SupabaseService.shared.safeClient != nil else { return false }
+                guard SupabaseService.shared.safeClient != nil,
+                      await estLeCompteConnecte(payload.userId) else { return .plusTard }
                 try await SupabaseService.shared.client
                     .from("analytics_events")
                     .insert(payload)
                     .execute()
-                return true
+                return .partie
 
             case .analyticsPostHog:
                 let payload = try JSONDecoder().decode(PostHogEventPayload.self, from: op.payload)
                 // Inject API key at flush time (never persisted in the queue)
-                guard let apiKey = AppConfig.shared.posthogAPIKey else { return true } // discard if no key
-                guard let url = URL(string: "https://eu.i.posthog.com/capture/") else { return false }
+                guard let apiKey = AppConfig.shared.posthogAPIKey else { return .partie } // discard if no key
+                guard let url = URL(string: "https://eu.i.posthog.com/capture/") else { return .refusee }
                 let jsonPayload: [String: Any] = [
                     "api_key": apiKey,
                     "event": payload.event,
@@ -298,50 +323,46 @@ final actor OfflineQueueService {
                     "properties": payload.properties,
                     "timestamp": payload.timestamp,
                 ]
-                guard let body = try? JSONSerialization.data(withJSONObject: jsonPayload) else { return false }
+                guard let body = try? JSONSerialization.data(withJSONObject: jsonPayload) else { return .refusee }
                 var req = URLRequest(url: url)
                 req.httpMethod = "POST"
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.httpBody = body
-                _ = try await URLSession.shared.data(for: req)
-                return true
-
-            case .jsonbScoreHistory:
-                // Replay: re-read current JSONB, append, write back
-                let payload = try JSONDecoder().decode(ScoreHistoryPayload.self, from: op.payload)
-                var webHistory = try await DatabaseService.shared.loadWebScoreHistory(userId: payload.userId)
-                let dateFormatter = DateFormatter()
-                dateFormatter.dateFormat = "yyyy-MM-dd"
-                dateFormatter.locale = Locale(identifier: "en_US_POSIX")
-                let dateStr = dateFormatter.string(from: Date())
-                webHistory.removeAll { $0.date == dateStr }
-                let entry = WebScoreEntry(
-                    date: dateStr,
-                    healthScore: payload.healthScore,
-                    topDeficiencies: payload.topDeficiencies.prefix(3).map { WebDeficiencyEntry(id: $0.id, score: $0.score) },
-                    timestamp: Date().timeIntervalSince1970 * 1000,
-                    trigger: payload.trigger
-                )
-                webHistory.append(entry)
-                webHistory.sort { $0.date < $1.date }
-                if webHistory.count > 90 { webHistory = Array(webHistory.suffix(90)) }
-                try await DatabaseService.shared.saveWebScoreHistory(userId: payload.userId, history: webHistory)
-                return true
+                let (_, reponse) = try await URLSession.shared.data(for: req)
+                let code = (reponse as? HTTPURLResponse)?.statusCode ?? 0
+                return (200..<300).contains(code) ? .partie : .refusee
 
             case .streakSync:
                 let payload = try JSONDecoder().decode(StreakSyncPayload.self, from: op.payload)
+                guard await estLeCompteConnecte(payload.userId) else { return .plusTard }
+                // Une série écrite entre-temps (autre jour, autre appareil) est
+                // plus fraîche que celle qui attendait.
+                let auServeur = try await DatabaseService.shared.loadStreakData(userId: payload.userId)
+                guard Self.serieAEcrire(payload, auServeur: (auServeur.currentStreak, auServeur.lastActivityDate)) else {
+                    return .partie
+                }
                 try await DatabaseService.shared.syncStreakData(
                     userId: payload.userId,
                     currentStreak: payload.currentStreak,
                     longestStreak: payload.longestStreak,
                     lastActivityDate: payload.lastActivityDate
                 )
-                return true
+                return .partie
             }
         } catch {
             AppLogger.network.notice("OfflineQueue: execute \(op.type.rawValue, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
-            return false
+            if error is CancellationError { return .plusTard }
+            return PanneReseau.estReseau(error) ? .sansReseau : .refusee
         }
+    }
+
+    /// Vrai si la série en attente en dit plus que le serveur. Les dates
+    /// « yyyy-MM-dd » se comparent comme du texte. Pure.
+    nonisolated static func serieAEcrire(_ attente: StreakSyncPayload,
+                                         auServeur: (serie: Int, dernierJour: String?)) -> Bool {
+        guard let dernierJour = auServeur.dernierJour.map({ String($0.prefix(10)) }) else { return true }
+        guard let jour = attente.lastActivityDate else { return false }
+        return jour == dernierJour ? attente.currentStreak > auServeur.serie : jour > dernierJour
     }
 
     // MARK: - Persistence (SecureStorageService)
@@ -353,13 +374,14 @@ final actor OfflineQueueService {
     /// Must be called while holding `storageLock`.
     nonisolated private func loadQueueLocked() -> [QueuedOperation] {
         // Try loading from SecureStorageService first
-        if let queue: [QueuedOperation] = SecureStorageService.shared.load(forKey: userDefaultsKey) {
-            return queue
+        if let queue: [ElementDeFile] = SecureStorageService.shared.load(forKey: userDefaultsKey) {
+            return queue.compactMap(\.operation)
         }
 
         // Migration: check for legacy UserDefaults data
         if let legacyData = UserDefaults.standard.data(forKey: userDefaultsKey),
-           let legacyQueue = try? JSONDecoder().decode([QueuedOperation].self, from: legacyData) {
+           let legacyQueue = (try? JSONDecoder().decode([ElementDeFile].self, from: legacyData))?
+               .compactMap(\.operation) {
             AppLogger.network.info("OfflineQueue: migrating \(legacyQueue.count, privacy: .public) items from UserDefaults to SecureStorage")
             SecureStorageService.shared.save(legacyQueue, forKey: userDefaultsKey)
             UserDefaults.standard.removeObject(forKey: userDefaultsKey)

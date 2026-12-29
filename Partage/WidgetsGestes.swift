@@ -227,7 +227,7 @@ struct VueAjoutMoyenne: View {
                         detail: pris ? "Pris" : "À prendre")
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Compléments du \(moment.libelle.lowercased()) : \(FormatW.noms(prises))")
+        .accessibilityLabel("Compléments \(moment.complement) : \(FormatW.noms(prises))")
         .accessibilityValue(pris ? "pris" : "à prendre")
     }
 }
@@ -610,7 +610,7 @@ struct VueRituelPetite: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Compléments du \(moment.libelle.lowercased()) : \(FormatW.noms(prises))")
+                .accessibilityLabel("Compléments \(moment.complement) : \(FormatW.noms(prises))")
                 .accessibilityValue(pris ? "pris" : "à prendre")
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -622,7 +622,7 @@ struct VueRituelPetite: View {
     }
 }
 
-/// Format moyen : les trois moments côte à côte. Un moment qui a des prises se
+/// Format moyen : les moments côte à côte (`momentsAMontrer`). Un moment qui a des prises se
 /// coche d'un toucher sur sa tuile ; un moment vide s'efface (0,55) et garde la
 /// place du bouton, pour que les trois tuiles restent alignées.
 struct VueRituelMoyenne: View {
@@ -635,7 +635,7 @@ struct VueRituelMoyenne: View {
                     GestesCompteurRituel(faites: etat.prisesFaites, total: etat.rituel.count)
                 }
                 HStack(spacing: 8) {
-                    ForEach(MomentRituel.allCases) { moment in
+                    ForEach(etat.momentsAMontrer) { moment in
                         GestesTuileMoment(moment: moment, prises: etat.prises(du: moment))
                     }
                 }
@@ -706,7 +706,7 @@ private struct GestesTuileMoment: View {
         } else {
             Button(intent: CocherMomentIntent(moment: moment)) { contenu }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Compléments du \(moment.libelle.lowercased()) : \(FormatW.noms(prises))")
+                .accessibilityLabel("Compléments \(moment.complement) : \(FormatW.noms(prises))")
                 .accessibilityValue(pris ? "pris" : "à prendre")
         }
     }

@@ -361,7 +361,9 @@ final class AnalyticsService: AnalyticsServiceProtocol {
     nonisolated private static let forbiddenKeys: Set<String> = [
         "email", "password", "first_name", "last_name", "name",
         "questionnaire_data", "ai_analysis", "symptoms", "medications",
-        "period_flow", "pregnancy_status", "height", "weight", "age", "phone"
+        "period_flow", "pregnancy_status", "height", "weight", "age", "phone",
+        // Le score et ce qui le compose parlent de la santé de la personne.
+        "health_score", "score", "deficiencies_count"
     ]
 
     /// Test hook: exposes the sanitizer so unit tests can assert PII stripping

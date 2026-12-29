@@ -187,8 +187,8 @@ struct VueActiviteJournee: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(fait
-                    ? "Compléments du \(moment.libelle.lowercased()) pris. Toucher pour décocher"
-                    : "Cocher mes compléments du \(moment.libelle.lowercased())")
+                    ? "Compléments \(moment.complement) pris. Toucher pour décocher"
+                    : "Cocher mes compléments \(moment.complement)")
             }
         }
     }

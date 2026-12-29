@@ -63,8 +63,11 @@ enum SynchroWidgets {
     /// premier plan, arrivée du bilan.
     static func synchroniser(_ dashboardVM: DashboardViewModel) async {
         guard AuthService.shared.cachedCurrentUserIdString != nil else { return }
+        // Compte connu : ce qui attendait depuis la dernière fois peut partir.
+        OfflineQueueService.shared.flush()
         brancherEau()
         brancherPremium()
+        brancherRituel()
         var neuf = Contexte()
         neuf.bilanFait = dashboardVM.bilanComplete
         neuf.kcalObjectif = dashboardVM.bilanAffichage == .decouverte
@@ -186,6 +189,21 @@ enum SynchroWidgets {
             }
     }
 
+    // MARK: Rituel
+
+    private static var rituelBranche: AnyCancellable?
+
+    /// Un complément ajouté ou retiré dans l'onglet change la liste du widget.
+    private static func brancherRituel() {
+        guard rituelBranche == nil else { return }
+        rituelBranche = ChoixRituel.partage.$personnels
+            .removeDuplicates()
+            .dropFirst()
+            .sink { _ in
+                Task { @MainActor in SynchroWidgets.rafraichir() }
+            }
+    }
+
     // MARK: Eau
 
     private static var eauBranchee = false
@@ -264,12 +282,19 @@ enum SynchroWidgets {
         )
     }
 
-    /// Les prises du rituel, telles que l'onglet Compléments les montre : ne
-    /// restent que celles d'un moment cochable (matin, midi, soir).
+    /// La même liste que l'onglet Compléments (`RituelDuJour`) : les prises du
+    /// bilan et celles que la personne a ajoutées, dans le même ordre.
     private static func prises(_ complements: ComplementsV2?) -> [InstantaneJour.Prise] {
-        SuiviEngineV4.complementsRituel(complements: complements).items.compactMap { item in
-            guard MomentRituel(rawValue: item.moment) != nil else { return nil }
-            return InstantaneJour.Prise(id: item.id, nom: item.nom, moment: item.moment, fait: item.done)
+        let choix = ChoixRituel.partage
+        choix.actualiser()
+        return RituelDuJour.prises(
+            bilan: SuiviEngineV4.complementsRituel(complements: complements).items,
+            personnels: choix.personnels,
+            cochees: RituelStore.todayChecked()
+        ).map { prise in
+            // Un moment que le widget ne connaît pas se prend dans la journée.
+            let moment = MomentRituel(rawValue: prise.moment) ?? .jour
+            return InstantaneJour.Prise(id: prise.id, nom: prise.nom, moment: moment.rawValue, fait: prise.faite)
         }
     }
 
@@ -291,9 +316,20 @@ enum SynchroWidgets {
     /// Applique aux vrais magasins ce qui a été touché sur un widget, puis
     /// retire de l'attente ce qui vient d'être appliqué.
     private static func appliquerAttente() {
-        guard AuthService.shared.cachedCurrentUserIdString != nil,
-              let attente = BoiteCommune.lireAttente() else { return }
+        guard let userId = AuthService.shared.cachedCurrentUserIdString,
+              let attente = BoiteCommune.attenteAAppliquer() else { return }
         var appliquees = ActionsEnAttente(jour: attente.jour)
+
+        // Touché un autre jour, app jamais rouverte depuis : rangé à SON jour.
+        if let passees = attente.anterieures, !passees.isEmpty {
+            for passee in passees {
+                guard let jour = BoiteCommune.date(duJour: passee.jour) else { continue }
+                basculer(passee.prisesBasculees, userId: userId, le: jour)
+                if passee.verres != 0 { SuiviEau.ajouter(passee.verres, userId: userId, jour: jour) }
+            }
+            appliquees.anterieures = passees
+            NotificationCenter.default.post(name: .healthmapRituelModifie, object: nil)
+        }
 
         if !attente.prisesBasculees.isEmpty {
             for id in attente.prisesBasculees { RituelStore.toggle(id: id) }
@@ -306,8 +342,7 @@ enum SynchroWidgets {
             appliquees.verres = attente.verres
         }
 
-        if let bascules = attente.conseilsBascules, !bascules.isEmpty,
-           let userId = AuthService.shared.cachedCurrentUserIdString {
+        if let bascules = attente.conseilsBascules, !bascules.isEmpty {
             for id in bascules { ConseilDuJourStore.basculer(id, userId: userId, jour: attente.jour) }
             appliquees.conseilsBascules = bascules
         }
@@ -318,8 +353,17 @@ enum SynchroWidgets {
         }
 
         // Relue juste avant d'écrire : un doigt a pu toucher le widget entre-temps.
-        let courante = BoiteCommune.lireAttente() ?? attente
+        let courante = BoiteCommune.attenteAAppliquer() ?? attente
         BoiteCommune.ecrireAttente(courante.moins(appliquees))
+    }
+
+    /// Coche ou décoche des prises d'un jour passé, avec la clé de `RituelStore`.
+    private static func basculer(_ ids: [String], userId: String, le jour: Date) {
+        guard !ids.isEmpty else { return }
+        let cle = SerieRituel.cle(compte: userId, jour: jour, format: SerieRituel.formatDuJour())
+        var cochees = Set(UserDefaults.standard.stringArray(forKey: cle) ?? [])
+        for id in ids where cochees.remove(id) == nil { cochees.insert(id) }
+        UserDefaults.standard.set(Array(cochees), forKey: cle)
     }
 }
 
