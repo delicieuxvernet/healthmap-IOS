@@ -23,20 +23,25 @@ struct BarcodeScannerSheet: View {
     let onCode: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     @State private var autorisation: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)
+    /// L'accès est donné, mais aucune caméra ne répond : l'image restait noire.
+    @State private var cameraEnPanne = false
 
     var body: some View {
         NavigationStack {
             ZStack {
                 switch autorisation {
+                case .authorized where cameraEnPanne:
+                    panne
                 case .authorized:
                     // Le noir ne sert que sous l'image, le temps que la
                     // session démarre : les deux autres états sont en verre.
                     Color.black.ignoresSafeArea()
-                    BarcodeCameraView { code in
+                    BarcodeCameraView(onCode: { code in
                         onCode(code)
                         dismiss()
-                    }
+                    }, onPanne: { cameraEnPanne = true })
                     .ignoresSafeArea()
                     viseur
                 case .notDetermined:
@@ -55,6 +60,21 @@ struct BarcodeScannerSheet: View {
             }
         }
         .verreFeuille()
+        // iOS pose sa question tout de suite : « Autoriser la caméra » était un
+        // toucher de plus, pour arriver à la même question.
+        .task {
+            guard autorisation == .notDetermined else { return }
+            await demanderLAcces()
+        }
+        // De retour des Réglages.
+        .onChange(of: phase) { _, nouvelle in
+            if nouvelle == .active { autorisation = AVCaptureDevice.authorizationStatus(for: .video) }
+        }
+    }
+
+    private func demanderLAcces() async {
+        _ = await AVCaptureDevice.requestAccess(for: .video)
+        autorisation = AVCaptureDevice.authorizationStatus(for: .video)
     }
 
     /// Cadre de visée + consigne. Purement décoratif : la lecture se fait sur
@@ -85,66 +105,55 @@ struct BarcodeScannerSheet: View {
     }
 
     private var demande: some View {
-        etat(symbole: "barcode.viewfinder", teinte: Color.teinteKiwi,
-             texte: "Kiwio a besoin de la caméra pour lire le code-barres.") {
-            Button {
-                AVCaptureDevice.requestAccess(for: .video) { _ in
-                    Task { @MainActor in
-                        autorisation = AVCaptureDevice.authorizationStatus(for: .video)
-                    }
-                }
-            } label: {
-                etiquetteAction("Autoriser la caméra")
+        etat(symbole: "barcode.viewfinder",
+             titre: "La caméra lit le code",
+             texte: "Autorise-la : l'image reste sur ton téléphone.") {
+            DSCapsuleButton(titre: "Autoriser la caméra", hauteur: Verre.hauteurAction) {
+                Task { await demanderLAcces() }
             }
-            .buttonStyle(.dsPress)
         }
     }
 
     private var refus: some View {
-        etat(symbole: "video.slash.fill", teinte: nil,
-             texte: "L'accès à la caméra est désactivé. Tu peux l'autoriser dans les Réglages, ou taper le nom du produit dans la recherche.") {
-            if let url = URL(string: UIApplication.openSettingsURLString) {
-                Link(destination: url) {
-                    etiquetteAction("Ouvrir les Réglages")
+        etat(symbole: "video.slash.fill",
+             titre: "La caméra est bloquée",
+             texte: "Autorise-la dans les réglages de l'iPhone. Tu peux aussi chercher le produit par son nom.") {
+            DSCapsuleButton(titre: "Ouvrir les réglages", hauteur: Verre.hauteurAction) {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
                 }
-                .buttonStyle(.dsPress)
             }
         }
     }
 
-    /// Un état sans caméra : l'icône dans sa pastille, l'explication, puis
-    /// l'action, dans une carte de verre posée sur la feuille.
-    private func etat<Action: View>(symbole: String, teinte: Color?, texte: String,
-                                    @ViewBuilder action: () -> Action) -> some View {
-        VStack(spacing: 18) {
-            VerrePastilleIcone(symbole: symbole, teinte: teinte, taille: 72, tailleIcone: 32)
-            Text(texte)
-                .font(.dsSousTitre)
-                .tracking(DSTracking.sousTitre)
-                .foregroundStyle(Color.dsTexte)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            action()
+    private var panne: some View {
+        etat(symbole: "video.slash.fill",
+             titre: "La caméra ne répond pas",
+             texte: "Une autre app l'utilise peut-être. Ferme cet écran et réessaie, ou cherche le produit par son nom.") {
+            DSCapsuleButton(titre: "Fermer", hauteur: Verre.hauteurAction) { dismiss() }
         }
-        .padding(.horizontal, DS.paddingCarte)
-        .padding(.vertical, 24)
-        .frame(maxWidth: .infinity)
-        .dsCard()
-        .padding(.horizontal, DS.marge)
     }
 
-    /// L'action principale d'une feuille : capsule de verre vert de 54 pt.
-    private func etiquetteAction(_ titre: String) -> some View {
-        Text(titre)
-            .font(.dsHeadline)
-            .tracking(DSTracking.corps)
-            .foregroundStyle(.white)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: Verre.hauteurAction)
-            .verrePrincipal()
-            .contentShape(Capsule(style: .continuous))
+    /// Un état sans caméra : l'icône dans sa pastille, l'explication, puis
+    /// l'action.
+    private func etat<Action: View>(symbole: String, titre: String, texte: String,
+                                    @ViewBuilder action: () -> Action) -> some View {
+        VStack(spacing: 12) {
+            DSTuileIcone(icone: symbole, taille: 64)
+            Text(titre)
+                .font(.dsSection)
+                .foregroundStyle(Color.dsTexte)
+                .accessibilityAddTraits(.isHeader)
+            Text(texte)
+                .font(.dsCorps)
+                .foregroundStyle(Color.dsSecondaire)
+                .fixedSize(horizontal: false, vertical: true)
+            action()
+                .padding(.top, 12)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, DS.marge)
     }
 }
 
@@ -155,10 +164,12 @@ struct BarcodeScannerSheet: View {
 /// Engine et se serait tu sur les iPhone les plus anciens encore sous iOS 17.
 private struct BarcodeCameraView: UIViewControllerRepresentable {
     let onCode: (String) -> Void
+    let onPanne: () -> Void
 
     func makeUIViewController(context: Context) -> BarcodeCameraController {
         let controller = BarcodeCameraController()
         controller.onCode = onCode
+        controller.onPanne = onPanne
         return controller
     }
 
@@ -167,6 +178,7 @@ private struct BarcodeCameraView: UIViewControllerRepresentable {
 
 final class BarcodeCameraController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     var onCode: ((String) -> Void)?
+    var onPanne: (() -> Void)?
 
     private let session = AVCaptureSession()
     private var preview: AVCaptureVideoPreviewLayer?
@@ -178,7 +190,10 @@ final class BarcodeCameraController: UIViewController, AVCaptureMetadataOutputOb
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        configurer()
+        // Au tour suivant : la vue est en train de se poser.
+        if !configurer() {
+            DispatchQueue.main.async { [weak self] in self?.onPanne?() }
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -200,14 +215,15 @@ final class BarcodeCameraController: UIViewController, AVCaptureMetadataOutputOb
         preview?.frame = view.bounds
     }
 
-    private func configurer() {
+    /// `false` : aucune caméra utilisable.
+    private func configurer() -> Bool {
         guard let device = AVCaptureDevice.default(for: .video),
               let input = try? AVCaptureDeviceInput(device: device),
-              session.canAddInput(input) else { return }
+              session.canAddInput(input) else { return false }
         session.addInput(input)
 
         let output = AVCaptureMetadataOutput()
-        guard session.canAddOutput(output) else { return }
+        guard session.canAddOutput(output) else { return false }
         session.addOutput(output)
         output.setMetadataObjectsDelegate(self, queue: .main)
         // Types posés APRÈS l'ajout à la session : avant, la liste des types
@@ -219,6 +235,7 @@ final class BarcodeCameraController: UIViewController, AVCaptureMetadataOutputOb
         layer.frame = view.bounds
         view.layer.addSublayer(layer)
         preview = layer
+        return true
     }
 
     func metadataOutput(

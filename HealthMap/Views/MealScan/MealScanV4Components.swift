@@ -27,32 +27,43 @@ import SwiftUI
 // pastille SF Symbol (jamais d'emoji unicode dans le langage v4).
 enum MealScanFluent {
 
-    /// Illustration 3D pour un aliment détecté (heuristique sur le nom français).
+    private static let table: [(mots: [String], asset: String)] = [
+        (["poulet", "dinde", "volaille", "escalope"], Fluent3D.poultry),
+        (["boeuf", "steak", "viande", "agneau", "porc", "jambon"], Fluent3D.meat),
+        (["pates", "spaghetti", "nouille", "riz", "semoule", "pain", "ble"], Fluent3D.spaghetti),
+        (["saumon", "poisson", "thon", "sardine", "cabillaud", "maquereau"], Fluent3D.fish),
+        (["oeuf", "omelette"], Fluent3D.egg),
+        (["lait", "yaourt", "yogourt"], Fluent3D.milk),
+        (["fromage", "comte", "emmental", "chevre"], Fluent3D.cheese),
+        (["brocoli", "epinard", "salade", "legume", "haricot", "courgette", "chou"], Fluent3D.broccoli),
+        (["avocat"], Fluent3D.avocado),
+        (["banane"], Fluent3D.banana),
+        (["fraise"], Fluent3D.strawberry),
+        (["myrtille"], Fluent3D.blueberries),
+        (["citron"], Fluent3D.lemon),
+        (["orange", "clementine", "mandarine", "agrume"], Fluent3D.tangerine),
+        (["huitre", "fruits de mer", "moule", "crevette"], Fluent3D.oyster),
+        (["noix", "amande", "cacahuete", "arachide", "oleagineux"], Fluent3D.peanuts),
+        (["kiwi"], Fluent3D.kiwi),
+    ]
+
+    /// Illustration 3D pour un aliment, d'après son nom français. Un mot du nom
+    /// doit être (ou, pour les mots de cinq lettres et plus, commencer par) un
+    /// mot de la table : « laitue » n'est pas du lait, ni « sirop d'érable » du
+    /// blé.
     static func asset(forFoodName rawName: String) -> String? {
-        let n = rawName.folding(options: .diacriticInsensitive, locale: .current).lowercased()
-        let table: [(keys: [String], asset: String)] = [
-            (["poulet", "dinde", "volaille", "escalope"], Fluent3D.poultry),
-            (["boeuf", "steak", "viande", "agneau", "porc", "jambon"], Fluent3D.meat),
-            (["pates", "spaghetti", "nouilles", "riz", "semoule", "pain", "ble"], Fluent3D.spaghetti),
-            (["saumon", "poisson", "thon", "sardine", "cabillaud", "maquereau"], Fluent3D.fish),
-            (["oeuf", "omelette"], Fluent3D.egg),
-            (["lait", "yaourt", "yogourt"], Fluent3D.milk),
-            (["fromage", "comte", "emmental", "chevre"], Fluent3D.cheese),
-            (["brocoli", "epinard", "salade", "legume", "haricot", "courgette", "chou"], Fluent3D.broccoli),
-            (["avocat"], Fluent3D.avocado),
-            (["banane"], Fluent3D.banana),
-            (["fraise"], Fluent3D.strawberry),
-            (["myrtille"], Fluent3D.blueberries),
-            (["citron"], Fluent3D.lemon),
-            (["orange", "clementine", "mandarine", "agrume"], Fluent3D.tangerine),
-            (["huitre", "fruit de mer", "moule", "crevette"], Fluent3D.oyster),
-            (["noix", "amande", "cacahuete", "arachide", "oleagineux"], Fluent3D.peanuts),
-            (["kiwi"], Fluent3D.kiwi),
-        ]
-        for entry in table where entry.keys.contains(where: { n.contains($0) }) {
-            return entry.asset
+        let nom = rawName
+            .folding(options: .diacriticInsensitive, locale: Locale(identifier: "fr_FR"))
+            .lowercased()
+            .replacingOccurrences(of: "œ", with: "oe")
+        let mots = nom.split { !$0.isLetter }.map(String.init)
+        let phrase = mots.joined(separator: " ")
+        func trouve(_ cle: String) -> Bool {
+            if cle.contains(" ") { return phrase.contains(cle) }
+            if cle.count >= 5 { return mots.contains { $0.hasPrefix(cle) } }
+            return mots.contains { $0 == cle || $0 == cle + "s" || $0 == cle + "x" }
         }
-        return nil
+        return table.first { $0.mots.contains(where: trouve) }?.asset
     }
 
     /// Illustration 3D pour un nutriment (réutilise le mapping de Fluent3D).
@@ -229,7 +240,7 @@ struct FoodTileV4: View {
                     VerrePastilleIcone(symbole: statusBadge.icon, teinte: teintePastille, taille: 26, tailleIcone: 12)
                 }
                 // Donnée-héros textuelle de la tuile : l'aliment.
-                Text(food.name)
+                Text(NomAliment.affiche(food.name))
                     .font(Theme.heroTextFont)
                     .foregroundStyle(food.status == .neutral ? Color.dsSecondaire : Color.dsTexte)
                     .lineLimit(1)
@@ -262,7 +273,7 @@ struct FoodTileV4: View {
         }
         .buttonStyle(.dsPress)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(food.name), \(statusBadge.text). Touche pour le détail.")
+        .accessibilityLabel("\(NomAliment.affiche(food.name)), \(statusBadge.text). Touche pour le détail.")
     }
 
     @ViewBuilder
@@ -378,7 +389,7 @@ struct MacrosCardV4: View {
             GeometryReader { g in
                 let largeur: CGFloat = apparu ? max(0, g.size.width - 6) : 0
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Verre.remplissage)
+                    Capsule().fill(Color.dsBoutonNeutre)
                     HStack(spacing: 3) {
                         Capsule().fill(Color.dsProteines).frame(width: largeur * CGFloat(p / total))
                         Capsule().fill(Color.dsGlucides).frame(width: largeur * CGFloat(c / total))
@@ -623,7 +634,7 @@ struct FoodDetailSheetV4: View {
         HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: Verre.rayonTuile, style: .continuous)
-                    .fill(Verre.remplissage)
+                    .fill(Color.dsEncart)
                     .frame(width: 52, height: 52)
                 if let asset = MealScanFluent.asset(forFoodName: food.name)
                     ?? MealScanFluent.asset(forNutrientId: food.contributions.first?.nutrientId ?? "") {
@@ -631,12 +642,12 @@ struct FoodDetailSheetV4: View {
                 } else {
                     Image(systemName: "fork.knife")
                         .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(Verre.iconeNeutre)
+                        .foregroundStyle(Color.dsSecondaire)
                         .accessibilityHidden(true)
                 }
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(food.name)
+                Text(NomAliment.affiche(food.name))
                     .font(.dsSection)
                     .tracking(DSTracking.section)
                     .foregroundStyle(Color.dsTexte)
@@ -773,7 +784,7 @@ struct FoodDetailSheetV4: View {
             GeometryReader { g in
                 let largeur: CGFloat = max(5, g.size.width * CGFloat(min(100, max(0, pct))) / 100)
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Verre.remplissage)
+                    Capsule().fill(Color.dsBoutonNeutre)
                     Capsule()
                         .fill(teinte)
                         .frame(width: apparu ? largeur : 0)
@@ -890,7 +901,9 @@ struct ScanNeedTile: View {
 /// Les 3 repas du jour : scanné (teinté vert) ou à scanner (tuile grise).
 /// Source : journal du jour (meal_scans) + créneau du repas courant.
 struct JourneeSlot: Identifiable {
-    let id = UUID()
+    /// Le nom du créneau : un identifiant tiré au sort redessinait la rangée
+    /// entière à chaque passage.
+    var id: String { title }
     let title: String
     let asset: String
     let done: Bool

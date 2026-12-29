@@ -270,6 +270,43 @@ final class Saisie220Tests: XCTestCase {
         XCTAssertEqual(MealScanViewModel.panne(emballee), .horsLigne)
     }
 
+    func testLeNomDUnAlimentSAfficheEnFrancais() {
+        XCTAssertEqual(NomAliment.affiche("Oeuf dur"), "Œuf dur")
+        XCTAssertEqual(NomAliment.affiche("Steak de boeuf"), "Steak de bœuf")
+        XCTAssertEqual(NomAliment.affiche("Yaourt nature"), "Yaourt nature")
+        // Ce qui se cherche ne change pas : les deux écritures se valent.
+        XCTAssertEqual(CatalogueRecherche.normaliser("œuf"), CatalogueRecherche.normaliser("oeuf"))
+    }
+
+    func testUnPaquetDePatesSeCompteSec() {
+        func sec(_ nom: String, _ kcal: Double?, source: String = "off") -> Bool {
+            ProduitSec.estCompteSec(nom: nom, source: source, kcal100g: kcal)
+        }
+        XCTAssertTrue(sec("Pâtes Penne Rigate", 359))
+        XCTAssertTrue(sec("Riz basmati", 349))
+        XCTAssertFalse(sec("Riz au lait", 130))
+        XCTAssertFalse(sec("Galettes de riz", 380))
+        XCTAssertFalse(sec("Tortillas de blé", 310))
+        XCTAssertFalse(sec("Pâte à tartiner", 539))
+        XCTAssertFalse(sec("Pâtes de fruits", 320))
+        XCTAssertFalse(sec("Spaghetti", nil))
+        XCTAssertFalse(sec("Pâtes sèches cuites", 300, source: "ciqual"))
+    }
+
+    func testLIllustrationSuitLeMotPasUnBoutDeMot() {
+        XCTAssertEqual(MealScanFluent.asset(forFoodName: "Œuf au plat"), Fluent3D.egg)
+        XCTAssertEqual(MealScanFluent.asset(forFoodName: "Oeufs brouillés"), Fluent3D.egg)
+        XCTAssertNil(MealScanFluent.asset(forFoodName: "Laitue"))
+        XCTAssertNil(MealScanFluent.asset(forFoodName: "Sirop d'érable"))
+        XCTAssertEqual(MealScanFluent.asset(forFoodName: "Pain de blé"), Fluent3D.spaghetti)
+    }
+
+    func testLaFicheDitLeVraiJour() throws {
+        XCTAssertEqual(PortionSheet.jour(Date()), "aujourd'hui")
+        let ancien = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2025, month: 3, day: 12, hour: 12)))
+        XCTAssertEqual(PortionSheet.jour(ancien), "12 mars")
+    }
+
     func testLAttenteDitOuElleEnEst() {
         let etapes = [0, 10, 30, 90].map { AttenteAnalyse.message(apres: $0) }
         XCTAssertEqual(Set(etapes).count, 4)
