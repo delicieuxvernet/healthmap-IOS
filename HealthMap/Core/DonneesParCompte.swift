@@ -23,6 +23,8 @@ enum DonneesParCompte {
         // Le brouillon chiffré du questionnaire : une session qui expire en
         // route ne doit pas faire tout recommencer.
         "healthmap_secure_questionnaire_draft_",
+        // Les repas que le serveur n'a pas encore pris (`FileDesRepas`).
+        "healthmap_secure_repas_en_attente_",
         "healthmap_eau_",
         "healthmap_plan_repas_",
         "healthmap_plan_checked_",

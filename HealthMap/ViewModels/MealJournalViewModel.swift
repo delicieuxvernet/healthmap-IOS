@@ -278,6 +278,12 @@ final class MealJournalViewModel: ObservableObject {
                                    to: cal.startOfDay(for: Date())) ?? lendemainDuJour
             let to = max(week.end, lendemainDuJour, horizon)
             let all = try await service.loadRange(userId: userId, from: from, to: to)
+            // Déconnexion pendant la lecture : ces repas ne sont plus à montrer,
+            // ni à recopier dans les widgets du compte suivant.
+            guard AuthService.shared.cachedCurrentUserIdString == userId else {
+                isLoading = false
+                return
+            }
             // Les archives qui recouvrent la fenêtre rechargée sont périmées
             // (repas supprimés ou modifiés depuis) : la quinzaine fait foi.
             let ids = Set(all.map(\.id))
@@ -308,10 +314,29 @@ final class MealJournalViewModel: ObservableObject {
             if !Self.estUneAnnulation(error) { lectureEchouee = true }
             AppLogger.database.warning("Journal load failed: \(error.localizedDescription, privacy: .public)")
         }
+        // Après la lecture : le renvoi de l'ouverture a eu le temps de partir,
+        // et rien ne s'annonce « pas enregistré » pour disparaître aussitôt.
+        if AuthService.shared.cachedCurrentUserIdString == userId { relireLaFile(userId: userId) }
         isLoading = false
         // Après l'affichage des repas : les micronutriments arrivent ensuite,
         // sans retarder le Journal.
         await chargerCompositions()
+    }
+
+    /// Les repas rangés sur le téléphone que le serveur n'a toujours pas :
+    /// l'app a pu être fermée entre-temps. Ceux que le renvoi automatique a fait
+    /// partir s'en vont.
+    private func relireLaFile(userId: String) {
+        nonEnregistres.removeAll { FileDesRepas.estPris($0.id) }
+        let connus = Set((enAttente + nonEnregistres).map(\.id))
+        let retrouves = FileDesRepas.lire(userId: userId)
+            .filter { !connus.contains($0.id) && !FileDesRepas.estPris($0.id) }
+        if !retrouves.isEmpty { nonEnregistres += retrouves }
+    }
+
+    private func sortirDeLaFile(_ ids: Set<String>) {
+        guard let userId = AuthService.shared.cachedCurrentUserIdString else { return }
+        FileDesRepas.retirer(ids, userId: userId)
     }
 
     /// Une lecture qu'on a soi-même arrêtée n'est pas une panne.
@@ -505,6 +530,7 @@ final class MealJournalViewModel: ObservableObject {
             // Son ajout a échoué entre-temps : il n'y a rien à retirer au serveur.
             if nonEnregistres.contains(where: { $0.id == id }) {
                 nonEnregistres.removeAll { $0.id == id }
+                sortirDeLaFile([id])
                 return
             }
             guard let recordId = identifiantAuServeur(id) else {
@@ -613,23 +639,40 @@ final class MealJournalViewModel: ObservableObject {
 
     private func poser(_ repas: MealJournalService.MealRecord, userId: String,
                        annulable: Bool = false, renvoi: Bool = false) {
+        // Rangé sur le téléphone avant de partir : une app fermée au milieu de
+        // l'envoi ne perd pas le repas.
+        FileDesRepas.garder(repas, userId: userId)
         enAttente.append(repas)
         ajouts.send(NouvelAjout(repas: repas, annulable: annulable))
-        enFile { [self] in
-            if renvoi, await dejaAuServeur(repas) { return }
-            await enregistrer(repas, userId: userId)
-        }
+        enFile { [self] in await enregistrer(repas, userId: userId, renvoi: renvoi) }
     }
 
-    private func enregistrer(_ repas: MealJournalService.MealRecord, userId: String) async {
+    private func enregistrer(_ repas: MealJournalService.MealRecord, userId: String, renvoi: Bool) async {
         // Annulé avant d'être parti.
         guard enAttente.contains(where: { $0.id == repas.id }) else { return }
+        // Le renvoi automatique s'en est chargé : la relecture le rendra.
+        guard FileDesRepas.prendre(repas.id) else {
+            enAttente.removeAll { $0.id == repas.id }
+            await load()
+            return
+        }
         envois.insert(repas.id)
-        defer { envois.remove(repas.id) }
+        defer {
+            envois.remove(repas.id)
+            FileDesRepas.laisser(repas.id)
+        }
         do {
-            try await TacheProtegee.executer("Ajout d'un repas") {
-                try await envoyer(repas, userId: userId)
+            // Un premier envoi a pu arriver malgré l'erreur : on regarde d'abord.
+            var dejaLa = false
+            if renvoi {
+                dejaLa = try await FileDesRepas.estAuServeur(repas, userId: userId, sauf: Set(identifiants.values))
             }
+            if !dejaLa {
+                try await TacheProtegee.executer("Ajout d'un repas") {
+                    try await FileDesRepas.envoyer(repas, userId: userId)
+                }
+            }
+            FileDesRepas.noterParti(repas.id, userId: userId)
             Self.signalerEcriture()
             enregistres.insert(repas.id)
             // Un repas cherché compte dans la série comme un repas dicté ou
@@ -642,31 +685,12 @@ final class MealJournalViewModel: ObservableObject {
         } catch {
             AppLogger.database.report(error, context: "Journal ajout d'un repas")
             enAttente.removeAll { $0.id == repas.id }
+            // Déconnecté entre-temps : il attend, rangé sous SON compte.
+            guard AuthService.shared.cachedCurrentUserIdString == userId else { return }
             nonEnregistres.append(repas)
             ajoutsRates.send(repas.id)
             HapticService.shared.warning()
         }
-    }
-
-    /// Le premier envoi a pu arriver malgré l'erreur (réponse perdue en route) :
-    /// on relit avant de renvoyer, sinon le repas compterait double.
-    private func dejaAuServeur(_ repas: MealJournalService.MealRecord) async -> Bool {
-        Self.signalerEcriture()
-        await load()
-        guard jumeauAuServeur(de: repas) != nil else { return false }
-        confirmer([repas.id])
-        Self.postJournalChanged()
-        return true
-    }
-
-    private func envoyer(_ repas: MealJournalService.MealRecord, userId: String) async throws {
-        guard repas.items.count == 1, let seul = repas.items.first else {
-            _ = try await service.insertFoods(userId: userId, entries: repas.items,
-                                              slot: repas.slot, consumedAt: repas.consumedAt)
-            return
-        }
-        try await service.insertFood(userId: userId, entry: seul,
-                                     slot: repas.slot, consumedAt: repas.consumedAt)
     }
 
     /// Renvoie les repas que le serveur n'avait pas pris.
@@ -678,6 +702,7 @@ final class MealJournalViewModel: ObservableObject {
     }
 
     func oublierLesRepasNonEnregistres() {
+        sortirDeLaFile(Set(nonEnregistres.map(\.id)))
         nonEnregistres = []
     }
 
@@ -687,6 +712,7 @@ final class MealJournalViewModel: ObservableObject {
         if enAttente.contains(where: { $0.id == repas.id }),
            !enregistres.contains(repas.id), !envois.contains(repas.id) {
             enAttente.removeAll { $0.id == repas.id }
+            sortirDeLaFile([repas.id])
             return
         }
         Task { await delete(MealJournalRow(record: repas, itemIndex: nil)) }

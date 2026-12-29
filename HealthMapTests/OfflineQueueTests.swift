@@ -28,13 +28,13 @@ final class OfflineQueueTests: XCTestCase {
     // MARK: - Enqueue
 
     func testEnqueuePersistsToUserDefaults() {
-        let payload = ScoreHistoryPayload(
+        let payload = AnalyticsEventPayload(
             userId: "test-user",
-            healthScore: 72,
-            topDeficiencies: [ScoreHistoryPayload.DeficiencyItem(id: "iron", score: 35)],
-            trigger: "questionnaire"
+            eventName: "test_event",
+            properties: ["source": "questionnaire"],
+            occurredAt: "2026-04-12T10:00:00Z"
         )
-        OfflineQueueService.shared.enqueue(type: .scoreHistory, payload: payload)
+        OfflineQueueService.shared.enqueue(type: .analyticsEvent, payload: payload)
 
         // The queue is encrypted via SecureStorageService, which stores the
         // ciphertext in UserDefaults under a prefixed key. We can't decode the
@@ -101,25 +101,26 @@ final class OfflineQueueTests: XCTestCase {
 
     // MARK: - Operation Types
 
-    func testScoreHistoryPayloadRoundtrip() throws {
-        let original = ScoreHistoryPayload(
-            userId: "abc-123",
-            healthScore: 65,
-            topDeficiencies: [
-                ScoreHistoryPayload.DeficiencyItem(id: "vitD", score: 28),
-                ScoreHistoryPayload.DeficiencyItem(id: "iron", score: 42),
-            ],
-            trigger: "analysis"
-        )
+    /// `scoreHistory` et `jsonbScoreHistory` ont été retirés (2.2.0) : une file
+    /// écrite avant garde tout le reste.
+    func testUneFileAvecUnTypeRetireGardeLesAutres() throws {
+        func element(_ type: String) -> String {
+            #"{"id":"\#(UUID().uuidString)","type":"\#(type)","payload":"e30=","createdAt":800000000,"retryCount":1}"#
+        }
+        let json = "[\(element("scoreHistory")),\(element("analyticsEvent")),"
+            + "\(element("jsonbScoreHistory")),\(element("streakSync"))]"
+        UserDefaults.standard.set(Data(json.utf8), forKey: queueKey)
 
-        let data = try JSONEncoder().encode(original)
-        let decoded = try JSONDecoder().decode(ScoreHistoryPayload.self, from: data)
+        XCTAssertEqual(OfflineQueueService.shared.pendingCount, 2)
+    }
 
-        XCTAssertEqual(decoded.userId, "abc-123")
-        XCTAssertEqual(decoded.healthScore, 65)
-        XCTAssertEqual(decoded.topDeficiencies.count, 2)
-        XCTAssertEqual(decoded.topDeficiencies[0].id, "vitD")
-        XCTAssertEqual(decoded.trigger, "analysis")
+    func testUneSerieEnAttenteRemplaceLaPrecedente() {
+        for jours in 3...5 {
+            OfflineQueueService.shared.enqueue(type: .streakSync, payload: StreakSyncPayload(
+                userId: "user", currentStreak: jours, longestStreak: jours, lastActivityDate: "2026-12-2\(jours)"
+            ))
+        }
+        XCTAssertEqual(OfflineQueueService.shared.pendingCount, 1)
     }
 
     func testAnalyticsEventPayloadRoundtrip() throws {

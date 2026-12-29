@@ -99,6 +99,9 @@ final class ConnectivityService: ObservableObject, @unchecked Sendable {
                 self.wasOnline = newIsOnline
             }
         }
+        // Créée ici : née au premier échec seulement, la file laissée par le
+        // lancement d'avant n'entendait pas le retour du réseau.
+        _ = OfflineQueueService.shared
         monitor.start(queue: monitorQueue)
         AppLogger.network.info("ConnectivityService started")
     }

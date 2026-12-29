@@ -278,8 +278,9 @@ final class DatabaseService {
     /// This is where the WEB app stores score history, as opposed to the
     /// separate `score_history` TABLE that iOS uses.
     func loadWebScoreHistory(userId: String) async throws -> [WebScoreEntry] {
-        struct Row: Codable {
-            let scoreHistory: [WebScoreEntry]?
+        struct Row: Decodable {
+            /// Tolérant : une ligne abîmée ne fait pas perdre les autres.
+            let scoreHistory: LossyDecodableArray<WebScoreEntry>?
             enum CodingKeys: String, CodingKey {
                 case scoreHistory = "score_history"
             }
@@ -293,80 +294,7 @@ final class DatabaseService {
             .execute()
             .value
 
-        return row.scoreHistory ?? []
-    }
-
-    /// Writes the full score history array to `profiles.score_history` JSONB
-    /// so the web app can read it. Called after each iOS score snapshot save.
-    func saveWebScoreHistory(userId: String, history: [WebScoreEntry]) async throws {
-        struct UpdateRow: Codable {
-            let scoreHistory: [WebScoreEntry]
-            enum CodingKeys: String, CodingKey {
-                case scoreHistory = "score_history"
-            }
-        }
-
-        try await client
-            .from("profiles")
-            .update(UpdateRow(scoreHistory: history))
-            .eq("id", value: userId)
-            .execute()
-    }
-
-    // MARK: - Save Score Snapshot
-    func saveScoreSnapshot(userId: String, healthScore: Int, topDeficiencies: [(id: String, score: Int)], trigger: String) async throws {
-        struct DeficiencyEntry: Codable {
-            let id: String
-            let score: Int
-        }
-        struct ScoreHistoryRow: Codable {
-            let userId: String
-            let date: String
-            let healthScore: Int
-            let topDeficiencies: [DeficiencyEntry]
-            let trigger: String
-
-            enum CodingKeys: String, CodingKey {
-                case userId = "user_id"
-                case date
-                case healthScore = "health_score"
-                case topDeficiencies = "top_deficiencies"
-                case trigger
-            }
-        }
-
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd"
-        let dateStr = dateFormatter.string(from: Date())
-
-        let deficiencies = topDeficiencies.map { DeficiencyEntry(id: $0.id, score: $0.score) }
-
-        let row = ScoreHistoryRow(
-            userId: userId,
-            date: dateStr,
-            healthScore: healthScore,
-            topDeficiencies: deficiencies,
-            trigger: trigger
-        )
-
-        try await client
-            .from("score_history")
-            .upsert(row, onConflict: "user_id,date")
-            .execute()
-    }
-
-    // MARK: - Load Score History
-    func loadScoreHistory(userId: String) async throws -> [ScoreHistoryRemoteRow] {
-        let rows: [ScoreHistoryRemoteRow] = try await client
-            .from("score_history")
-            .select()
-            .eq("user_id", value: userId)
-            .order("date", ascending: false)
-            .limit(90)
-            .execute()
-            .value
-
-        return rows
+        return row.scoreHistory?.elements ?? []
     }
 
     // MARK: - Streak Sync (cross-platform with healthmap.fr)
@@ -458,40 +386,40 @@ final class DatabaseService {
     }
 }
 
-// MARK: - Score History Remote Row
-struct ScoreHistoryRemoteRow: Codable {
-    let id: String?
-    let userId: String
-    let date: String
-    let healthScore: Int
-    let topDeficiencies: [[String: String]]?
-    let trigger: String?
-    let createdAt: String?
-
-    enum CodingKeys: String, CodingKey {
-        case id
-        case userId = "user_id"
-        case date
-        case healthScore = "health_score"
-        case topDeficiencies = "top_deficiencies"
-        case trigger
-        case createdAt = "created_at"
-    }
-}
-
 // MARK: - Web Score Entry (profiles.score_history JSONB — cross-platform)
 /// Matches the JavaScript object shape used by the web app in
 /// `scoreHistory.js`. Keys are camelCase because the web client
 /// writes them as-is into the JSONB column.
-struct WebScoreEntry: Codable {
+struct WebScoreEntry: Decodable {
     let date: String                   // "YYYY-MM-DD"
     let healthScore: Int
     let topDeficiencies: [WebDeficiencyEntry]?
-    let timestamp: Double?             // Unix ms (web includes this)
     let trigger: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case date, healthScore, topDeficiencies, trigger
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        date = try c.decode(String.self, forKey: .date)
+        // Le site écrit des nombres JavaScript : 72 comme 72.5.
+        healthScore = Int(try c.decode(Double.self, forKey: .healthScore).rounded())
+        let apports = try? c.decode(LossyDecodableArray<WebDeficiencyEntry>.self, forKey: .topDeficiencies)
+        topDeficiencies = apports?.elements
+        trigger = try? c.decode(String.self, forKey: .trigger)
+    }
 }
 
-struct WebDeficiencyEntry: Codable {
+struct WebDeficiencyEntry: Decodable {
     let id: String
     let score: Int
+
+    private enum CodingKeys: String, CodingKey { case id, score }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        score = Int(try c.decode(Double.self, forKey: .score).rounded())
+    }
 }
