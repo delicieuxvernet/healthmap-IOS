@@ -1076,7 +1076,9 @@ struct VerreBordHaut: View {
                 if !reduireTransparence {
                     Rectangle().fill(.ultraThinMaterial)
                 }
-                Color.dsFond.opacity(reduireTransparence ? 1 : 0.62)
+                // Assez dense pour qu'un bouton sombre ne laisse pas de traînée
+                // grise derrière l'heure.
+                Color.dsFond.opacity(reduireTransparence ? 1 : 0.88)
             }
             .mask {
                 LinearGradient(

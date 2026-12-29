@@ -85,7 +85,7 @@ struct CauseApportSheet: View {
                         // Cette feuille s'ouvre par-dessus une autre : on dit où
                         // aller, on n'y emmène pas (l'onglet changerait derrière).
                         if estUneReponse {
-                            Text("Ta réponse a changé ? Réglages, puis « Modifier mes informations du questionnaire » : le calcul se refait aussitôt.")
+                            Text("Ta réponse a changé ? Réglages, puis « Mon questionnaire » : le calcul se refait aussitôt.")
                                 .font(.dsLegende)
                                 .tracking(DSTracking.legende)
                                 .foregroundStyle(Color.dsSecondaire)

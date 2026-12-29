@@ -73,9 +73,18 @@ struct ProgresHeros: View {
                 Text(lecture?.legende ?? "Apports à ton besoin")
                     .font(.dsSousTitreMoyen)
                     .foregroundStyle(Color.dsSecondaire)
-                DSGrandChiffre(valeur: "\(lecture?.valeur ?? 0)",
-                               unite: "sur \(lecture?.total ?? 10)",
-                               taille: 56)
+                // « 10 sur 10 à affiner » se lisait comme une note parfaite :
+                // tant que rien n'est précis, des mots, pas un chiffre.
+                if lecture?.estAAffiner == true {
+                    Text("À préciser")
+                        .font(.dsGrandTitre)
+                        .tracking(DSTracking.grandTitre)
+                        .foregroundStyle(Color.dsTexte)
+                } else {
+                    DSGrandChiffre(valeur: "\(lecture?.valeur ?? 0)",
+                                   unite: "sur \(lecture?.total ?? 10)",
+                                   taille: 56)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let tendance {
@@ -127,7 +136,8 @@ struct ProgresHeros: View {
 
     private var vocal: String {
         guard let lecture else { return "Tes apports se calculent." }
-        var phrases = ["\(lecture.legende), \(lecture.valeur) sur \(lecture.total)."]
+        var phrases = [lecture.estAAffiner ? "\(lecture.legende), à préciser."
+                                           : "\(lecture.legende), \(lecture.valeur) sur \(lecture.total)."]
         if let phrase { phrases.append(phrase) }
         if let tendance { phrases.append(tendance.pastille + ".") }
         if !lectureDesRepas { phrases.append(phraseDesRepas + ".") }

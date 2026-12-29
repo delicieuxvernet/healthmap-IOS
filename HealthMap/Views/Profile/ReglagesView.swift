@@ -231,10 +231,10 @@ struct ReglagesView: View {
     // MARK: - Toi
 
     private var objectifPrincipal: String? {
-        guard let premier = dashboardVM.profile.goals.first else { return nil }
-        let nombre = dashboardVM.profile.goals.count
-        if nombre > 1 { return "\(nombre) choisis" }
-        return Self.objectifs.first { $0.0 == premier }?.1
+        // Seulement ceux que la page montre : un ancien objectif, retiré du
+        // questionnaire, faisait dire « 2 choisis » pour une seule case cochée.
+        let choisis = Self.objectifs.filter { dashboardVM.profile.goals.contains($0.0) }
+        return choisis.count > 1 ? "\(choisis.count) choisis" : choisis.first?.1
     }
 
     /// Les libellés du questionnaire, lus une fois.
@@ -258,7 +258,7 @@ struct ReglagesView: View {
             // Le libellé reste celui que cite la fiche d'une cause
             // (`CauseApportSheet`) : il ne change qu'avec elle.
             ReglageLigne(symbole: "list.clipboard",
-                         titre: "Modifier mes informations du questionnaire", filet: true)
+                         titre: "Mon questionnaire", filet: true)
         }
         .buttonStyle(.dsPress)
         .accessibilityIdentifier("reglages.questionnaire")

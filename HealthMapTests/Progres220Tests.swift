@@ -34,7 +34,7 @@ final class Progres220Tests: XCTestCase {
 
     func testDixApportsAAffinerNeDisentPasZero() throws {
         let lecture = try XCTUnwrap(ProgresHerosLecture((0..<10).map { apport("a\($0)", 45, .peuPrecise) }))
-        XCTAssertEqual(lecture.legende, "Apports à affiner")
+        XCTAssertEqual(lecture.legende, "Tes apports")
         XCTAssertEqual(lecture.valeur, 10)
         XCTAssertEqual(lecture.total, 10)
         XCTAssertTrue(lecture.estAAffiner)

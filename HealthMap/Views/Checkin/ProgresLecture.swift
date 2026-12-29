@@ -31,7 +31,7 @@ struct ProgresHerosLecture: Equatable {
                 ? "\(affiner) autre\(affiner > 1 ? "s" : "") à affiner avec tes repas."
                 : nil
         } else if renforcer == 0 {
-            legende = affiner > 1 ? "Apports à affiner" : "Apport à affiner"
+            legende = "Tes apports"
             valeur = affiner
             estAAffiner = true
             precision = "Ton questionnaire donne une première idée. Chaque repas noté la précise."
