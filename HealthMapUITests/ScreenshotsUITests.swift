@@ -170,7 +170,7 @@ final class ScreenshotsUITests: XCTestCase {
             snap("13-fiche-apport")
             app.swipeUp()
             sleep(1)
-            snap("13b-fiche-apport-bas")
+            snap("18-fiche-apport-bas")
             fermerFeuille()
         }
 
@@ -182,7 +182,23 @@ final class ScreenshotsUITests: XCTestCase {
             snap("14-bilan-complet")
             app.swipeUp()
             sleep(1)
-            snap("14b-bilan-bas")
+            snap("22-bilan-bas")
+            app.swipeDown()
+            sleep(1)
+            // Un compte dont tous les apports sont « à affiner » n'a pas
+            // d'anneau dans le Journal : sa fiche s'ouvre depuis le bilan.
+            let pese = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Voir ce qui pèse")).firstMatch
+            if pese.waitForExistence(timeout: 3) {
+                taper(pese)
+                sleep(2)
+                snap("13-fiche-apport")
+                app.swipeUp()
+                sleep(1)
+                snap("18-fiche-apport-bas")
+                app.swipeDown(velocity: .fast)
+                app.swipeDown(velocity: .fast)
+                sleep(1)
+            }
             fermerFeuille()
         }
 
@@ -245,7 +261,7 @@ final class ScreenshotsUITests: XCTestCase {
                                        ("reglages.compte", "53-compte"),
                                        ("reglages.objectifs", "54-objectifs"),
                                        ("reglages.questionnaire", "55-questionnaire"),
-                                       ("reglages.methode", "55b-methode")] {
+                                       ("reglages.methode", "57-methode")] {
             let ligne = app.buttons[identifiant].firstMatch
             if ligne.waitForExistence(timeout: 5) {
                 taper(ligne)
