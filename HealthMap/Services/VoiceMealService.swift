@@ -236,6 +236,8 @@ final class VoiceMealService {
         case rateLimited
         case noFood
         case unavailable
+        /// Le réseau manque : ce n'est ni le texte, ni Kiwio.
+        case connexion
 
         var errorDescription: String? {
             switch self {
@@ -247,6 +249,8 @@ final class VoiceMealService {
                 return "Je n'ai pas reconnu d'aliment. Dis par exemple : « ce midi, du poulet avec du riz »."
             case .unavailable:
                 return "L'analyse n'a pas abouti. Réessaie dans un instant."
+            case .connexion:
+                return "Pas de connexion. Ton texte est gardé : réessaie dès que le réseau revient."
             }
         }
     }
@@ -305,8 +309,9 @@ final class VoiceMealService {
         } catch let error as VoiceError {
             throw error
         } catch {
+            if Task.isCancelled { throw CancellationError() }
             AppLogger.analysis.report(error, context: "parse-meal-voice")
-            throw VoiceError.unavailable
+            throw PanneReseau.estReseau(error) ? VoiceError.connexion : VoiceError.unavailable
         }
     }
 

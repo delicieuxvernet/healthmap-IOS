@@ -102,15 +102,24 @@ enum CauseApport {
     }
 
     /// Les familles de facteurs, dans l'ordre où on les reconnaît.
+    ///
+    /// Relu contre les études le 23 déc. 2026 (résumés PubMed lus) :
+    ///   • café et fer : au repas ou une heure après, même gêne ; une heure
+    ///     avant, aucune (Morck 1983, PMID 6402915) ;
+    ///   • café et magnésium : pertes urinaires en hausse quelques heures
+    ///     (Kynast-Gales 1994, Bergman 1990, PMID 7836625 et 2402180) ;
+    ///   • stress et magnésium : une association (revue, PMID 33260549) ; rien
+    ///     de démontré pour le sommeil et les écrans ;
+    ///   • soleil et saison : Webb 1988, PMID 2839537.
     private static let familles: [(mots: [String], pourquoi: String, geste: String, court: String)] = [
         (["courses"],
          "Tes courses habituelles contiennent peu d'aliments riches en cet apport. C'est la première source, avant tout le reste : c'est souvent là qu'il y a le plus de points à regagner.",
          "Ajoute à tes courses deux ou trois aliments qui en sont riches, et garde-les d'une semaine sur l'autre.",
          "Ses sources dans tes courses"),
         (["cafe", "the pendant"],
-         "Les tanins du café et du thé se lient au fer pendant la digestion : une partie du fer du repas n'est pas absorbée. Le magnésium est touché aussi, dans une moindre mesure.",
-         "Garde ton café ou ton thé, mais à distance des repas : une heure après suffit.",
-         "Café ou thé à 1 h des repas"),
+         "Les tanins du café et du thé se lient au fer pendant la digestion : une partie du fer du repas n'est pas absorbée. Le café fait aussi perdre un peu plus de magnésium, pendant quelques heures.",
+         "Garde ton café ou ton thé, mais entre deux repas : au moins une heure avant le suivant. Juste après manger, il gêne autant que pendant.",
+         "Café ou thé entre les repas"),
         (["vegetarien", "produits animaux", "ni viande"],
          "Le fer des végétaux est moins bien absorbé que celui des produits animaux, et la vitamine B12 ne se trouve pratiquement que chez eux. Le zinc et les oméga-3 suivent la même pente.",
          "Associe tes légumineuses à une source de vitamine C (agrume, poivron, kiwi) : elle aide l'absorption du fer végétal.",
@@ -140,17 +149,17 @@ enum CauseApport {
          "Un repas fait maison de plus par semaine change déjà la moyenne.",
          "Un repas fait maison de plus"),
         (["fermente"],
-         "Les aliments fermentés nourrissent le microbiote, qui participe à l'assimilation de plusieurs apports.",
-         "Un yaourt, un peu de choucroute crue ou de kéfir, quelques fois par semaine.",
+         "Les fermentés les plus courants, yaourt et kéfir, sont aussi des sources de calcium.",
+         "Un yaourt nature ou un verre de kéfir, quelques fois par semaine.",
          "Un yaourt ou un peu de kéfir"),
         (["stress", "nuits", "ecrans", "sommeil"],
-         "Le stress prolongé et le manque de sommeil augmentent les pertes de magnésium ; un magnésium bas rend à son tour plus sensible au stress.",
-         "Un coucher régulier et des écrans coupés avant de dormir : c'est le levier le plus direct.",
+         "Plusieurs études trouvent un magnésium plus bas chez les personnes stressées, sans prouver que le stress en est la cause. Pour le sommeil et les écrans, le lien reste à démontrer : c'est un indice, pas une certitude.",
+         "Un coucher régulier et des écrans coupés avant de dormir : ton sommeil y gagne, c'est déjà une bonne raison.",
          "Écrans coupés avant de dormir"),
         (["interieur", "soleil", "exposition"],
-         "La vitamine D se fabrique surtout dans la peau, au soleil. Sans exposition, l'alimentation seule couvre rarement le besoin.",
-         "Un quart d'heure dehors, bras découverts, en milieu de journée quand c'est possible.",
-         "15 min dehors, bras découverts"),
+         "La vitamine D se fabrique surtout dans la peau, au soleil. En France, elle n'en fabrique presque plus de novembre à février, et d'octobre à mars dans le nord.",
+         "15 à 20 minutes dehors d'avril à septembre ; le reste de l'année, œufs et poisson gras.",
+         "Soleil l'été, poisson gras l'hiver"),
         (["alcool"],
          "L'alcool diminue l'absorption de plusieurs vitamines et minéraux, et augmente leurs pertes.",
          "Des jours sans, chaque semaine.",

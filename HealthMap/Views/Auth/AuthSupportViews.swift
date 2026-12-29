@@ -50,8 +50,11 @@ struct AuthTextField: View {
     @Binding var text: String
     let contentType: UITextContentType
     let keyboardType: UIKeyboardType
+    var majuscules: TextInputAutocapitalization = .never
     var focused: FocusState<AuthView.Field?>.Binding
     let field: AuthView.Field
+    /// La touche « suivant » du clavier.
+    let suivant: () -> Void
 
     var body: some View {
         HStack(spacing: Theme.spacingSM) {
@@ -66,7 +69,9 @@ struct AuthTextField: View {
                 .textContentType(contentType)
                 .keyboardType(keyboardType)
                 .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
+                .textInputAutocapitalization(majuscules)
+                .submitLabel(.next)
+                .onSubmit(suivant)
                 .focused(focused, equals: field)
                 .accessibilityLabel(placeholder)
                 .accessibilityIdentifier(field == .email ? "auth.email" : "auth.firstName")
@@ -83,6 +88,8 @@ struct AuthSecureField: View {
     let contentType: UITextContentType
     var focused: FocusState<AuthView.Field?>.Binding
     let field: AuthView.Field
+    /// La touche « aller » du clavier.
+    let valider: () -> Void
     @State private var showPassword = false
 
     var body: some View {
@@ -104,9 +111,14 @@ struct AuthSecureField: View {
             .textContentType(contentType)
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
+            .submitLabel(.go)
+            .onSubmit(valider)
             .focused(focused, equals: field)
             .accessibilityLabel(placeholder)
             .accessibilityIdentifier("auth.password")
+            // Afficher le mot de passe change de champ sous le doigt : sans ce
+            // rappel, le clavier se fermait au milieu de la frappe.
+            .onChange(of: showPassword) { _, _ in focused.wrappedValue = field }
 
             Button {
                 showPassword.toggle()
@@ -129,30 +141,127 @@ struct AuthSecureField: View {
     }
 }
 
+// MARK: - Ce que le formulaire a à dire
+
+/// Un message sous le formulaire : une phrase, et sa suite quand elle est
+/// évidente.
+struct AuthMessage: View {
+    let texte: String
+    var icone: String?
+    var action: String?
+    var suivre: () -> Void = {}
+
+    /// Un mail à ouvrir n'est pas une erreur.
+    private var pictogramme: String {
+        icone ?? (texte.contains("mail de confirmation") ? "envelope.fill" : "exclamationmark.circle.fill")
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: pictogramme)
+                .foregroundStyle(Color.dsAccent)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(texte)
+                    .font(.dsSousTitre)
+                    .foregroundStyle(Color.dsTexte)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let action {
+                    Button(action: suivre) {
+                        Text(action)
+                            .font(.dsSousTitreFort)
+                            .foregroundStyle(Color.dsAccent)
+                            .frame(minHeight: DS.cibleTactile)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.dsPress)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .verreCarte()
+    }
+}
+
+/// Ce qu'il manque au mot de passe, coché au fil de la frappe : on le sait
+/// avant d'envoyer, pas après.
+struct AuthReglesMotDePasse: View {
+    let motDePasse: String
+
+    private struct Regle: Identifiable {
+        let id: String
+        let souci: PasswordValidationIssue
+    }
+
+    private static let regles = [
+        Regle(id: "8 caractères", souci: .tooShort),
+        Regle(id: "1 majuscule", souci: .noUppercase),
+        Regle(id: "1 chiffre", souci: .noDigit),
+        Regle(id: "1 caractère spécial", souci: .noSpecialCharacter),
+    ]
+
+    var body: some View {
+        let soucis = PasswordValidator.validate(motDePasse)
+        VStack(alignment: .leading, spacing: 8) {
+            DSFlow(espacement: 12) {
+                ForEach(Self.regles) { regle in
+                    let tenue = !motDePasse.isEmpty && !soucis.contains(regle.souci)
+                    HStack(spacing: 4) {
+                        Image(systemName: tenue ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(tenue ? Color.dsCouvertTexte : Color.dsTertiaire)
+                            .accessibilityHidden(true)
+                        Text(regle.id)
+                            .foregroundStyle(tenue ? Color.dsTexte : Color.dsSecondaire)
+                    }
+                    .font(.dsLegende)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(regle.id)
+                    .accessibilityValue(tenue ? "Fait" : "À faire")
+                }
+            }
+            if soucis.contains(.commonPassword) {
+                Text(PasswordValidationIssue.commonPassword.message)
+                    .font(.dsLegende)
+                    .foregroundStyle(Color.dsAComblerTexte)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
 // MARK: - Forgot Password Sheet
 //
-// Flow Clerk en 2 étapes :
-//   1. email -> Supabase envoie un code par mail (6 à 10 chiffres, cf. CodeEmail)
-//   2. user entre le code + son nouveau mot de passe -> session active
+// Deux étapes :
+//   1. l'adresse, où part un code (6 à 10 chiffres, cf. CodeEmail) ;
+//   2. le code et le nouveau mot de passe, qui rouvrent la session.
+// L'adresse tapée à la connexion est reprise ; on peut en changer sans tout
+// refermer ; le renvoi du code se confirme.
 struct ForgotPasswordSheet: View {
     enum Step { case email, codeAndPassword, success }
-    private enum Field: Hashable { case code, newPassword, confirmPassword }
+    private enum Field: Hashable { case email, code, newPassword, confirmPassword }
 
     @FocusState private var focusedField: Field?
 
     @EnvironmentObject var authVM: AuthViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var email = ""
+    @State private var email: String
     @State private var code = ""
     @State private var newPassword = ""
     @State private var confirmPassword = ""
     @State private var step: Step = .email
+    @State private var codeRenvoye = false
+
+    init(adresse: String = "") {
+        _email = State(initialValue: adresse)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: Theme.spacingLG) {
+                VStack(spacing: 16) {
                     switch step {
                     case .email:
                         emailStep
@@ -162,9 +271,11 @@ struct ForgotPasswordSheet: View {
                         successStep
                     }
                 }
-                .padding(.horizontal, Theme.spacingLG)
-                .padding(.bottom, Theme.spacingXL)
+                .padding(.horizontal, DS.marge)
+                .padding(.vertical, 16)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.basedOnSize)
             .navigationTitle("Mot de passe oublié")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -173,76 +284,85 @@ struct ForgotPasswordSheet: View {
                         .foregroundStyle(Color.dsAccent)
                 }
             }
-            .onChange(of: step) { _, newStep in
-                if newStep == .codeAndPassword {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        focusedField = .code
-                    }
-                }
-            }
+            // Le refus de la connexion ne s'affiche pas ici, et inversement.
+            .onAppear { authVM.errorMessage = nil }
+            .onDisappear { authVM.errorMessage = nil }
+        }
+    }
+
+    private func consigne(_ texte: String) -> some View {
+        Text(texte)
+            .font(.dsCorps)
+            .tracking(DSTracking.corps)
+            .foregroundStyle(Color.dsSecondaire)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 8)
+    }
+
+    @ViewBuilder
+    private var erreur: some View {
+        if let err = authVM.errorMessage {
+            AuthMessage(texte: err)
         }
     }
 
     @ViewBuilder
     private var emailStep: some View {
-        Text("Entre ton adresse email pour recevoir un code de réinitialisation.")
-            .font(Theme.bodyFont)
-            .foregroundStyle(Color.dsSecondaire)
-            .multilineTextAlignment(.center)
-            .padding(.top, Theme.spacingMD)
+        consigne("Donne ton adresse email : on t'y envoie un code.")
 
         TextField("Email", text: $email)
-            .textContentType(.emailAddress)
+            .textContentType(.username)
             .keyboardType(.emailAddress)
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
+            .submitLabel(.send)
+            .onSubmit { envoyerLeCode() }
+            .focused($focusedField, equals: .email)
             .authChampVerre()
+            .onAppear { if email.isEmpty { focusedField = .email } }
 
-        if let err = authVM.errorMessage {
-            Text(err)
-                .font(Theme.captionFont)
-                .foregroundStyle(Color.dsAComblerTexte)
-                .multilineTextAlignment(.center)
-        }
+        erreur
 
-        Button {
-            Task {
-                HapticService.shared.primary()
-                let ok = await authVM.resetPassword(email: email)
-                if ok {
-                    withAnimation(reduceMotion ? nil : .healthMapSpring) { step = .codeAndPassword }
-                } else {
-                    HapticService.shared.warning()
-                }
-            }
-        } label: {
-            HStack {
-                if authVM.isProcessing {
-                    ProgressView().tint(.white)
-                } else {
-                    Text("Envoyer le code")
-                        .dsPolice(17, .semibold)
-                }
-            }
-            .authActionVerre()
+        DSCapsuleButton(titre: "Envoyer le code", chargement: authVM.isProcessing, hauteur: Verre.hauteurAction) {
+            envoyerLeCode()
         }
-        .buttonStyle(.dsPress)
-        .disabled(email.isEmpty || authVM.isProcessing)
+        .disabled(!AdresseEmail.estValide(email))
+        .opacity(AdresseEmail.estValide(email) ? 1 : 0.5)
+    }
+
+    private func envoyerLeCode() {
+        guard AdresseEmail.estValide(email), !authVM.isProcessing, enLigne() else { return }
+        HapticService.shared.primary()
+        email = AdresseEmail.nettoyee(email)
+        Task {
+            if await authVM.resetPassword(email: email) {
+                withAnimation(reduceMotion ? nil : Animation.kiwiSoft) { step = .codeAndPassword }
+            } else {
+                HapticService.shared.warning()
+            }
+        }
+    }
+
+    /// Hors ligne, on le dit tout de suite au lieu d'attendre un échec.
+    private func enLigne() -> Bool {
+        guard !ConnectivityService.shared.isOnline else { return true }
+        HapticService.shared.warning()
+        authVM.errorMessage = "Pas de connexion. Vérifie ton réseau, puis réessaie."
+        return false
     }
 
     @ViewBuilder
     private var codeStep: some View {
-        Text("Un code vient de partir vers \(email). Regarde tes mails, et le dossier spam.")
-            .font(Theme.bodyFont)
-            .foregroundStyle(Color.dsSecondaire)
-            .multilineTextAlignment(.center)
-            .padding(.top, Theme.spacingMD)
+        consigne("Un code vient de partir vers \(email). Regarde aussi dans tes indésirables.")
 
         TextField("Code reçu par mail", text: $code)
             .textContentType(.oneTimeCode)
             .keyboardType(.numberPad)
             .focused($focusedField, equals: .code)
             .authChampVerre()
+            // Le clavier monte avec l'étape elle-même.
+            .onAppear { focusedField = .code }
             .onChange(of: code) { _, nouveau in
                 let propre = CodeEmail.nettoyer(nouveau)
                 if propre != nouveau { code = propre }
@@ -250,74 +370,82 @@ struct ForgotPasswordSheet: View {
 
         SecureField("Nouveau mot de passe", text: $newPassword)
             .textContentType(.newPassword)
+            .submitLabel(.next)
+            .onSubmit { focusedField = .confirmPassword }
             .focused($focusedField, equals: .newPassword)
             .authChampVerre()
 
         SecureField("Confirme le mot de passe", text: $confirmPassword)
             .textContentType(.newPassword)
+            .submitLabel(.go)
+            .onSubmit { changerLeMotDePasse() }
             .focused($focusedField, equals: .confirmPassword)
             .authChampVerre()
 
-        // Live password validation issues
-        if !newPassword.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(PasswordValidator.validate(newPassword), id: \.self) { issue in
-                    Label(issue.message, systemImage: "xmark.circle.fill")
-                        .font(Theme.captionFont)
-                        .foregroundStyle(Color.dsAComblerTexte)
-                }
-                if !confirmPassword.isEmpty && confirmPassword != newPassword {
-                    Label("Les deux mots de passe ne correspondent pas.", systemImage: "xmark.circle.fill")
-                        .font(Theme.captionFont)
-                        .foregroundStyle(Color.dsAComblerTexte)
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            AuthReglesMotDePasse(motDePasse: newPassword)
+            if !confirmPassword.isEmpty && confirmPassword != newPassword {
+                Text("Les deux mots de passe sont différents.")
+                    .font(.dsLegende)
+                    .foregroundStyle(Color.dsAComblerTexte)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
 
-        if let err = authVM.errorMessage {
-            Text(err)
-                .font(Theme.captionFont)
-                .foregroundStyle(Color.dsAComblerTexte)
-                .multilineTextAlignment(.center)
+        erreur
+
+        DSCapsuleButton(titre: "Changer mon mot de passe", chargement: authVM.isProcessing, hauteur: Verre.hauteurAction) {
+            changerLeMotDePasse()
         }
+        .disabled(!canSubmitReset)
+        .opacity(canSubmitReset ? 1 : 0.5)
 
-        Button {
-            Task {
-                HapticService.shared.primary()
-                let ok = await authVM.completeResetPassword(code: code, newPassword: newPassword)
-                if ok {
-                    withAnimation(reduceMotion ? nil : .healthMapSpring) { step = .success }
-                } else {
-                    HapticService.shared.warning()
-                }
+        DSLigneOuColonne(espacement: 24) {
+            lien(codeRenvoye ? "Code renvoyé" : "Renvoyer le code") { renvoyerLeCode() }
+            lien("Changer d'adresse") {
+                authVM.errorMessage = nil
+                codeRenvoye = false
+                code = ""
+                withAnimation(reduceMotion ? nil : Animation.kiwiSoft) { step = .email }
             }
-        } label: {
-            HStack {
-                if authVM.isProcessing {
-                    ProgressView().tint(.white)
-                } else {
-                    Text("Réinitialiser le mot de passe")
-                        .dsPolice(17, .semibold)
-                }
-            }
-            .authActionVerre()
-        }
-        .buttonStyle(.dsPress)
-        .disabled(!canSubmitReset || authVM.isProcessing)
-
-        Button {
-            Task {
-                HapticService.shared.selection()
-                _ = await authVM.resendResetPasswordCode()
-            }
-        } label: {
-            Text("Renvoyer le code")
-                .font(Theme.captionFont)
-                .foregroundStyle(Color.dsAccent)
-                .frame(minHeight: 44)
         }
         .disabled(authVM.isProcessing)
+    }
+
+    private func lien(_ titre: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(titre)
+                .font(.dsSousTitreFort)
+                .foregroundStyle(Color.dsAccent)
+                .frame(minHeight: DS.cibleTactile)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.dsPress)
+    }
+
+    private func changerLeMotDePasse() {
+        guard canSubmitReset, !authVM.isProcessing, enLigne() else { return }
+        HapticService.shared.primary()
+        focusedField = nil
+        Task {
+            if await authVM.completeResetPassword(code: code, newPassword: newPassword) {
+                withAnimation(reduceMotion ? nil : Animation.kiwiSoft) { step = .success }
+            } else {
+                HapticService.shared.warning()
+            }
+        }
+    }
+
+    private func renvoyerLeCode() {
+        guard enLigne() else { return }
+        HapticService.shared.selection()
+        Task {
+            codeRenvoye = await authVM.resendResetPasswordCode()
+            if codeRenvoye {
+                code = ""
+                focusedField = .code
+            }
+        }
     }
 
     /// Vrai quand le code a la longueur réglée chez Supabase (6 à 10 chiffres),
@@ -329,36 +457,26 @@ struct ForgotPasswordSheet: View {
             && newPassword == confirmPassword
     }
 
-    @ViewBuilder
+    /// La session est rouverte : l'app est déjà derrière la feuille.
     private var successStep: some View {
-        VStack(spacing: Theme.spacingMD) {
+        VStack(spacing: 16) {
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 48))
-                .foregroundStyle(Color.scoreGood)
-            Text("Mot de passe réinitialisé !")
-                .font(Theme.headlineFont)
-            Text(authVM.isAuthenticated
-                 ? "Connexion en cours…"
-                 : "Tu peux maintenant te connecter avec ton nouveau mot de passe.")
-                .font(Theme.bodyFont)
-                .foregroundStyle(Color.dsSecondaire)
-                .multilineTextAlignment(.center)
+                .dsPolice(48, .semibold)
+                .foregroundStyle(Color.dsCouvertTexte)
+                .kiwiRecompense(true)
+                .accessibilityHidden(true)
+            Text("C'est changé")
+                .font(.dsGrandTitre)
+                .tracking(DSTracking.grandTitre)
+                .foregroundStyle(Color.dsTexte)
+                .accessibilityAddTraits(.isHeader)
+            consigne(authVM.isAuthenticated
+                     ? "Ton nouveau mot de passe est en place."
+                     : "Connecte-toi avec ton nouveau mot de passe.")
+            DSCapsuleButton(titre: "Continuer", hauteur: Verre.hauteurAction) { dismiss() }
         }
-        .padding(.top, Theme.spacingXL)
-        .onAppear {
-            HapticService.shared.success()
-            // Clerk auto-signs the user in after a successful resetPassword.
-            // AuthViewModel.completeResetPassword forces a session refresh,
-            // so `isAuthenticated` is already true here. Auto-dismiss the
-            // sheet so AuthView unmounts and ContentView routes to MainTabView.
-            // 1.2s gives the user enough time to register the green check
-            // without forcing them to tap "Fermer" themselves.
-            if authVM.isAuthenticated {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                    dismiss()
-                }
-            }
-        }
+        .padding(.top, 24)
+        .onAppear { HapticService.shared.success() }
     }
 }
 

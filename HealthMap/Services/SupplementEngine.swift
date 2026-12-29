@@ -101,15 +101,6 @@ enum SupplementEngine {
         return v == "true" || v == "yes" || v == "oui"
     }
 
-    /// Valeurs du questionnaire : « very » (Stressé) et « explode » (Au max).
-    /// Jusqu'au 22 sept. 2026 la fonction attendait « high » / « eleve », que
-    /// le questionnaire n'enregistre pas : elle n'était JAMAIS vraie. Les
-    /// anciennes valeurs restent acceptées.
-    private static func hasHighStress(_ profile: UserProfile) -> Bool {
-        let s = profile.stressLevel.lowercased()
-        return ["very", "explode", "high", "eleve", "tres_eleve"].contains(s)
-    }
-
     private static func isSenior(_ profile: UserProfile) -> Bool {
         profile.ageInt >= 50
     }
@@ -183,9 +174,6 @@ enum SupplementEngine {
         }
         if nutrientID == .vitB12 && isSenior(profile) {
             why += " L'absorption de la B12 diminue avec l'âge."
-        }
-        if nutrientID == .magnesium && hasHighStress(profile) {
-            why += " Un stress qui dure épuise tes réserves de magnésium."
         }
         if nutrientID == .omega3 && (diet == "vegan" || diet == "vegetarien") {
             why += " Sans poisson, l'apport en oméga-3 marins est presque nul."

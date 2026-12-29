@@ -65,7 +65,9 @@ enum WeekScoreEngine {
         let week = currentWeekInterval(containing: now, calendar: calendar)
         let previousWeekStart = calendar.date(byAdding: .day, value: -7, to: week.start) ?? week.start
 
-        let currentMeals = meals.filter { week.contains($0.consumedAt) }
+        // Un repas prévu pour un jour à venir n'est pas un repas noté.
+        let demain = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        let currentMeals = meals.filter { week.contains($0.consumedAt) && $0.consumedAt < demain }
         let previousMeals = meals.filter { $0.consumedAt >= previousWeekStart && $0.consumedAt < week.start }
 
         // Cibles du score : apports à renforcer, sinon tout ce que les scans

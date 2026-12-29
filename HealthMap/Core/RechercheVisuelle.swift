@@ -24,6 +24,49 @@ enum RepereAliment: Equatable {
     case symbole(String)
 }
 
+/// Le nom d'un aliment tel qu'il s'AFFICHE. Les bases écrivent « Oeuf » et
+/// « Boeuf » ; ce qui part au serveur et ce qui se cherche ne changent pas.
+enum NomAliment {
+    static func affiche(_ nom: String) -> String {
+        guard nom.range(of: "oeu", options: .caseInsensitive) != nil else { return nom }
+        return nom
+            .replacingOccurrences(of: "oeu", with: "œu")
+            .replacingOccurrences(of: "Oeu", with: "Œu")
+            .replacingOccurrences(of: "OEU", with: "ŒU")
+    }
+}
+
+/// Un paquet de pâtes ou de riz donne ses valeurs pour le produit SEC. Pesé
+/// cuit, il en faut presque trois fois moins : la fiche le dit. Aucune valeur
+/// n'est corrigée.
+enum ProduitSec {
+    static let note = "Ces valeurs sont pour le produit sec : compte le poids avant cuisson."
+
+    private static let familles = [
+        "pates", "spaghetti", "penne", "coquillette", "macaroni", "tagliatelle", "fusilli", "farfalle",
+        "linguine", "rigatoni", "torsade", "vermicelle", "nouille", "riz", "quinoa", "boulgour", "semoule",
+        "ble tendre", "ebly", "lentille", "pois chiche", "pois casse",
+    ]
+    /// Secs aussi, mais mangés tels quels ; et les « pâtes » qui n'en sont pas
+    /// (à tarte, de fruits, pâtés).
+    private static let telsQuels = [
+        "galette", "souffle", "chips", "biscuit", "cracker", "creme", "gateau", "cereale", "chocolat",
+        "barre", "snack", "sauce", "farine", "croustillant", "boisson", "tart", "fruit",
+        "feuillete", "brisee", "sablee", "pizza", "amande", "campagne", "foie", "porc", "volaille", "croute",
+    ]
+
+    /// Reconnu à son nom ET à son énergie : cuits, ces aliments sont tous sous
+    /// 200 kcal pour 100 g.
+    static func estCompteSec(nom: String, source: String, kcal100g: Double?) -> Bool {
+        guard source == "off", let kcal100g, (280...400).contains(kcal100g) else { return false }
+        let mots = " " + nom.folding(options: .diacriticInsensitive, locale: Locale(identifier: "fr_FR"))
+            .lowercased()
+            .split { !$0.isLetter }
+            .joined(separator: " ") + " "
+        return familles.contains { mots.contains(" " + $0) } && !telsQuels.contains { mots.contains(" " + $0) }
+    }
+}
+
 enum RechercheVisuelle {
 
     // MARK: Le repère

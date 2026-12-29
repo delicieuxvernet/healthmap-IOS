@@ -48,20 +48,31 @@ enum MealThumbnailStore {
     /// Redimensionne et enregistre la photo du scan. `mealId` = id de la row
     /// renvoyée par l'Edge Function ; nil → clé temporelle de repli.
     /// `apercu` : la photo déjà décodée et réduite, quand l'appelant l'a.
-    static func save(photo data: Data, apercu: UIImage? = nil, mealId: String?, scannedAt: Date = Date()) {
-        guard let image = apercu ?? UIImage(data: data) else { return }
+    /// Dessin, écriture et ménage hors du fil principal : ils tombaient au
+    /// moment où la feuille du résultat s'ouvre.
+    @MainActor
+    static func save(photo data: Data, apercu: UIImage? = nil, mealId: String?, scannedAt: Date = Date()) async {
         let key = mealId ?? "ts-\(Int(scannedAt.timeIntervalSince1970))"
+        await Task.detached(priority: .userInitiated) {
+            ecrire(photo: data, apercu: apercu, key: key)
+        }.value
+        // Le cache mémoire a pu mémoriser « pas de vignette » pour ce repas
+        // avant que celle-ci n'existe : on le vide pour que la liste la trouve.
+        cache.removeAll()
+    }
 
+    private static func ecrire(photo data: Data, apercu: UIImage?, key: String) {
+        guard let image = apercu ?? UIImage(data: data),
+              image.size.width > 0, image.size.height > 0 else { return }
         let scale = min(1, maxSide / max(image.size.width, image.size.height))
         let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        let renderer = UIGraphicsImageRenderer(size: size)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
         let thumb = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
 
         guard let jpeg = thumb.jpegData(compressionQuality: 0.7) else { return }
         try? jpeg.write(to: url(forKey: key), options: .atomic)
-        // Le cache mémoire a pu mémoriser « pas de vignette » pour ce repas
-        // avant que celle-ci n'existe : on le vide pour que la liste la trouve.
-        cache.removeAll()
         purgeOld()
     }
 

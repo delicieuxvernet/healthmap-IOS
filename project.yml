@@ -30,16 +30,19 @@ settings:
     Release:
       SWIFT_OPTIMIZATION_LEVEL: "-O"
 
+# Versions exactes, celles de la 2.1.1. Avec `from:`, chaque build prenait la
+# dernière sortie : deux builds du même code n'avaient pas la même bibliothèque
+# de paiement. Une mise à jour se décide ici, une à la fois.
 packages:
   Supabase:
     url: https://github.com/supabase/supabase-swift
-    from: "2.0.0"
+    exactVersion: "2.55.9"
   RevenueCat:
     url: https://github.com/RevenueCat/purchases-ios
-    from: "5.0.0"
+    exactVersion: "5.114.0"
   Sentry:
     url: https://github.com/getsentry/sentry-cocoa
-    from: "8.0.0"
+    exactVersion: "8.58.4"
 
 targets:
   HealthMap:
@@ -67,7 +70,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: D87R3L7B75
         CURRENT_PROJECT_VERSION: 1
-        MARKETING_VERSION: "2.1.1"
+        MARKETING_VERSION: "2.2.0"
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
@@ -143,7 +146,7 @@ targets:
         CURRENT_PROJECT_VERSION: 1
         # À bumper EN MÊME TEMPS que celle de l'app (`WidgetsPartageTests`
         # échoue si les deux divergent).
-        MARKETING_VERSION: "2.1.1"
+        MARKETING_VERSION: "2.2.0"
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES

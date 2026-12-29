@@ -52,7 +52,7 @@ final class DataExportService {
     }
 
     /// Ce que dit le fichier quand une partie des données manque.
-    nonisolated static let notePartielle = "Export partiel : le serveur n'a pas renvoyé toutes tes données (repas, journal, prises de sang…). Réessaie avec une connexion stable, ou écris à contact@healthmap.fr."
+    nonisolated static let notePartielle = "Export partiel : le serveur n'a pas renvoyé toutes tes données (repas, journal, prises de sang…). Réessaie avec une connexion stable, ou écris à \(ReglagesLiens.contact)."
 
     /// Le serveur liste les sections qu'il n'a pas pu lire
     /// (`export_metadata.incomplete_sections`) : complet seulement si elle est vide.
@@ -122,7 +122,7 @@ final class DataExportService {
     /// l'ancien calcul du seul questionnaire.
     func generateExport(userId: String, authEmail: String?,
                         scores: [String: Int]? = nil,
-                        statuts: [String: String]? = nil) async throws -> (data: Data, filename: String) {
+                        statuts: [String: StatutApport]? = nil) async throws -> (data: Data, filename: String) {
         // 0. Tout ce que le serveur garde (repas, journal, prises de sang, bilans…).
         let serveur = await chargerExportServeur()
         let serveurComplet = Self.serveurEstComplet(serveur)
@@ -141,14 +141,15 @@ final class DataExportService {
                 ?? questionnaire.map { HealthCalculator.analyzeNutrientScores(profile: $0) } ?? [:]
 
             aiExport = AIAnalysisExport(
-                healthScore: questionnaire.map { HealthCalculator.calculateHealthScore(profile: $0) },
+                healthScore: scores.flatMap { ScoreGlobal.valeur(couvertures: $0, statuts: statuts ?? [:]) }
+                    ?? questionnaire.map { HealthCalculator.calculateHealthScore(profile: $0) },
                 overallLabel: aiRaw.summary?.overallLabel,
                 headline: aiRaw.summary?.headline,
                 nutrients: NutrientData.all.map { def in
                     NutrientExport(
                         name: def.label,
                         score: localScores[def.id.rawValue] ?? 50,
-                        status: statuts?[def.id.rawValue]
+                        status: statuts?[def.id.rawValue]?.libelleCourt
                             ?? NutrientStatus(score: localScores[def.id.rawValue] ?? 50).rawValue,
                         verdict: aiRaw.nutrientRisks?.first(where: { $0.id == def.id.rawValue })?.verdict
                     )
@@ -166,7 +167,7 @@ final class DataExportService {
         }
 
         // 4. Score history
-        let history = await ScoreHistoryService.shared.loadHistory(userId: userId)
+        let history = await ScoreHistoryService.shared.loadHistoryComplet(userId: userId)
         let historyExport = history.map {
             ScoreSnapshotExport(
                 date: ISO8601DateFormatter().string(from: $0.date),
@@ -233,6 +234,7 @@ final class DataExportService {
 
         let dateStr = {
             let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
             f.dateFormat = "yyyy-MM-dd"
             return f.string(from: Date())
         }()
@@ -286,9 +288,16 @@ final class DataExportService {
 
     /// Writes the export to a temp file and presents a UIActivityViewController.
     /// The temp file is cleaned up after the share sheet is dismissed.
-    func presentShareSheet(data: Data, filename: String) {
+    /// Faux si le fichier n'a pas pu être écrit ou montré : l'écran le dit.
+    func presentShareSheet(data: Data, filename: String) -> Bool {
         let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-        try? data.write(to: tempURL)
+        do {
+            // Chiffré tant que l'iPhone est verrouillé : tout le compte y est.
+            try data.write(to: tempURL, options: [.atomic, .completeFileProtection])
+        } catch {
+            AppLogger.app.report(error, context: "export write")
+            return false
+        }
 
         let activityVC = UIActivityViewController(
             activityItems: [tempURL],
@@ -306,8 +315,9 @@ final class DataExportService {
         }
 
         guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let rootVC = windowScene.windows.first?.rootViewController else {
-            return
+              let rootVC = (windowScene.keyWindow ?? windowScene.windows.first)?.rootViewController else {
+            try? FileManager.default.removeItem(at: tempURL)
+            return false
         }
 
         // Walk to the topmost presented controller (for modals/sheets)
@@ -323,6 +333,7 @@ final class DataExportService {
         }
 
         topVC.present(activityVC, animated: true)
+        return true
     }
 }
 

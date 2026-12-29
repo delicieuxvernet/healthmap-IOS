@@ -35,6 +35,11 @@ struct LicencesView: View {
             detail: "Table de composition nutritionnelle Ciqual 2020 et étude INCA 3 de l'ANSES, sous Licence Ouverte Etalab 2.0.",
             lien: URL(string: "https://www.etalab.gouv.fr/licence-ouverte-open-licence/")!
         ),
+        Donnees(
+            nom: "Outfit",
+            detail: "Police du film de fin de questionnaire. Copyright 2021 The Outfit Project Authors, sous licence SIL Open Font License 1.1.",
+            lien: URL(string: "https://scripts.sil.org/OFL")!
+        ),
     ]
 
     private let logiciels: [Logiciel] = [

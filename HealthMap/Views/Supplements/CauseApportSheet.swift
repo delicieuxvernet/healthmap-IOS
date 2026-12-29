@@ -6,7 +6,8 @@ import SwiftUI
 // ce qu'on regagnerait sans elle (le même calcul, rejoué), pourquoi elle pèse,
 // où la personne l'a déclarée, et — pour ce qui se change — par où commencer.
 //
-// Gratuit : tout est en clair sauf « Par où commencer », qui est un geste.
+// Gratuit : tout est en clair sauf « Par où commencer », qui est un geste. Il est
+// annoncé en une phrase, sans deuxième porte Premium : la fiche a déjà la sienne.
 //
 // Verre liquide (2 octobre 2026) : feuille de verre, cartes de verre, la marge
 // en jeu se remplit en 0,8 s comme les barres de poids de la fiche.
@@ -84,7 +85,7 @@ struct CauseApportSheet: View {
                         // Cette feuille s'ouvre par-dessus une autre : on dit où
                         // aller, on n'y emmène pas (l'onglet changerait derrière).
                         if estUneReponse {
-                            Text("Ta réponse a changé ? Réglages, puis « Modifier mes informations du questionnaire » : le calcul se refait aussitôt.")
+                            Text("Ta réponse a changé ? Réglages, puis « Mon questionnaire » : le calcul se refait aussitôt.")
                                 .font(.dsLegende)
                                 .tracking(DSTracking.legende)
                                 .foregroundStyle(Color.dsSecondaire)
@@ -100,17 +101,7 @@ struct CauseApportSheet: View {
 
                 if let geste = explication.geste {
                     FicheBloc(titre: "Par où commencer", rang: 4) {
-                        if subscriptionService.isPremium {
-                            FicheTexteCarte(texte: geste)
-                        } else {
-                            GatedOverlay(intensity: .teaser) { FicheTexteCarte(texte: geste) }
-                            UnlockDoor(
-                                icon: "lock.fill",
-                                title: "Débloque le geste qui fait remonter \(possessif)",
-                                subtitle: "Le détail à appliquer, cause par cause.",
-                                zone: "cause_apport"
-                            )
-                        }
+                        FicheTexteCarte(texte: gesteAffiche(geste))
                     }
                 }
 
@@ -149,6 +140,14 @@ struct CauseApportSheet: View {
             if reduceMotion { rempli = true }
             else { withAnimation(.kiwiGauge.delay(0.35)) { rempli = true } }
         }
+    }
+
+    /// La fiche, juste derrière, porte déjà la porte Premium : une seule par
+    /// parcours. Ici, une phrase suffit. Le geste de repli (« reprends cette
+    /// réponse ») n'a rien à vendre : il se lit toujours.
+    private func gesteAffiche(_ geste: String) -> String {
+        if subscriptionService.isPremium || geste == CauseApport.gesteDeRepli { return geste }
+        return "Ce geste fait partie de Kiwio Premium, comme ceux de la fiche de l'apport."
     }
 
     // MARK: En-tête

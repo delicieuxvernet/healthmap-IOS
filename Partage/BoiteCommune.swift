@@ -35,7 +35,8 @@ struct InstantaneJour: Codable, Hashable {
     struct Prise: Codable, Hashable, Identifiable {
         var id: String
         var nom: String
-        /// « matin » · « midi » · « soir » (`SuiviEngineV4.normalizedMoment`).
+        /// « matin », « midi », « soir », ou « jour » quand aucune heure n'est
+        /// donnée (`MomentRituel`).
         var moment: String
         var fait: Bool
     }
@@ -119,6 +120,14 @@ struct InstantaneJour: Codable, Hashable {
     /// prendre, pour qu'on puisse le décocher. `nil` sans rituel.
     var momentEnAvant: MomentRituel? {
         prochainMoment ?? MomentRituel.allCases.last { !prises(du: $0).isEmpty }
+    }
+
+    /// Les tuiles du rituel, format moyen : les trois moments de la journée.
+    /// Avec un complément sans heure, seulement les moments qui ont quelque
+    /// chose à prendre : quatre tuiles dont des vides se serreraient pour rien.
+    var momentsAMontrer: [MomentRituel] {
+        guard !prises(du: .jour).isEmpty else { return [.matin, .midi, .soir] }
+        return MomentRituel.allCases.filter { !prises(du: $0).isEmpty }
     }
 
     /// Le repas à proposer maintenant : celui de l'heure (mêmes plages que le
@@ -290,9 +299,29 @@ struct ActionsEnAttente: Codable, Equatable {
     /// que `prisesBasculees`). Optionnel : une attente écrite par la version
     /// précédente doit encore se lire.
     var conseilsBascules: [String]? = nil
+    /// Ce qui a été touché les jours d'avant, app jamais rouverte depuis : une
+    /// prise cochée sur le widget à 22 h compte pour ce soir-là, même si l'app
+    /// s'ouvre le lendemain. Du plus ancien au plus récent.
+    var anterieures: [ActionsEnAttente]? = nil
 
     var estVide: Bool {
         verres == 0 && prisesBasculees.isEmpty && route == nil && (conseilsBascules ?? []).isEmpty
+            && (anterieures ?? []).isEmpty
+    }
+
+    /// La même attente vue du jour demandé : ce qui date d'avant passe dans
+    /// `anterieures`. L'écran demandé et le conseil, eux, ne valaient que ce
+    /// jour-là. Une semaine au plus.
+    func ramenee(a nouveauJour: String) -> ActionsEnAttente {
+        guard jour != nouveauJour else { return self }
+        var passee = self
+        passee.anterieures = nil
+        passee.route = nil
+        passee.conseilsBascules = nil
+        let jours = (anterieures ?? []) + (passee.estVide ? [] : [passee])
+        var neuve = ActionsEnAttente(jour: nouveauJour)
+        neuve.anterieures = jours.isEmpty ? nil : Array(jours.suffix(7))
+        return neuve
     }
 
     /// Retire ce que l'app vient d'appliquer. Ce qui est arrivé ENTRE la
@@ -305,6 +334,8 @@ struct ActionsEnAttente: Codable, Equatable {
         if reste.route == appliquees.route { reste.route = nil }
         let conseils = Array((conseilsBascules ?? []).dropFirst((appliquees.conseilsBascules ?? []).count))
         reste.conseilsBascules = conseils.isEmpty ? nil : conseils
+        let passees = Array((anterieures ?? []).dropFirst((appliquees.anterieures ?? []).count))
+        reste.anterieures = passees.isEmpty ? nil : passees
         return reste
     }
 }
@@ -393,9 +424,10 @@ enum CreneauWidget: String, CaseIterable, Identifiable {
     }
 }
 
-/// Les trois moments du rituel de compléments.
+/// Les moments du rituel de compléments. `jour` : la personne n'a pas donné
+/// d'heure, on n'en invente pas (`RituelDuJour.sansMoment`).
 enum MomentRituel: String, CaseIterable, Identifiable {
-    case matin, midi, soir
+    case matin, midi, soir, jour
 
     var id: String { rawValue }
 
@@ -404,6 +436,17 @@ enum MomentRituel: String, CaseIterable, Identifiable {
         case .matin: return "Matin"
         case .midi: return "Midi"
         case .soir: return "Soir"
+        case .jour: return "Journée"
+        }
+    }
+
+    /// Après « compléments » : « du matin », « de la journée ».
+    var complement: String {
+        switch self {
+        case .matin: return "du matin"
+        case .midi: return "du midi"
+        case .soir: return "du soir"
+        case .jour: return "de la journée"
         }
     }
 
@@ -413,13 +456,14 @@ enum MomentRituel: String, CaseIterable, Identifiable {
         case .matin: return "sunrise"
         case .midi: return "sun.max"
         case .soir: return "moon"
+        case .jour: return "clock"
         }
     }
 
     /// Illustration 3D du moment (maquette des widgets : soleil, soleil, lune).
     var illustration: String {
         switch self {
-        case .matin, .midi: return "fluent_sun"
+        case .matin, .midi, .jour: return "fluent_sun"
         case .soir: return "fluent_moon"
         }
     }
@@ -503,6 +547,13 @@ enum BoiteCommune {
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
+    /// Le jour d'une clé, à midi : l'inverse de `cleDuJour`.
+    static func date(duJour cle: String, calendrier: Calendar = .current) -> Date? {
+        let parties = cle.split(separator: "-").compactMap { Int($0) }
+        guard parties.count == 3 else { return nil }
+        return calendrier.date(from: DateComponents(year: parties[0], month: parties[1], day: parties[2], hour: 12))
+    }
+
     // MARK: Instantané (écrit par l'app)
 
     static func lireInstantane() -> InstantaneJour? {
@@ -516,12 +567,21 @@ enum BoiteCommune {
 
     // MARK: Attente (écrite par les widgets)
 
-    /// L'attente du jour ; celle d'un autre jour est périmée, donc ignorée.
+    /// L'attente du jour ; celle d'un autre jour ne s'affiche pas aujourd'hui.
     static func lireAttente(jour: String = cleDuJour()) -> ActionsEnAttente? {
-        guard let donnees = stockage.lire(cleAttente),
-              let attente = try? JSONDecoder().decode(ActionsEnAttente.self, from: donnees),
-              attente.jour == jour else { return nil }
+        guard let attente = attenteRangee(), attente.jour == jour else { return nil }
         return attente
+    }
+
+    /// Ce que l'app doit appliquer, jours d'avant compris.
+    static func attenteAAppliquer(jour: String = cleDuJour()) -> ActionsEnAttente? {
+        guard let attente = attenteRangee()?.ramenee(a: jour), !attente.estVide else { return nil }
+        return attente
+    }
+
+    private static func attenteRangee() -> ActionsEnAttente? {
+        guard let donnees = stockage.lire(cleAttente) else { return nil }
+        return try? JSONDecoder().decode(ActionsEnAttente.self, from: donnees)
     }
 
     static func ecrireAttente(_ attente: ActionsEnAttente?) {
@@ -534,7 +594,7 @@ enum BoiteCommune {
 
     private static func modifierAttente(_ changement: (inout ActionsEnAttente) -> Void) {
         let jour = cleDuJour()
-        var attente = lireAttente(jour: jour) ?? ActionsEnAttente(jour: jour)
+        var attente = attenteRangee()?.ramenee(a: jour) ?? ActionsEnAttente(jour: jour)
         changement(&attente)
         ecrireAttente(attente)
     }
@@ -649,8 +709,8 @@ extension InstantaneJour {
         ),
         conseils: [
             ConseilW(id: "vitD-soleil",
-                     texte: "Un quart d'heure dehors, bras découverts, en milieu de journée quand c'est possible.",
-                     court: "15 min dehors, bras découverts",
+                     texte: "15 à 20 minutes dehors d'avril à septembre ; le reste de l'année, œufs et poisson gras.",
+                     court: "Soleil l'été, poisson gras l'hiver",
                      apport: "vitD", apportNom: "Vitamine D", apportCourt: "Vit. D", points: 5),
         ],
         conseilFait: nil,

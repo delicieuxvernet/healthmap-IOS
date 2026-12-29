@@ -34,9 +34,71 @@ struct FavorisMarquesView: View {
             }
             .kiwiTabBarBottomInset()
         }
-        .navigationTitle("Ma sélection")
+        .navigationTitle("Mes produits gardés")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+    }
+}
+
+/// Tout le catalogue : comparateur, recherche, méthode.
+struct ToutesLesMarquesView: View {
+    var body: some View {
+        ZStack {
+            DSPageBackground()
+            ScrollView {
+                GuideMarquesView()
+                    .padding(DS.marge)
+                    .containerRelativeFrame(.horizontal)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .kiwiTabBarBottomInset()
+        }
+        .navigationTitle("Guide des marques")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+    }
+}
+
+/// Trois repères sur l'étagère. En colonne quand le texte est très grand.
+struct RayonMarques: View {
+    @Environment(\.dynamicTypeSize) private var taille
+
+    var body: some View {
+        let disposition = taille >= .xxLarge
+            ? AnyLayout(VStackLayout(spacing: 16))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        return disposition {
+            ForEach(GuideMarques.reperes) { produit in
+                NavigationLink { FicheMarque(produit: produit) } label: {
+                    flacon(produit)
+                }
+                .buttonStyle(.dsPress)
+            }
+        }
+    }
+
+    private func flacon(_ produit: SupplementProduct) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Image(GuideMarques.image(produit.nutrientID))
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity)
+                .frame(height: 92)
+                .shadow(color: Color.dsEncre.opacity(0.14), radius: 5, y: 7)
+                .accessibilityHidden(true)
+            Text(GuideMarques.titre(produit))
+                .font(.dsSousTitreFort)
+                .foregroundStyle(Color.dsTexte)
+            Text(produit.brand)
+                .font(.dsLegende)
+                .foregroundStyle(Color.dsSecondaire)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(8)
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .verreCarte(teinte: Color.nutrientColor(for: produit.nutrientID.rawValue).opacity(0.18), rayon: 20)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -201,6 +263,7 @@ struct GuideMarquesView: View {
             Text("Emballages illustratifs. Liens directs sans commission. Vérifie la composition et les précautions sur la fiche du fabricant.")
                 .dsPolice(12).foregroundStyle(Color.dsSecondaire)
         }
+        .signaleSesFeuilles("complements.marques", ouverte: methode)
         .sheet(isPresented: $methode) { MethodeMarques() }
         .onAppear { choix.actualiser() }
     }
@@ -264,6 +327,7 @@ struct FicheMarque: View {
         }
         .navigationTitle("Fiche produit").navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .signaleSesFeuilles("complements.fiche", ouverte: methode)
         .sheet(isPresented: $methode) { MethodeMarques() }
         .onAppear { choix.actualiser() }
     }
@@ -323,11 +387,11 @@ struct MethodeMarques: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Label("Le même guide pour tous", systemImage: "book.closed").font(.headline)
+                    Label("Le même guide pour tous", systemImage: "book.closed").font(.dsHeadline)
                     Text("Le catalogue présente des références par marque et par forme. Cet espace ne détermine pas ce que tu devrais prendre. Ton bilan et tes repas ne changent pas le classement.")
-                    Label("Liens directs uniquement", systemImage: "link").font(.headline)
+                    Label("Liens directs uniquement", systemImage: "link").font(.dsHeadline)
                     Text("Kiwio ne touche aucune commission. Les photos sont des illustrations génériques. La marque indique le tarif et la composition à jour.")
-                    Label("Tes données", systemImage: "lock").font(.headline)
+                    Label("Tes données", systemImage: "lock").font(.dsHeadline)
                     Text("Les favoris restent sur cet appareil. Quand tu ouvres une fiche externe, le site reçoit la requête de ton navigateur et sa politique de confidentialité s’applique. Kiwio ne joint ni tes scores, ni tes repas, ni ton identifiant au lien.")
                 }
                 .foregroundStyle(Color.dsTexte).padding(DS.marge)

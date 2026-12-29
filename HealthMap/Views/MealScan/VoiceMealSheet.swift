@@ -142,10 +142,13 @@ struct VoiceMealSheet: View {
     @State private var remplacementEnCours: Int?
     @State private var errorMessage: String?
     @State private var isSaving = false
-    /// L'analyse a réussi, c'est l'ENREGISTREMENT qui a échoué : on propose de
-    /// réenregistrer le repas tel qu'il a été corrigé, pas de relancer
-    /// l'analyse (qui coûte une dictée et efface les corrections).
-    @State private var echecEnregistrement = false
+    /// Ce qui a raté : chaque panne a sa phrase et sa suite, jamais un bouton
+    /// voué à l'échec.
+    @State private var panne: Panne = .analyse
+    /// L'analyse en route : annulée par la personne, ou quand la feuille part.
+    @State private var tacheAnalyse: Task<Void, Never>?
+    /// L'aliment choisi en remplacement n'a pas pu être chargé.
+    @State private var remplacementRate = false
     /// Aliments extraits au-delà du plafond serveur, donc non analysés.
     /// La coupe ne doit JAMAIS être silencieuse (règle du 2 août 2026).
     @State private var alimentsIgnoresServeur = 0
@@ -175,6 +178,26 @@ struct VoiceMealSheet: View {
     // demande. La phase « ajouté » (célébration dans la feuille, 1er octobre)
     // a disparu : la feuille redescend, la capsule du haut de l'écran confirme.
     enum Phase { case saisie, relecture, analyzing, results, failed }
+
+    private enum Panne {
+        /// Micro ou reconnaissance vocale refusés.
+        case micro
+        /// La dictée n'existe pas sur cet appareil : la refaire ne sert à rien.
+        case sansDictee
+        /// Rien entendu, ou coupée en route : aucun texte à reprendre.
+        case rienEntendu
+        /// Le texte est arrivé, aucun aliment dedans : le relancer tel quel
+        /// donnerait la même réponse.
+        case rienReconnu
+        /// Limite du jour d'un abonné.
+        case limite
+        /// Réseau ou serveur : le même texte peut repartir.
+        case analyse
+        /// L'analyse a réussi, c'est l'ENREGISTREMENT qui a échoué : on propose
+        /// de réenregistrer le repas tel qu'il a été corrigé, pas de relancer
+        /// l'analyse (qui coûte une dictée et efface les corrections).
+        case enregistrement
+    }
 
     struct RemplacementCible: Identifiable {
         let index: Int
@@ -226,6 +249,8 @@ struct VoiceMealSheet: View {
         .onDisappear {
             revelation?.cancel()
             revelation = nil
+            tacheAnalyse?.cancel()
+            tacheAnalyse = nil
             // On redicte : l'appelant rouvre la bulle, qui remet la capture à
             // zéro elle-même, et le tutoriel reste à son étape — la nouvelle
             // dictée y mène toujours.
@@ -355,8 +380,7 @@ struct VoiceMealSheet: View {
         guard !texte.isEmpty else { return }
         HapticService.shared.primary()
         champActif = false
-        dernierTranscript = texte
-        Task { await analyser(texte) }
+        lancerLAnalyse(texte)
     }
 
     /// Le pied commun à « Écrire » et à la relecture d'une dictée (variante B
@@ -511,11 +535,13 @@ struct VoiceMealSheet: View {
                     .font(.dsLegende)
                     .foregroundStyle(Color.dsSecondaire)
             }
+            lien("Annuler") { annulerLAnalyse() }
+                .accessibilityIdentifier("dictee.analyse.annuler")
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, Self.margeInterieure)
         .padding(.top, 22)
-        .padding(.bottom, 30)
+        .padding(.bottom, 12)
     }
 
     // MARK: - 3. Résultat
@@ -699,13 +725,16 @@ struct VoiceMealSheet: View {
 
     @ViewBuilder
     private var avertissements: some View {
+        if remplacementRate {
+            bandeau("Cet aliment n'a pas pu être chargé. Vérifie ta connexion, puis choisis-le à nouveau.")
+        }
+
         if !estimatedNames.isEmpty {
             bandeau(
                 estimatedNames.count == 1
                 ? "« \(estimatedNames[0]) » n'a pas de fiche exacte : les valeurs sont estimées. C'est bien compté dans ta journée."
                 : "\(estimatedNames.count) aliments n'ont pas de fiche exacte : leurs valeurs sont estimées. Ils sont bien comptés.",
-                couleur: Color.dsSecondaire,
-                fond: Color.dsRemplissage
+                couleur: Color.dsSecondaire
             )
         }
 
@@ -713,9 +742,7 @@ struct VoiceMealSheet: View {
             bandeau(
                 ignoredNames.count == 1
                 ? "Je n'arrive pas à chiffrer « \(ignoredNames[0]) ». Retire-le ou reformule."
-                : "Je n'arrive pas à chiffrer \(ignoredNames.count) aliments. Retire-les ou reformule.",
-                couleur: Kiwio.ambre,
-                fond: Kiwio.ambreFond
+                : "Je n'arrive pas à chiffrer \(ignoredNames.count) aliments. Retire-les ou reformule."
             )
         }
 
@@ -723,9 +750,7 @@ struct VoiceMealSheet: View {
             bandeau(
                 alimentsIgnoresServeur == 1
                 ? "Ta dictée était très riche : 1 aliment n'a pas pu être analysé. Redicte-le dans un second repas."
-                : "Ta dictée était très riche : \(alimentsIgnoresServeur) aliments n'ont pas pu être analysés. Redicte-les dans un second repas.",
-                couleur: Kiwio.ambre,
-                fond: Kiwio.ambreFond
+                : "Ta dictée était très riche : \(alimentsIgnoresServeur) aliments n'ont pas pu être analysés. Redicte-les dans un second repas."
             )
         }
     }
@@ -733,7 +758,7 @@ struct VoiceMealSheet: View {
     /// Avertissement de la feuille. Il porte une information que l'utilisateur
     /// DOIT lire (une valeur estimée, un aliment non chiffré) : il ne peut pas
     /// rester au plus petit corps de l'écran.
-    private func bandeau(_ texte: String, couleur: Color, fond: Color) -> some View {
+    private func bandeau(_ texte: String, couleur: Color = .dsAccent) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "info.circle.fill")
                 .font(.system(size: 13, weight: .semibold))
@@ -746,7 +771,7 @@ struct VoiceMealSheet: View {
         .foregroundStyle(couleur)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(fond, in: RoundedRectangle(cornerRadius: Verre.rayonTuile, style: .continuous))
+        .background(Color.dsEncart, in: RoundedRectangle(cornerRadius: Verre.rayonTuile, style: .continuous))
         .padding(.top, 10)
         .accessibilityElement(children: .combine)
     }
@@ -762,7 +787,7 @@ struct VoiceMealSheet: View {
             // Il compte jusqu'à sa valeur une fois les lignes posées, puis
             // suit en direct la moindre quantité corrigée.
             ChiffreQuiCompte(valeur: Double(poses ? totaux.kcal : 0))
-                .font(.system(.title, design: .rounded).weight(.bold).monospacedDigit())
+                .dsPolice(34, .bold, design: .rounded, chiffres: true)
                 .tracking(-0.9)
                 .foregroundStyle(Color.dsTexte)
                 .animation(reduceMotion ? nil : Animation.kiwiCompteur.delay(0.35), value: poses)
@@ -837,109 +862,130 @@ struct VoiceMealSheet: View {
     private func boutonAjouter(_ slot: MealJournalService.MealSlot) -> some View {
         let nombre = savableItems.count
         let titre = Self.titreAjout(slot)
-        return Button {
+        return DSCapsuleButton(titre: titre, chargement: isSaving,
+                               hauteur: Verre.hauteurAction, brillance: true) {
             Task { await save() }
-        } label: {
-            Text(isSaving ? "Enregistrement…" : titre)
-                .font(.dsHeadline)
-                .tracking(DSTracking.corps)
-                .foregroundStyle(Color.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, minHeight: Verre.hauteurAction)
-                .background {
-                    VerrePlaque(forme: Capsule(style: .continuous), matiere: VerreMatiere.principal)
-                        .verreBrillance()
-                }
-                .contentShape(Capsule(style: .continuous))
         }
-        .buttonStyle(.dsPress)
-        .disabled(isSaving || nombre == 0)
-        .accessibilityLabel("\(titre), \(nombre) aliment\(nombre > 1 ? "s" : ""), \(totaux.kcal) kilocalories")
+        .disabled(nombre == 0)
+        .opacity(nombre == 0 ? 0.5 : 1)
+        .accessibilityLabel(isSaving
+            ? "Enregistrement en cours"
+            : "\(titre), \(nombre) aliment\(nombre > 1 ? "s" : ""), \(totaux.kcal) kilocalories")
     }
 
     // MARK: - Erreur
 
     private var errorView: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 30))
-                .foregroundStyle(Kiwio.ambre)
-                .accessibilityHidden(true)
-            Text(errorMessage ?? "Je n'ai pas réussi à analyser ton repas.")
-                .font(.dsSousTitre)
-                .foregroundStyle(Color.dsSecondaire)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            if echecEnregistrement {
-                DSCapsuleButton(titre: "Réessayer l'enregistrement") {
-                    echecEnregistrement = false
-                    phase = .results
-                    Task { await save() }
-                }
-
-                Button {
-                    HapticService.shared.tap()
-                    echecEnregistrement = false
-                    phase = .results
-                } label: {
-                    Text("Revenir à mon repas")
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(titreDePanne)
+                        .dsPolice(24, .bold)
+                        .tracking(-0.6)
+                        .foregroundStyle(Color.dsTexte)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(messageDePanne)
                         .font(.dsSousTitre)
+                        .tracking(DSTracking.sousTitre)
                         .foregroundStyle(Color.dsSecondaire)
-                        .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
-                        .contentShape(Rectangle())
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .buttonStyle(.plain)
-            } else if !dernierTranscript.isEmpty {
-                // Relancer l'ANALYSE sur ce qui a déjà été dit, sans refaire parler :
-                // l'échec vient presque toujours du serveur, pas de la dictée, et
-                // reparler était le vrai coût de l'erreur.
-                DSCapsuleButton(titre: "Relancer l'analyse") {
-                    Task { await analyser(dernierTranscript) }
-                }
-
+                Spacer(minLength: 8)
+                DSCloseButton { fermer() }
+            }
+            if panne == .analyse || panne == .rienReconnu, !dernierTranscript.isEmpty {
                 Text("« \(dernierTranscript) »")
                     .font(.dsLegende)
                     .foregroundStyle(Color.dsSecondaire)
-                    .multilineTextAlignment(.center)
                     .lineLimit(3)
-                    .padding(.horizontal, 8)
-
-                // Le serveur n'a rien reconnu dans ce texte : on le corrige
-                // plutôt que de tout redire.
-                Button {
-                    corrigerLeTexte()
-                } label: {
-                    Text("Corriger le texte")
-                        .font(.dsSousTitre)
-                        .foregroundStyle(Color.dsAccent)
-                        .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    recommencerDictee()
-                } label: {
-                    Text("Redire mon repas")
-                        .font(.dsSousTitre)
-                        .foregroundStyle(Color.dsSecondaire)
-                        .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            } else {
-                // Rien à réanalyser (rien entendu) : on redicte.
-                DSCapsuleButton(titre: "Réessayer") {
-                    recommencerDictee()
-                }
+                    .padding(.top, 12)
             }
+            suiteDePanne
+                .padding(.top, 20)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Self.margeInterieure)
-        .padding(.top, 22)
-        .padding(.bottom, 20)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
+    }
+
+    private var titreDePanne: String {
+        switch panne {
+        case .micro: return "Le micro est bloqué"
+        case .sansDictee: return "Dictée indisponible"
+        case .rienEntendu: return "Dictée à refaire"
+        case .rienReconnu: return "Aucun aliment reconnu"
+        case .limite: return "Limite du jour atteinte"
+        case .analyse: return "L'analyse n'a pas abouti"
+        case .enregistrement: return "Repas pas encore noté"
+        }
+    }
+
+    /// Le titre dit déjà ce qui se passe : la phrase dit quoi faire.
+    private var messageDePanne: String {
+        switch panne {
+        case .rienReconnu: return "Dis ou écris par exemple : « ce midi, du poulet avec du riz »."
+        case .limite: return "Ça se recharge demain. D'ici là, tu peux chercher tes aliments par leur nom."
+        case .micro, .sansDictee, .rienEntendu, .analyse, .enregistrement:
+            return errorMessage ?? "Je n'ai pas réussi à analyser ton repas."
+        }
+    }
+
+    /// Une action principale par panne : celle qui a une chance de marcher.
+    @ViewBuilder
+    private var suiteDePanne: some View {
+        switch panne {
+        case .micro:
+            DSCapsuleButton(titre: "Ouvrir les réglages") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+            lien("Écrire à la place") { ecrireALaPlace() }
+        case .sansDictee:
+            DSCapsuleButton(titre: "Écrire mon repas") { ecrireALaPlace() }
+        case .rienEntendu:
+            DSCapsuleButton(titre: "Recommencer la dictée") { recommencerDictee() }
+            lien("Écrire à la place") { ecrireALaPlace() }
+        case .rienReconnu:
+            DSCapsuleButton(titre: "Corriger le texte") { corrigerLeTexte() }
+            if !saisieAuClavier {
+                lien("Redire mon repas") { recommencerDictee() }
+            }
+        case .limite:
+            DSCapsuleButton(titre: "D'accord") { fermer() }
+        case .analyse:
+            // Relancer l'ANALYSE sur ce qui a déjà été dit, sans refaire
+            // parler : l'échec vient presque toujours du réseau ou du serveur.
+            DSCapsuleButton(titre: "Relancer l'analyse") { lancerLAnalyse(dernierTranscript) }
+            lien("Corriger le texte") { corrigerLeTexte() }
+        case .enregistrement:
+            DSCapsuleButton(titre: "Réessayer l'enregistrement") {
+                phase = .results
+                Task { await save() }
+            }
+            lien("Revenir à mon repas") { phase = .results }
+        }
+    }
+
+    /// L'action secondaire d'une panne ou d'une attente.
+    private func lien(_ titre: String, action: @escaping () -> Void) -> some View {
+        Button {
+            HapticService.shared.tap()
+            action()
+        } label: {
+            Text(titre)
+                .font(.dsSousTitreFort)
+                .foregroundStyle(Color.dsAccent)
+                .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Le micro ne sert à rien ici : le même repas s'écrit.
+    private func ecrireALaPlace() {
+        texteEcrit = ""
+        errorMessage = nil
+        phase = .saisie
     }
 
     // MARK: - Interaction
@@ -1020,11 +1066,15 @@ struct VoiceMealSheet: View {
     /// ou recherche), SANS toucher à la quantité dite : on change ce qui est
     /// compté, pas ce qui a été mangé. Les valeurs repartent de `get_food`.
     private func remplacer(_ index: Int, par foodId: String) async {
-        guard let pos = items.firstIndex(where: { $0.index == index }) else { return }
+        guard remplacementEnCours == nil, items.contains(where: { $0.index == index }) else { return }
         remplacementEnCours = index
+        remplacementRate = false
         defer { remplacementEnCours = nil }
         do {
             let detail = try await journal.foodDetail(id: foodId)
+            // La ligne se cherche APRÈS l'attente : une nouvelle analyse a pu
+            // remplacer la liste entre-temps, et l'ancien rang fermait l'app.
+            guard let pos = items.firstIndex(where: { $0.index == index }) else { return }
             var item = items[pos]
             item.foodId = detail.id
             item.nom = detail.name
@@ -1054,6 +1104,8 @@ struct VoiceMealSheet: View {
             replierLesChoix(index)
         } catch {
             AppLogger.analysis.error("get_food(\(foodId, privacy: .public)) indisponible pour un remplacement")
+            HapticService.shared.warning()
+            remplacementRate = true
         }
     }
 
@@ -1263,7 +1315,12 @@ struct VoiceMealSheet: View {
             phase = .relecture
         case .echec(let message, let transcript):
             dernierTranscript = transcript
-            errorMessage = message
+            errorMessage = message.isEmpty ? nil : message
+            switch message {
+            case SpeechCaptureService.CaptureError.permissionDenied.message: panne = .micro
+            case SpeechCaptureService.CaptureError.recognizerUnavailable.message: panne = .sansDictee
+            default: panne = transcript.isEmpty ? .rienEntendu : .analyse
+            }
             phase = .failed
         case .limiteAtteinte(let transcript):
             // Un non-abonné n'arrive pas ici (la Page ouvre « Oups ! » sans
@@ -1273,7 +1330,7 @@ struct VoiceMealSheet: View {
             if onLimiteAtteinte != nil, !SubscriptionService.shared.isPremium {
                 limiteAtteinte()
             } else {
-                errorMessage = VoiceMealService.VoiceError.rateLimited.errorDescription
+                panne = .limite
                 phase = .failed
             }
         }
@@ -1282,7 +1339,6 @@ struct VoiceMealSheet: View {
     /// Après un échec d'analyse : le texte envoyé revient dans le champ, à
     /// corriger avant de relancer.
     private func corrigerLeTexte() {
-        HapticService.shared.tap()
         texteEcrit = dernierTranscript
         errorMessage = nil
         phase = saisieAuClavier ? .saisie : .relecture
@@ -1297,17 +1353,47 @@ struct VoiceMealSheet: View {
         fermer()
     }
 
+    /// Une seule analyse à la fois, et on en garde la main : annulée, sa
+    /// réponse ne remplace plus rien.
+    private func lancerLAnalyse(_ texte: String) {
+        tacheAnalyse?.cancel()
+        dernierTranscript = texte
+        phase = .analyzing
+        errorMessage = nil
+        tacheAnalyse = Task { await analyser(texte) }
+    }
+
+    /// « Annuler » : le texte revient dans son champ. Pendant la transcription
+    /// il n'y a encore aucun texte : la feuille se referme.
+    private func annulerLAnalyse() {
+        tacheAnalyse?.cancel()
+        tacheAnalyse = nil
+        guard !dernierTranscript.isEmpty else {
+            fermer()
+            return
+        }
+        texteEcrit = dernierTranscript
+        phase = saisieAuClavier ? .saisie : .relecture
+    }
+
     /// Analyse d'un texte déjà transcrit. Séparé de la capture pour qu'un échec
     /// serveur se rejoue d'un bouton, au lieu d'imposer une nouvelle dictée.
     private func analyser(_ text: String) async {
-        phase = .analyzing
-        errorMessage = nil
         do {
             let analysis = try await VoiceMealService.shared.analyze(transcript: text)
+            guard !Task.isCancelled else { return }
             appliquer(analysis)
-        } catch VoiceMealService.VoiceError.rateLimited {
-            appliquer(Depart.limiteAtteinte(transcript: text))
         } catch {
+            guard !Task.isCancelled else { return }
+            switch error as? VoiceMealService.VoiceError {
+            case .rateLimited:
+                appliquer(Depart.limiteAtteinte(transcript: text))
+                return
+            case .noFood, .tooShort:
+                panne = .rienReconnu
+            case .unavailable, .connexion, nil:
+                panne = .analyse
+            }
             errorMessage = error.localizedDescription
             phase = .failed
         }
@@ -1318,9 +1404,11 @@ struct VoiceMealSheet: View {
         quotedTranscript = analysis.transcript
         items = analysis.aliments
         removed = []
-        unites = Dictionary(uniqueKeysWithValues: analysis.aliments.compactMap { item in
+        remplacementRate = false
+        // Deux aliments au même numéro : on garde le premier, sans fermer l'app.
+        unites = Dictionary(analysis.aliments.compactMap { item in
             Self.unite(pour: item).map { (item.index, $0) }
-        })
+        }, uniquingKeysWith: { premier, _ in premier })
         tailles = unites.compactMapValues { $0.tailleParDefaut }
         // Une quantité non dite prend la portion standard, marquée « estimée »
         // sur sa ligne : on ne bloque plus l'ajout pour elle (8 oct. 2026).
@@ -1373,7 +1461,10 @@ struct VoiceMealSheet: View {
     }
 
     private func save() async {
-        guard !isSaving, let slot else { return }
+        guard !isSaving else { return }
+        // Le même repli que le libellé du bouton : sans repas choisi, il disait
+        // « Ajouter au dîner » et ne faisait rien.
+        let slot = self.slot ?? MealJournalService.MealSlot.from(date: Date())
         isSaving = true
         defer { isSaving = false }
 
@@ -1434,8 +1525,8 @@ struct VoiceMealSheet: View {
         }
 
         guard !entries.isEmpty else {
-            errorMessage = "Je n'ai pas réussi à enregistrer ces aliments."
-            echecEnregistrement = true
+            errorMessage = "Ces aliments n'ont pas pu être préparés. Vérifie ta connexion, puis réessaie."
+            panne = .enregistrement
             phase = .failed
             return
         }
@@ -1482,8 +1573,10 @@ struct VoiceMealSheet: View {
             fermer()
         } catch {
             AppLogger.database.report(error, context: "Enregistrement du repas dicté")
-            errorMessage = "L'enregistrement a échoué. Réessaie."
-            echecEnregistrement = true
+            errorMessage = PanneReseau.estReseau(error)
+                ? "Pas de connexion. Ton repas reste ici : réessaie dès que le réseau revient."
+                : "Ton repas reste ici, avec tes corrections. Réessaie dans un instant."
+            panne = .enregistrement
             phase = .failed
         }
     }
@@ -1687,7 +1780,7 @@ private struct VoiceItemRow: View {
                 vignette
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.nom)
+                    Text(NomAliment.affiche(item.nom))
                         .font(.dsHeadline)
                         .foregroundStyle(Color.dsTexte)
                         .lineLimit(2)
@@ -1698,7 +1791,7 @@ private struct VoiceItemRow: View {
                             PointEstimation()
                             Text(estimation)
                                 .font(Font.dsLegende.monospacedDigit())
-                                .foregroundStyle(Kiwio.ambre)
+                                .foregroundStyle(Color.dsAccent)
                                 .lineLimit(1)
                         }
                     } else {
@@ -1747,7 +1840,7 @@ private struct VoiceItemRow: View {
             } else {
                 Image(systemName: "fork.knife")
                     .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(teinte ?? Verre.iconeNeutre)
+                    .foregroundStyle(teinte ?? Color.dsSecondaire)
             }
         }
         .frame(width: 48, height: 48)
@@ -1963,18 +2056,18 @@ private struct AssietteMiniature: View {
             Circle()
                 .fill(Color.white)
             Circle()
-                .strokeBorder(Color(white: 0.92), lineWidth: 2)
+                .strokeBorder(Color.dsBoutonNeutre, lineWidth: 2)
                 .padding(3)
             if let illustration {
                 Fluent3DIcon(name: illustration, size: cote)
             } else {
                 Image(systemName: "fork.knife")
                     .font(.system(size: cote * 0.6, weight: .medium))
-                    .foregroundStyle(teinte ?? Verre.iconeNeutre)
+                    .foregroundStyle(teinte ?? Color.dsSecondaire)
             }
         }
         .frame(width: 32, height: 32)
-        .overlay(Circle().strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5))
+        .overlay(Circle().strokeBorder(Color.dsTrait, lineWidth: 0.5))
         .shadow(color: Verre.encreOmbre.opacity(0.18), radius: 3, y: 2)
         .accessibilityHidden(true)
     }
@@ -2152,13 +2245,14 @@ private struct RemplacementAlimentSheet: View {
             vm.query = dit
             vm.search()
         }
+        .onDisappear { vm.arreter() }
     }
 
     private var champ: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(Verre.iconeNeutre)
+                .foregroundStyle(Color.dsSecondaire)
                 .accessibilityHidden(true)
             TextField("Rechercher un aliment", text: $vm.query)
                 .font(Theme.bodyFont)
@@ -2177,15 +2271,11 @@ private struct RemplacementAlimentSheet: View {
     @ViewBuilder
     private var contenu: some View {
         if vm.hits.isEmpty && vm.isSearching {
-            ProgressView()
-                .tint(Color.dsAccent)
-                .padding(.top, Theme.spacingLG)
-        } else if vm.hits.isEmpty && vm.query.count >= 2 && !vm.isSearching {
-            Text("Aucun résultat. Essaie un autre nom.")
-                .font(.dsSousTitre)
-                .foregroundStyle(Color.dsSecondaire)
-                .multilineTextAlignment(.center)
-                .padding(.top, Theme.spacingLG)
+            RechercheEnAttente()
+        } else if vm.hits.isEmpty && vm.echecReseau {
+            RechercheHorsLigne { vm.search() }
+        } else if vm.hits.isEmpty && vm.query.count >= 2 {
+            RechercheSansResultat()
         } else {
             ForEach(RechercheVisuelle.sections(vm.hits, source: \.source, score: \.score,
                                                sousGroupe: { $0.sousGroupe })) { section in
@@ -2231,13 +2321,13 @@ private struct RemplacementAlimentSheet: View {
 
 extension VerreMatiere {
     /// La feuille détachée des bords (résultats de dictée, gratification) :
-    /// blanc 88 → 72 % sur un flou vivant, reflet blanc sur l'arête haute,
+    /// crème 94 → 86 % sur un flou vivant, reflet blanc sur l'arête haute,
     /// liseré intérieur, et une ombre qui monte vers la page.
     static let feuilleDetachee: VerreMatiere = {
         var matiere = VerreMatiere.carteFlottante
         matiere.arrets = [
-            Gradient.Stop(color: Color.white.opacity(0.88), location: 0),
-            Gradient.Stop(color: Color.white.opacity(0.72), location: 1),
+            Gradient.Stop(color: Color.dsFeuilleOpaque.opacity(0.94), location: 0),
+            Gradient.Stop(color: Color.dsFeuilleOpaque.opacity(0.86), location: 1),
         ]
         matiere.refletHaut = 1
         matiere.lisere = 0.8

@@ -92,6 +92,9 @@ struct PortionSheet: View {
     @State private var unite: UnitPortionCatalog.Unite?
     /// Index de la taille retenue (petit / moyen / gros) dans `unite.tailles`.
     @State private var taille: Int?
+    /// L'écriture a échoué : dit au-dessus du bouton, la quantité reste là.
+    @State private var echecAjout = false
+    @FocusState private var grammesActifs: Bool
     /// Un « − » ou un « + » a buté : la quantité fait alors non de la tête
     /// (`kiwiSecousse`), une fois par appui.
     @State private var butee = Butee()
@@ -159,6 +162,12 @@ struct PortionSheet: View {
                         } else {
                             editorControls
                                 .kiwiEntrance(1)
+                            if ProduitSec.estCompteSec(nom: detail.name,
+                                                       source: detail.id.hasPrefix("off:") ? "off" : detail.source,
+                                                       kcal100g: detail.kcal100g) {
+                                noteCard(ProduitSec.note)
+                                    .kiwiEntrance(2)
+                            }
                             if detail.microsIncomplets {
                                 microsNote
                                     .kiwiEntrance(2)
@@ -181,8 +190,17 @@ struct PortionSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
 
             VStack(spacing: 2) {
+                if echecAjout {
+                    Text("Cet aliment n'est pas encore noté. Vérifie ta connexion, puis réessaie.")
+                        .font(.dsLegendeMoyenne)
+                        .foregroundStyle(Color.dsAccent)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 6)
+                }
                 actions
             }
             .padding(.horizontal, DS.marge)
@@ -217,20 +235,21 @@ struct PortionSheet: View {
                 } label: {
                     Image(systemName: favori.wrappedValue ? "star.fill" : "star")
                         .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(favori.wrappedValue ? Color.teinteVitamineD : Verre.iconeNeutre)
+                        .foregroundStyle(favori.wrappedValue ? Color.teinteVitamineD : Color.dsSecondaire)
                         .frame(width: DS.cibleTactile, height: DS.cibleTactile)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.dsPress)
                 .accessibilityLabel(favori.wrappedValue ? "Retirer des favoris" : "Ajouter aux favoris")
             }
+            DSCloseButton { dismiss() }
         }
     }
 
     private var titleText: String {
         switch mode {
-        case .add(let d, _): return d.name
-        case .edit(let r), .info(let r): return r.name
+        case .add(let d, _): return NomAliment.affiche(d.name)
+        case .edit(let r), .info(let r): return NomAliment.affiche(r.name)
         }
     }
 
@@ -240,13 +259,21 @@ struct PortionSheet: View {
             let base = d.kcal100g.map { "\(Int($0.rounded())) kcal / 100 g" } ?? "calories inconnues"
             return d.brand.map { "\($0) · \(base)" } ?? base
         case .edit(let r):
-            return "\(r.record.slot.label) · aujourd'hui"
+            return "\(r.record.slot.label) · \(Self.jour(r.record.consumedAt))"
         case .info(let r):
             var parts = ["\(r.calories) kcal"]
             if let g = r.grams { parts.append("\(Int(g.rounded())) g") }
             parts.append(r.record.slot.label)
             return parts.joined(separator: " · ")
         }
+    }
+
+    /// « aujourd'hui », « hier », sinon la date : la fiche d'un repas de la
+    /// semaine passée disait « aujourd'hui ».
+    static func jour(_ date: Date, calendrier: Calendar = .current) -> String {
+        if calendrier.isDateInToday(date) { return "aujourd'hui" }
+        if calendrier.isDateInYesterday(date) { return "hier" }
+        return date.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "fr_FR")))
     }
 
     // MARK: - Contrôles quantité (presets + stepper + saisie libre)
@@ -259,19 +286,20 @@ struct PortionSheet: View {
                 PastillesUnites(unites: unites, active: unite) { choisirUnite($0) }
             }
 
+            // Le résultat d'abord, en grand ; les réglages dessous, sous le pouce.
             VStack(spacing: 12) {
-                if let unite {
-                    controlesUnite(unite)
-                } else {
-                    controlesGrammes
-                }
+                apercu
 
                 Rectangle()
                     .fill(Color.dsSeparateur)
                     .frame(height: 0.5)
                     .accessibilityHidden(true)
 
-                apercu
+                if let unite {
+                    controlesUnite(unite)
+                } else {
+                    controlesGrammes
+                }
             }
             .padding(.horizontal, DS.paddingCarte)
             .padding(.vertical, 14)
@@ -311,16 +339,7 @@ struct PortionSheet: View {
     private var apercu: some View {
         let valeurs = scaled
         return VStack(spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(DS.entier(valeurs.kcal))
-                    .dsPolice(28, .bold, design: .rounded, chiffres: true)
-                    .tracking(-0.9)
-                    .foregroundStyle(Color.dsTexte)
-                    .contentTransition(.numericText())
-                Text("kcal")
-                    .font(.dsSousTitre)
-                    .foregroundStyle(Color.dsSecondaire)
-            }
+            DSGrandChiffre(valeur: DS.entier(valeurs.kcal), unite: "kcal", taille: 40)
             macroPuces(p: valeurs.p, c: valeurs.c, f: valeurs.f)
         }
         .frame(maxWidth: .infinity)
@@ -424,6 +443,7 @@ struct PortionSheet: View {
                     // Champ en verre clair ; le liseré vert dit « ça se touche ».
                     TextField("0", text: gramsBinding)
                         .keyboardType(.numberPad)
+                        .focused($grammesActifs)
                         .multilineTextAlignment(.center)
                         .font(.system(size: 24, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(Color.dsTexte)
@@ -440,6 +460,21 @@ struct PortionSheet: View {
                 }
                 .kiwiSecousse(butee.secousses)
                 stepButton("plus", delta: 10)
+                // Le pavé numérique n'a pas de touche pour se refermer.
+                if grammesActifs {
+                    Button {
+                        HapticService.shared.lightTap()
+                        grammesActifs = false
+                    } label: {
+                        Text("OK")
+                            .font(.dsSousTitreFort)
+                            .foregroundStyle(Color.dsAccent)
+                            .frame(minWidth: DS.cibleTactile, minHeight: DS.cibleTactile)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Fermer le clavier")
+                }
             }
             .frame(maxWidth: .infinity)
         }
@@ -582,7 +617,7 @@ struct PortionSheet: View {
 
     private func noteCard(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            VerrePastilleIcone(symbole: "info", taille: 30, tailleIcone: 15)
+            DSTuileIcone(icone: "info", taille: 32)
             Text(text)
                 .font(.dsLegende)
                 .foregroundStyle(Color.dsSecondaire)
@@ -593,7 +628,7 @@ struct PortionSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: Verre.rayonTuile, style: .continuous)
-                .fill(Verre.tuileInactive)
+                .fill(Color.dsEncart)
         )
     }
 
@@ -607,11 +642,15 @@ struct PortionSheet: View {
                           enabled: grams > 0 && detail.kcal100g != nil) {
                 guard let onAdd else { return }
                 isWorking = true
+                echecAjout = false
                 let ok = await onAdd(Double(grams))
                 isWorking = false
                 if ok {
                     HapticService.shared.success()
                     dismiss()
+                } else {
+                    HapticService.shared.warning()
+                    echecAjout = true
                 }
             }
         case .edit(let row):
@@ -628,40 +667,15 @@ struct PortionSheet: View {
         }
     }
 
-    /// L'action principale : verre teinté vert, capsule de 54 pt, reflet qui
-    /// passe tant qu'elle est disponible.
+    /// L'action qui conclut la fiche : la même capsule que toutes les feuilles.
     private func primaryButton(_ title: String, enabled: Bool,
                                action: @escaping () async -> Void) -> some View {
-        Button {
+        DSCapsuleButton(titre: title, chargement: isWorking,
+                        hauteur: Verre.hauteurAction, brillance: enabled) {
             Task { await action() }
-        } label: {
-            ZStack {
-                if isWorking {
-                    ProgressView().tint(.white)
-                } else {
-                    Text(title)
-                        .font(.dsHeadline)
-                        .tracking(DSTracking.corps)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .padding(.horizontal, 16)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: Verre.hauteurAction)
-            .verrePrincipal()
-            .overlay {
-                if enabled && !isWorking {
-                    Color.clear
-                        .verreBrillance()
-                        .allowsHitTesting(false)
-                }
-            }
-            .contentShape(Capsule(style: .continuous))
-            .opacity(enabled ? 1 : 0.4)
         }
-        .buttonStyle(.dsPress)
-        .disabled(!enabled || isWorking)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
         .accessibilityIdentifier("portion.valider")
     }
 
@@ -768,6 +782,9 @@ final class FoodSearchViewModel: ObservableObject {
     /// La requête dont `hits` est la réponse : « aucun résultat » ne se dit
     /// que pour elle, pas pour la lettre d'avant.
     @Published private(set) var requeteServie = ""
+    /// Le serveur n'a pas répondu, et le téléphone n'avait rien : « aucun
+    /// résultat » serait faux.
+    @Published private(set) var echecReseau = false
     private var searchTask: Task<Void, Never>?
     private var fiches: [String: MealJournalService.FoodDetail] = [:]
     private var fichesEnCours: [String: Task<MealJournalService.FoodDetail, Error>] = [:]
@@ -775,6 +792,7 @@ final class FoodSearchViewModel: ObservableObject {
     func search() {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         searchTask?.cancel()
+        echecReseau = false
         guard q.count >= 2 else {
             hits = []
             requeteServie = ""
@@ -816,9 +834,17 @@ final class FoodSearchViewModel: ObservableObject {
                 hits = locaux
                 requeteServie = q
                 isSearching = false
+                echecReseau = locaux.isEmpty
                 AppLogger.database.warning("search_foods failed: \(error.localizedDescription, privacy: .public)")
             }
         }
+    }
+
+    /// La feuille se referme : plus rien ne cherche dans le vide.
+    func arreter() {
+        searchTask?.cancel()
+        searchTask = nil
+        isSearching = false
     }
 
     /// En dessous, on demande aussi au serveur (fautes de frappe).
@@ -852,6 +878,12 @@ private struct FicheAjout: Identifiable {
     var id: String { detail.id }
 }
 
+/// Ce que la recherche vient de faire, ou n'a pas pu faire.
+private struct MessageRecherche: Equatable {
+    let texte: String
+    let reussi: Bool
+}
+
 struct FoodSearchSheet: View {
     let slot: MealJournalService.MealSlot
     /// Les derniers aliments notés (`AlimentsHabituels.recents`), du plus
@@ -865,8 +897,12 @@ struct FoodSearchSheet: View {
     @StateObject private var vm = FoodSearchViewModel()
     @ObservedObject private var habituels = AlimentsHabituelsStore.shared
     @State private var ficheOuverte: FicheAjout?
-    @State private var loadingHitId: String?
-    @State private var confirmation: String?
+    /// Les lignes en cours d'ajout : chacune la sienne, on enchaîne les « + »
+    /// sans attendre la précédente.
+    @State private var enCours: Set<String> = []
+    @State private var message: MessageRecherche?
+    @State private var tacheMessage: Task<Void, Never>?
+    @FocusState private var champActif: Bool
     /// Lignes dont le « + » montre encore sa coche (elle redevient « + » au
     /// bout d'un instant : on peut ajouter deux fois le même aliment).
     @State private var ajoutes: Set<String> = []
@@ -895,8 +931,8 @@ struct FoodSearchSheet: View {
             ScrollView {
                 VStack(spacing: Theme.spacingMD) {
                     searchBar
-                    if let confirmation {
-                        confirmationPill(confirmation)
+                    if let message {
+                        capsuleDeMessage(message)
                     }
                     contenu
                 }
@@ -920,6 +956,14 @@ struct FoodSearchSheet: View {
             }
         }
         .verreFeuille()
+        // Le clavier tout de suite : on vient ici pour taper un nom. Les
+        // récents restent visibles au-dessus, et le glissé le referme.
+        // Au tour suivant : posé pendant l'arrivée de la feuille, le focus se perd.
+        .onAppear { DispatchQueue.main.async { champActif = true } }
+        .onDisappear {
+            vm.arreter()
+            tacheMessage?.cancel()
+        }
         .task {
             // Lancé au démarrage de l'app ; ici seulement s'il manquait encore.
             Task.detached(priority: .userInitiated) { await CatalogueRecherche.shared.preparer() }
@@ -975,17 +1019,11 @@ struct FoodSearchSheet: View {
             }
             if distants.isEmpty {
                 if vm.isSearching {
-                    if locaux.isEmpty {
-                        ProgressView()
-                            .tint(Color.dsAccent)
-                            .padding(.top, Theme.spacingLG)
-                    }
+                    if locaux.isEmpty { RechercheEnAttente() }
+                } else if vm.echecReseau {
+                    RechercheHorsLigne { vm.search() }
                 } else if locaux.isEmpty && vm.requeteServie == requete {
-                    Text("Aucun résultat. Essaie un autre nom.")
-                        .font(.dsSousTitre)
-                        .foregroundStyle(Color.dsSecondaire)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, Theme.spacingLG)
+                    RechercheSansResultat()
                 }
             } else {
                 ForEach(RechercheVisuelle.sections(distants, source: \.source, score: \.score,
@@ -1055,7 +1093,7 @@ struct FoodSearchSheet: View {
                 }
                 ligne(hit: aliment.hit, sousTitre: aliment.sousTitre,
                       ouvrir: { ouvrir(aliment) }, ajouter: { ajouter(aliment) },
-                      libelleAjout: "Ajouter \(aliment.nom), \(Int(aliment.grammes.rounded())) grammes")
+                      libelleAjout: "Ajouter \(NomAliment.affiche(aliment.nom)), \(Int(aliment.grammes.rounded())) grammes")
                     .kiwiEntrance(index)
             }
         }
@@ -1067,10 +1105,12 @@ struct FoodSearchSheet: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(Verre.iconeNeutre)
+                .foregroundStyle(Color.dsSecondaire)
                 .accessibilityHidden(true)
             TextField("Rechercher un aliment", text: $vm.query)
                 .font(Theme.bodyFont)
+                .focused($champActif)
+                .submitLabel(.search)
                 .accessibilityIdentifier("recherche.champ")
                 .autocorrectionDisabled()
                 .onChange(of: vm.query) { _, _ in vm.search() }
@@ -1084,6 +1124,7 @@ struct FoodSearchSheet: View {
                 Button {
                     vm.query = ""
                     vm.hits = []
+                    champActif = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 17))
@@ -1146,7 +1187,7 @@ struct FoodSearchSheet: View {
             ajouter(favori)
         } label: {
             HStack(spacing: 6) {
-                if loadingHitId == favori.id {
+                if enCours.contains(favori.id) {
                     ProgressView().scaleEffect(0.7)
                 } else {
                     Image(systemName: "star.fill")
@@ -1154,7 +1195,7 @@ struct FoodSearchSheet: View {
                         .foregroundStyle(Color.teinteVitamineD)
                         .accessibilityHidden(true)
                 }
-                Text(favori.nom)
+                Text(NomAliment.affiche(favori.nom))
                     .font(.dsSousTitreMoyen)
                     .foregroundStyle(Color.dsTexte)
                     .lineLimit(1)
@@ -1166,7 +1207,7 @@ struct FoodSearchSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.dsPress)
-        .disabled(loadingHitId != nil)
+        .disabled(enCours.contains(favori.id))
         .contextMenu {
             Button {
                 ouvrir(favori)
@@ -1179,15 +1220,16 @@ struct FoodSearchSheet: View {
                 Label("Retirer des favoris", systemImage: "star.slash")
             }
         }
-        .accessibilityLabel("Ajouter \(favori.nom), \(Int(favori.grammes.rounded())) grammes")
+        .accessibilityLabel("Ajouter \(NomAliment.affiche(favori.nom)), \(Int(favori.grammes.rounded())) grammes")
         .kiwiEntrance(index)
     }
 
     private func hitRow(_ hit: MealJournalService.FoodHit) -> some View {
-        ligne(hit: hit, sousTitre: nil,
-              ouvrir: { openDetail(hit) }, ajouter: { quickAdd(hit) },
-              libelleAjout: UnitPortionCatalog.unite(pourNom: hit.name).map { "Ajouter \(hit.name), \($0.libelle(nombre: 1))" }
-                  ?? "Ajouter \(hit.name), 100 grammes")
+        let nom = NomAliment.affiche(hit.name)
+        return ligne(hit: hit, sousTitre: nil,
+                     ouvrir: { openDetail(hit) }, ajouter: { quickAdd(hit) },
+                     libelleAjout: UnitPortionCatalog.unite(pourNom: hit.name).map { "Ajouter \(nom), \($0.libelle(nombre: 1))" }
+                         ?? "Ajouter \(nom), 100 grammes")
     }
 
     /// Une ligne : toucher ouvre la fiche portion, le « + » ajoute d'un geste,
@@ -1212,7 +1254,7 @@ struct FoodSearchSheet: View {
                 ajouter()
             } label: {
                 ZStack {
-                    if loadingHitId == hit.id {
+                    if enCours.contains(hit.id) {
                         ProgressView().tint(.white).scaleEffect(0.7)
                     } else {
                         Image(systemName: ajoutes.contains(hit.id) ? "checkmark" : "plus")
@@ -1231,7 +1273,7 @@ struct FoodSearchSheet: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.dsPress)
-            .disabled(loadingHitId != nil)
+            .disabled(enCours.contains(hit.id))
             .accessibilityLabel(libelleAjout)
         }
         .padding(.leading, 12)
@@ -1314,15 +1356,18 @@ struct FoodSearchSheet: View {
     }
 
     private func ouvrirFiche(id: String, grammes: Double?) {
-        guard loadingHitId == nil else { return }
+        guard !enCours.contains(id) else { return }
         HapticService.shared.selection()
-        loadingHitId = id
+        enCours.insert(id)
         Task {
-            defer { loadingHitId = nil }
+            defer { enCours.remove(id) }
             do {
                 let detail = try await vm.fiche(id)
+                // Deux lignes touchées de suite : une seule fiche s'ouvre.
+                guard ficheOuverte == nil else { return }
                 ficheOuverte = FicheAjout(detail: detail, grammes: grammes)
             } catch {
+                direQueCaARate("Cet aliment ne s'ouvre pas. Vérifie ta connexion, puis réessaie.")
                 AppLogger.database.warning("get_food failed: \(error.localizedDescription, privacy: .public)")
             }
         }
@@ -1340,14 +1385,15 @@ struct FoodSearchSheet: View {
     }
 
     private func ajouterDirect(id: String, grammes demandes: Double?) {
-        guard loadingHitId == nil else { return }
+        guard !enCours.contains(id) else { return }
         HapticService.shared.selection()
-        loadingHitId = id
+        enCours.insert(id)
         Task {
-            defer { loadingHitId = nil }
+            defer { enCours.remove(id) }
             do {
                 let detail = try await vm.fiche(id)
                 guard detail.kcal100g != nil else {
+                    guard ficheOuverte == nil else { return }
                     ficheOuverte = FicheAjout(detail: detail, grammes: nil)   // fiche → note « incomptable »
                     return
                 }
@@ -1362,8 +1408,11 @@ struct FoodSearchSheet: View {
                     marquerAjoute(id)
                     habituels.apresAjout(detail, grammes: grams)
                     showConfirmation(for: detail, grams: grams)
+                } else {
+                    direQueCaARate("Cet aliment n'est pas encore noté. Vérifie ta connexion, puis réessaie.")
                 }
             } catch {
+                direQueCaARate("Cet aliment n'est pas encore noté. Vérifie ta connexion, puis réessaie.")
                 AppLogger.database.warning("quickAdd failed: \(error.localizedDescription, privacy: .public)")
             }
         }
@@ -1372,10 +1421,24 @@ struct FoodSearchSheet: View {
     private func showConfirmation(for detail: MealJournalService.FoodDetail, grams: Double) {
         let kcal = Int(((detail.kcal100g ?? 0) * grams / 100).rounded())
         nombreAjouts += 1
-        withAnimation(animationConfirmation) { confirmation = "\(detail.name) ajouté · \(kcal) kcal" }
-        Task {
-            try? await Task.sleep(nanoseconds: 2_200_000_000)
-            withAnimation(animationConfirmation) { confirmation = nil }
+        dire(MessageRecherche(texte: "Ajouté : \(NomAliment.affiche(detail.name)), \(kcal) kcal", reussi: true))
+    }
+
+    private func direQueCaARate(_ texte: String) {
+        HapticService.shared.warning()
+        dire(MessageRecherche(texte: texte, reussi: false))
+    }
+
+    /// Un message à la fois : le minuteur du précédent s'arrête, il effaçait
+    /// parfois le suivant au bout d'une demi-seconde.
+    private func dire(_ nouveau: MessageRecherche) {
+        tacheMessage?.cancel()
+        withAnimation(animationConfirmation) { message = nouveau }
+        AccessibilityNotification.Announcement(nouveau.texte).post()
+        tacheMessage = Task {
+            try? await Task.sleep(for: .seconds(nouveau.reussi ? 2.2 : 5))
+            guard !Task.isCancelled else { return }
+            withAnimation(animationConfirmation) { message = nil }
         }
     }
 
@@ -1385,22 +1448,24 @@ struct FoodSearchSheet: View {
         reduceMotion ? Animation.kiwiFondu : Animation.kiwiFluide
     }
 
-    /// « Yaourt ajouté · 96 kcal » : une capsule de verre vert pâle, la coche
-    /// dans sa pastille.
-    private func confirmationPill(_ text: String) -> some View {
+    /// « Ajouté : Yaourt, 96 kcal », ou ce qui n'a pas marché.
+    private func capsuleDeMessage(_ message: MessageRecherche) -> some View {
         HStack(spacing: 8) {
-            VerrePastilleIcone(symbole: "checkmark", teinte: Color.teinteKiwi, taille: 30, tailleIcone: 14)
-            Text(text)
+            VerrePastilleIcone(symbole: message.reussi ? "checkmark" : "exclamationmark",
+                               teinte: message.reussi ? Color.teinteKiwi : Color.dsAccentVif,
+                               taille: 30, tailleIcone: 14)
+            Text(message.texte)
                 .font(.dsLegende.weight(.semibold))
                 .foregroundStyle(Color.dsTexte)
-                .lineLimit(1)
+                .lineLimit(message.reussi ? 1 : 3)
                 .minimumScaleFactor(0.85)
+                .padding(.vertical, 6)
             Spacer(minLength: 0)
         }
         .padding(.leading, 8)
         .padding(.trailing, 16)
         .frame(minHeight: 46)
-        .verre(.clairActif, forme: Capsule(style: .continuous))
+        .verre(.clairActif, forme: RoundedRectangle(cornerRadius: 23, style: .continuous))
         .accessibilityElement(children: .combine)
         .transition(reduceMotion
             ? AnyTransition.opacity

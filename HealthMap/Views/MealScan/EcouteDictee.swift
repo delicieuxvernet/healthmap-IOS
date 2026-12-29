@@ -716,7 +716,7 @@ private struct EcouteScene: View {
         }
         .buttonStyle(.dsPress)
         .accessibilityLabel("Terminer la dictée")
-        .accessibilityHint("Lance l'analyse de ce que tu viens de dire")
+        .accessibilityHint("Affiche ce que tu viens de dire, à relire avant l'analyse")
     }
 
     private var gesteAnnuler: some View {

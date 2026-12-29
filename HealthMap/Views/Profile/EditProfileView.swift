@@ -1,30 +1,19 @@
 import SwiftUI
 
-// MARK: - Edit Profile View (editable — Vague E Phase 4.3)
-/// Version 100% editable : chaque fieldRow ouvre un EditFieldSheet contextuel,
-/// les changements sont appliqués au `dashboardVM.profile` en direct,
-/// et sync Supabase via `DatabaseService.saveProfile` au tap sur "Sauvegarder".
-///
-/// Pattern Apple Health : edit field-by-field en sheet, pas un gros formulaire.
-/// Respecte CLAUDE.md §2.4 (audit-a/b/c), §2.5 (non-modification hors scope).
-///
-/// Verre liquide (2 octobre 2026) : page poussée sur `VerrePageFond()`, cartes
-/// de verre (rayon 24), pastilles carrées de 30 pt comme sur l'onglet Réglages,
-/// actions en verre vert. Aucun champ, aucune valeur, aucune écriture ne change.
+// MARK: - Mes informations du questionnaire (2.2.0)
+/// Chaque réponse s'ouvre dans sa propre feuille et s'enregistre toute seule
+/// (`EnregistrementProfil`) : plus de bouton « Sauvegarder » à trouver, plus de
+/// modification laissée en route quand on quitte la page. Les champs, leurs
+/// options et leurs valeurs viennent du questionnaire, rien n'est recopié.
 struct EditProfileView: View {
     @EnvironmentObject var dashboardVM: DashboardViewModel
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Snapshot du profile au mount — référence pour détecter les unsaved changes
-    /// et restaurer en cas de discard.
-    @State private var originalProfile: UserProfile?
-
-    /// Field en cours d'édition — nil par défaut, set au tap sur fieldRow.
+    /// Le champ en cours d'édition ; `nil` : aucune feuille ouverte.
     @State private var editingField: EditableField?
-
-    @State private var isSaving = false
-    @State private var showSaved = false
+    /// Le champ dont l'écriture est en route.
+    @State private var champEnCours: String?
+    /// Ce qui a empêché l'enregistrement ; `nil` = rien à dire.
     @State private var saveError: String?
     @State private var expandedSection: EditSection?
 
@@ -70,18 +59,19 @@ struct EditProfileView: View {
 
     private var profile: UserProfile { dashboardVM.profile }
 
-    /// Changements non sauvegardés si le snapshot diffère du profile actuel.
-    private var hasUnsavedChanges: Bool {
-        guard let original = originalProfile else { return false }
-        return original != dashboardVM.profile
-    }
-
     var body: some View {
         ZStack {
             VerrePageFond()
 
             ScrollView {
-                VStack(spacing: DS.interCarte) {
+                VStack(alignment: .leading, spacing: DS.interCarte) {
+                    Text("Touche une réponse pour la changer. Elle est enregistrée tout de suite.")
+                        .font(.dsSousTitre)
+                        .tracking(DSTracking.sousTitre)
+                        .foregroundStyle(Color.dsSecondaire)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, DS.marge + 4)
+
                     // Toujours visible (même sur iPad où HealthKit est indisponible) pour
                     // identifier clairement la fonctionnalité Apple Santé — App Review 2.5.1.
                     appleHealthCard
@@ -89,8 +79,7 @@ struct EditProfileView: View {
                         sectionCard(section)
                     }
                 }
-                .padding(.vertical, Theme.spacingMD)
-                .padding(.bottom, hasUnsavedChanges ? 100 : 20)
+                .padding(.vertical, 16)
             }
             .task {
                 // Si déjà lié, on rafraîchit silencieusement les valeurs à l'ouverture.
@@ -98,40 +87,24 @@ struct EditProfileView: View {
                     healthSnapshot = await HealthKitService.shared.importSnapshot()
                 }
             }
-
-            // Sticky save button — visible uniquement si modifications
-            VStack {
-                Spacer()
-                if hasUnsavedChanges {
-                    saveButton
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .animation(reduceMotion ? nil : Animation.kiwiFluide, value: hasUnsavedChanges)
         }
         // Page poussée dans la pile des Réglages : la barre d'onglets reste
-        // au-dessus. Sans cette réserve, le bouton de sauvegarde collé en bas
-        // se retrouvait dessous, hors d'atteinte.
+        // au-dessus, le bas du contenu lui laisse la place.
         .kiwiTabBarBottomInset()
         .navigationTitle("Mon questionnaire")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            if originalProfile == nil {
-                originalProfile = dashboardVM.profile
-            }
-        }
+        .kiwiNavigationBarBackground()
+        .signaleSesFeuilles("reglages.profil", ouverte: editingField != nil)
         .sheet(item: $editingField) { field in
             // La feuille pose elle-même son fond de verre (`.verreFeuille()`).
             EditFieldSheet(
                 field: field,
                 currentValue: currentValueForField(field.id),
-                onSave: { newValue in
-                    applyFieldChange(fieldId: field.id, newValue: newValue)
-                }
+                onSave: { valeur in enregistrer(field.id, valeur) }
             )
         }
         .alert(
-            "Erreur de sauvegarde",
+            "Pas enregistré",
             isPresented: Binding(
                 get: { saveError != nil },
                 set: { if !$0 { saveError = nil } }
@@ -159,7 +132,7 @@ struct EditProfileView: View {
                         .tracking(DSTracking.corps)
                         .foregroundStyle(Color.dsTexte)
                     if healthLinked {
-                        Text("Connecté, synchronisé")
+                        Text("Connecté")
                             .font(.dsLegende)
                             .foregroundStyle(Color.dsSecondaire)
                     } else {
@@ -292,21 +265,20 @@ struct EditProfileView: View {
             let granted = await HealthKitService.shared.requestAuthorization()
             guard granted else {
                 healthSyncing = false
-                healthNote = "Autorisation refusée. Tu peux l'activer dans Réglages > Santé."
+                healthNote = "Apple Santé n'a pas répondu. Tu peux ouvrir l'accès dans Réglages, Confidentialité, Santé."
                 HapticService.shared.error()
                 return
             }
             let snap = await HealthKitService.shared.importSnapshot()
             healthSnapshot = snap
             healthLinked = true
-            applyHealthSnapshot(snap)
             healthSyncing = false
             if snap.isEmpty {
                 healthNote = "Connecté, mais aucune donnée partagée pour l'instant."
                 HapticService.shared.success()
             } else {
-                HapticService.shared.success()
-                await save() // persiste le profil + recalcule les scores
+                // Seules les valeurs d'Apple Santé sont écrites.
+                annoncer(await EnregistrementProfil.modifier(dashboardVM) { Self.reprendre(snap, dans: &$0) })
             }
         }
     }
@@ -318,28 +290,27 @@ struct EditProfileView: View {
         HapticService.shared.selection()
     }
 
-    /// Écrit les valeurs importées dans les champs profil correspondants
-    /// (uniquement celles réellement présentes dans l'instantané).
-    private func applyHealthSnapshot(_ snap: HealthKitService.HealthSnapshot) {
-        var p = dashboardVM.profile
+    /// Reprend les valeurs importées, uniquement celles réellement présentes.
+    private static func reprendre(_ snap: HealthKitService.HealthSnapshot, dans p: inout UserProfile) {
         if let kg = snap.weightKg { p.weight = HealthKitService.weightString(forKilograms: kg) }
         if let steps = snap.steps { p.strengthTraining = HealthKitService.activityLevel(forSteps: steps) }
         if let hours = snap.sleepHours { p.sleepHours = HealthKitService.sleepBucket(forHours: hours) }
-        dashboardVM.profile = p
     }
 
+    private static let sansDonnee = "Pas de donnée"
+
     private func stepsDisplay(_ snap: HealthKitService.HealthSnapshot?) -> String {
-        guard let steps = snap?.steps else { return "—" }
+        guard let steps = snap?.steps else { return Self.sansDonnee }
         return "\(steps) pas par jour"
     }
 
     private func weightDisplay(_ snap: HealthKitService.HealthSnapshot?) -> String {
-        guard let kg = snap?.weightKg else { return "—" }
-        return HealthKitService.weightString(forKilograms: kg) + " kg"
+        guard let kg = snap?.weightKg else { return Self.sansDonnee }
+        return ObjectifPoids.affichageCourt(kg) + " kg"
     }
 
     private func sleepDisplay(_ snap: HealthKitService.HealthSnapshot?) -> String {
-        guard let hours = snap?.sleepHours else { return "—" }
+        guard let hours = snap?.sleepHours else { return Self.sansDonnee }
         let whole = Int(hours)
         let mins = Int((hours - Double(whole)) * 60)
         return "\(whole) h \(String(format: "%02d", mins))"
@@ -371,7 +342,7 @@ struct EditProfileView: View {
                         .accessibilityHidden(true)
                 }
                 .padding(.horizontal, DS.paddingCarte)
-                .padding(.vertical, 10)
+                .padding(.vertical, 12)
                 .frame(minHeight: ReglageMetrique.hauteurLigne)
                 .contentShape(Rectangle())
             }
@@ -416,217 +387,118 @@ struct EditProfileView: View {
                     .foregroundStyle(Color.dsSecondaire)
                     .lineLimit(1)
 
-                DSChevron()
+                if champEnCours == field.id {
+                    ProgressView().controlSize(.small)
+                } else {
+                    DSChevron()
+                }
             }
             .padding(.horizontal, DS.paddingCarte)
-            .padding(.vertical, 13)
+            .padding(.vertical, 12)
             .frame(minHeight: DS.cibleTactile)
             .contentShape(Rectangle())
         }
         .buttonStyle(.dsPress)
         .accessibilityLabel("\(field.label), valeur actuelle : \(displayValue(for: field.id))")
-        .accessibilityHint("Appuyer pour modifier")
+        .accessibilityHint("Touche deux fois pour modifier.")
     }
 
-    // MARK: - Save Button
-    private var saveButton: some View {
-        Button {
-            Task { await save() }
-        } label: {
-            HStack(spacing: 8) {
-                if isSaving {
-                    ProgressView()
-                        .tint(.white)
-                        .controlSize(.small)
-                } else if showSaved {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 16, weight: .bold))
-                    Text("Sauvegardé")
-                } else {
-                    Image(systemName: "square.and.arrow.down")
-                        .font(.system(size: 16))
-                    Text("Sauvegarder les modifications")
-                }
-            }
-            .font(.dsHeadline)
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: DS.hauteurBouton)
-            .verrePrincipal()
-            .contentShape(Capsule())
+    // MARK: - Enregistrer
+
+    /// La réponse change à l'écran, elle part au serveur, et l'écran dit si
+    /// c'est fait. En cas d'échec, la réponse d'avant revient.
+    private func enregistrer(_ id: String, _ valeur: [String]) {
+        champEnCours = id
+        Task {
+            let issue = await EnregistrementProfil.modifier(dashboardVM) { Self.appliquer(id, valeur, a: &$0) }
+            if champEnCours == id { champEnCours = nil }
+            annoncer(issue)
         }
-        .buttonStyle(.dsPress)
-        .disabled(isSaving || showSaved)
-        .padding(.horizontal, DS.marge)
-        .padding(.top, Theme.spacingLG)
-        .padding(.bottom, Theme.spacingMD)
-        // Le formulaire qui défile se fond dans un flou sous le bouton, au
-        // lieu de disparaître derrière un aplat.
-        .background { EditProfileBordBas() }
     }
 
-    // MARK: - Save to Supabase
-    private func save() async {
-        guard !isSaving else { return }
-        isSaving = true
-        HapticService.shared.primary()
-
-        guard SupabaseService.shared.safeClient != nil else {
-            isSaving = false
-            saveError = "Connexion indisponible. Réessaie dans un instant."
+    private func annoncer(_ issue: EnregistrementProfil.Issue) {
+        if let probleme = issue.probleme {
             HapticService.shared.error()
-            return
-        }
-        guard let session = await AuthService.shared.currentSession else {
-            isSaving = false
-            saveError = "Ta connexion a expiré. Reconnecte-toi."
-            HapticService.shared.error()
-            return
-        }
-
-        // Un profil qui n'a pas été lu au serveur ne s'enregistre pas : il
-        // remplacerait les réponses de la personne.
-        let modifie = dashboardVM.profile
-        guard await dashboardVM.profilPretAEcrire() else {
-            isSaving = false
-            if dashboardVM.profilLu {
-                // Le serveur avait autre chose : l'écran montre ses réponses.
-                originalProfile = dashboardVM.profile
-                saveError = "Ton profil avait changé sur un autre appareil. Il est à jour : refais ta modification."
-            } else {
-                saveError = "Connexion indisponible. Réessaie dans un instant."
-            }
-            HapticService.shared.error()
-            return
-        }
-        dashboardVM.profile = modifie
-
-        let userId = session.user.id.uuidString
-        let email = session.user.email ?? ""
-
-        do {
-            try await NetworkService.shared.withRetry {
-                try await DatabaseService.shared.saveProfile(
-                    userId: userId,
-                    email: email,
-                    firstName: dashboardVM.profile.firstName,
-                    questionnaireData: dashboardVM.profile
-                )
-            }
-            dashboardVM.memoriserProfil()
-
-            // Recompute local scores avec le nouveau profile
-            dashboardVM.computeLocalScores()
-
-            // Refresh du snapshot pour éviter unsavedChanges fantôme
-            originalProfile = dashboardVM.profile
-
+            saveError = probleme
+        } else if issue == .enregistre {
             HapticService.shared.success()
-            withAnimation(reduceMotion ? nil : Animation.kiwiFluide) {
-                showSaved = true
-            }
-            isSaving = false
-
-            // Toast positif via ToastService (déjà branché en Vague B)
-            ToastService.shared.currentToast = "Profil mis à jour. Tes scores ont été recalculés"
-            ToastService.shared.isShowing = true
-            Task {
-                try? await Task.sleep(for: .seconds(3))
-                ToastService.shared.isShowing = false
-            }
-
-            // Auto-hide "Sauvegardé" confirmation
-            Task {
-                try? await Task.sleep(for: .seconds(2))
-                withAnimation(reduceMotion ? nil : Animation.kiwiFluide) {
-                    showSaved = false
-                }
-            }
-        } catch {
-            isSaving = false
-            saveError = "Impossible de sauvegarder. Vérifie ta connexion et réessaie."
-            HapticService.shared.error()
-            AppLogger.database.error("EditProfile save failed: \(error.localizedDescription, privacy: .public)")
+            ToastService.shared.confirmer("Enregistré. Tes chiffres sont à jour.")
         }
     }
 
-    // MARK: - Apply Field Change
-    private func applyFieldChange(fieldId: String, newValue: Any) {
-        var p = dashboardVM.profile
-
+    /// Écrit la réponse d'un champ dans le profil. Une valeur pour un champ
+    /// simple, la liste entière pour un choix multiple.
+    nonisolated static func appliquer(_ fieldId: String, _ valeur: [String], a p: inout UserProfile) {
+        let simple = valeur.first ?? ""
         switch fieldId {
-        case "firstName": p.firstName = (newValue as? String) ?? ""
-        case "age": p.age = (newValue as? String) ?? ""
+        case "firstName": p.firstName = simple
+        case "age": p.age = simple
         case "gender":
-            if let s = newValue as? String {
-                p.gender = (s == "femme") ? .femme : .homme
-            }
-        case "height": p.height = (newValue as? String) ?? ""
-        case "weight": p.weight = (newValue as? String) ?? ""
-        case "weightTrend": p.weightTrend = (newValue as? String) ?? ""
-        case "indoorWork": p.indoorWork = (newValue as? String) ?? ""
-        case "sunExposure": p.sunExposure = (newValue as? String) ?? ""
-        case "skinType": p.skinType = (newValue as? String) ?? ""
-        case "strengthTraining": p.strengthTraining = (newValue as? String) ?? ""
-        case "stressLevel": p.stressLevel = (newValue as? String) ?? ""
-        case "sleepHours": p.sleepHours = (newValue as? String) ?? ""
-        case "wakeFeeling": p.wakeFeeling = (newValue as? String) ?? ""
-        case "caffeineIntake": p.caffeineIntake = (newValue as? String) ?? ""
-        case "waterIntake": p.waterIntake = (newValue as? String) ?? ""
-        case "alcohol": p.alcohol = (newValue as? String) ?? ""
-        case "dietType": p.dietType = (newValue as? String) ?? ""
-        case "vegetableServings": p.vegetableServings = (newValue as? String) ?? ""
-        case "fruitServings": p.fruitServings = (newValue as? String) ?? ""
-        case "fattyFish": p.fattyFish = (newValue as? String) ?? ""
-        case "meatPoultry": p.meatPoultry = (newValue as? String) ?? ""
-        case "dairyServings": p.dairyServings = (newValue as? String) ?? ""
-        case "nutsPerWeek": p.nutsPerWeek = (newValue as? String) ?? ""
-        case "symptoms": p.symptoms = (newValue as? [String]) ?? []
-        case "medications": p.medications = (newValue as? [String]) ?? []
-        case "digestiveConditions": p.digestiveConditions = (newValue as? [String]) ?? []
-        case "surgicalHistory": p.surgicalHistory = (newValue as? [String]) ?? []
-        case "medicalHistory": p.medicalHistory = (newValue as? [String]) ?? []
-        case "allergies": p.allergies = (newValue as? [String]) ?? []
+            p.gender = simple == "femme" ? .femme : .homme
+        case "height": p.height = simple
+        case "weight": p.weight = simple
+        case "weightTrend": p.weightTrend = simple
+        case "indoorWork": p.indoorWork = simple
+        case "sunExposure": p.sunExposure = simple
+        case "skinType": p.skinType = simple
+        case "strengthTraining": p.strengthTraining = simple
+        case "stressLevel": p.stressLevel = simple
+        case "sleepHours": p.sleepHours = simple
+        case "wakeFeeling": p.wakeFeeling = simple
+        case "caffeineIntake": p.caffeineIntake = simple
+        case "waterIntake": p.waterIntake = simple
+        case "alcohol": p.alcohol = simple
+        case "dietType": p.dietType = simple
+        case "vegetableServings": p.vegetableServings = simple
+        case "fruitServings": p.fruitServings = simple
+        case "fattyFish": p.fattyFish = simple
+        case "meatPoultry": p.meatPoultry = simple
+        case "dairyServings": p.dairyServings = simple
+        case "nutsPerWeek": p.nutsPerWeek = simple
+        case "symptoms": p.symptoms = valeur
+        case "medications": p.medications = valeur
+        case "digestiveConditions": p.digestiveConditions = valeur
+        case "surgicalHistory": p.surgicalHistory = valeur
+        case "medicalHistory": p.medicalHistory = valeur
+        case "allergies": p.allergies = valeur
         default: return
         }
-
-        dashboardVM.profile = p
     }
 
     // MARK: - Current value extractor
-    private func currentValueForField(_ id: String) -> Any {
+    private func currentValueForField(_ id: String) -> [String] {
         let p = profile
         switch id {
-        case "firstName": return p.firstName
-        case "age": return p.age
-        case "gender": return p.gender == .femme ? "femme" : "homme"
-        case "height": return p.height
-        case "weight": return p.weight
-        case "weightTrend": return p.weightTrend
-        case "indoorWork": return p.indoorWork
-        case "sunExposure": return p.sunExposure
-        case "skinType": return p.skinType
-        case "strengthTraining": return p.strengthTraining
-        case "stressLevel": return p.stressLevel
-        case "sleepHours": return p.sleepHours
-        case "wakeFeeling": return p.wakeFeeling
-        case "caffeineIntake": return p.caffeineIntake
-        case "waterIntake": return p.waterIntake
-        case "alcohol": return p.alcohol
-        case "dietType": return p.dietType
-        case "vegetableServings": return p.vegetableServings
-        case "fruitServings": return p.fruitServings
-        case "fattyFish": return p.fattyFish
-        case "meatPoultry": return p.meatPoultry
-        case "dairyServings": return p.dairyServings
-        case "nutsPerWeek": return p.nutsPerWeek
+        case "firstName": return [p.firstName]
+        case "age": return [p.age]
+        case "gender": return [p.gender == .femme ? "femme" : "homme"]
+        case "height": return [p.height]
+        case "weight": return [p.weight]
+        case "weightTrend": return [p.weightTrend]
+        case "indoorWork": return [p.indoorWork]
+        case "sunExposure": return [p.sunExposure]
+        case "skinType": return [p.skinType]
+        case "strengthTraining": return [p.strengthTraining]
+        case "stressLevel": return [p.stressLevel]
+        case "sleepHours": return [p.sleepHours]
+        case "wakeFeeling": return [p.wakeFeeling]
+        case "caffeineIntake": return [p.caffeineIntake]
+        case "waterIntake": return [p.waterIntake]
+        case "alcohol": return [p.alcohol]
+        case "dietType": return [p.dietType]
+        case "vegetableServings": return [p.vegetableServings]
+        case "fruitServings": return [p.fruitServings]
+        case "fattyFish": return [p.fattyFish]
+        case "meatPoultry": return [p.meatPoultry]
+        case "dairyServings": return [p.dairyServings]
+        case "nutsPerWeek": return [p.nutsPerWeek]
         case "symptoms": return p.symptoms
         case "medications": return p.medications
         case "digestiveConditions": return p.digestiveConditions
         case "surgicalHistory": return p.surgicalHistory
         case "medicalHistory": return p.medicalHistory
         case "allergies": return p.allergies
-        default: return ""
+        default: return []
         }
     }
 
@@ -658,7 +530,7 @@ struct EditProfileView: View {
                 EditableField(id: "age", label: "Âge", emoji: "🎂", kind: .number(unit: "ans", min: AgeMinimum.ans, max: 110)),
                 EditableField(id: "gender", label: "Genre", emoji: "⚧", kind: .pickerSingle(options: options("gender"))),
                 EditableField(id: "height", label: "Taille", emoji: "📏", kind: .number(unit: "cm", min: 120, max: 230)),
-                EditableField(id: "weight", label: "Poids", emoji: "⚖️", kind: .number(unit: "kg", min: 30, max: 250)),
+                EditableField(id: "weight", label: "Poids", emoji: "⚖️", kind: .decimal(unit: "kg", min: ObjectifPoids.bornes.lowerBound, max: ObjectifPoids.bornes.upperBound)),
                 EditableField(id: "weightTrend", label: "Tendance poids", emoji: "📈", kind: .pickerSingle(options: options("weightTrend"))),
             ]
         case .modeDeVie:
@@ -716,13 +588,13 @@ struct EditProfileView: View {
     private func displayValue(for id: String) -> String {
         let p = profile
         switch id {
-        case "firstName": return p.firstName.isEmpty ? "-" : p.firstName
-        case "age": return p.age.isEmpty ? "-" : "\(p.age) ans"
+        case "firstName": return p.firstName.isEmpty ? Self.aRemplir : p.firstName
+        case "age": return p.age.isEmpty ? Self.aRemplir : "\(p.age) ans"
         case "gender": return p.gender == .homme ? "Homme" : "Femme"
-        case "height": return p.height.isEmpty ? "-" : "\(p.height) cm"
-        case "weight": return p.weight.isEmpty ? "-" : "\(p.weight) kg"
+        case "height": return p.height.isEmpty ? Self.aRemplir : "\(p.height) cm"
+        case "weight": return p.weight.isEmpty ? Self.aRemplir : SaisieProfil.nombre(p.weight).map { "\(ObjectifPoids.affichageCourt($0)) kg" } ?? "\(p.weight) kg"
         case "weightTrend": return friendlyLabel("weightTrend", p.weightTrend)
-        case "indoorWork": return p.indoorWork == "yes" ? "Oui" : (p.indoorWork == "no" ? "Non" : "-")
+        case "indoorWork": return p.indoorWork == "yes" ? "Oui" : (p.indoorWork == "no" ? "Non" : Self.aRemplir)
         case "sunExposure": return friendlyLabel("sunExposure", p.sunExposure)
         case "skinType": return friendlyLabel("skinType", p.skinType)
         case "strengthTraining": return friendlyLabel("strengthTraining", p.strengthTraining)
@@ -733,20 +605,31 @@ struct EditProfileView: View {
         case "waterIntake": return friendlyLabel("waterIntake", p.waterIntake)
         case "alcohol": return friendlyLabel("alcohol", p.alcohol)
         case "dietType": return friendlyLabel("dietType", p.dietType)
-        case "vegetableServings": return p.vegetableServings.isEmpty ? "-" : p.vegetableServings
-        case "fruitServings": return p.fruitServings.isEmpty ? "-" : p.fruitServings
-        case "fattyFish": return p.fattyFish.isEmpty ? "-" : p.fattyFish
-        case "meatPoultry": return p.meatPoultry.isEmpty ? "-" : p.meatPoultry
-        case "dairyServings": return p.dairyServings.isEmpty ? "-" : p.dairyServings
-        case "nutsPerWeek": return p.nutsPerWeek.isEmpty ? "-" : p.nutsPerWeek
-        case "symptoms": return p.symptoms.isEmpty ? "Aucun" : "\(p.symptoms.count) symptôme\(p.symptoms.count > 1 ? "s" : "")"
-        case "medications": return p.medications.isEmpty ? "Aucun" : "\(p.medications.count)"
-        case "digestiveConditions": return p.digestiveConditions.isEmpty ? "Aucune" : "\(p.digestiveConditions.count)"
-        case "surgicalHistory": return p.surgicalHistory.isEmpty ? "Aucune" : "\(p.surgicalHistory.count)"
-        case "medicalHistory": return p.medicalHistory.isEmpty ? "Aucun" : "\(p.medicalHistory.count)"
-        case "allergies": return p.allergies.isEmpty ? "Aucune" : "\(p.allergies.count)"
-        default: return "-"
+        case "vegetableServings": return p.vegetableServings.isEmpty ? Self.aRemplir : p.vegetableServings
+        case "fruitServings": return p.fruitServings.isEmpty ? Self.aRemplir : p.fruitServings
+        case "fattyFish": return p.fattyFish.isEmpty ? Self.aRemplir : p.fattyFish
+        case "meatPoultry": return p.meatPoultry.isEmpty ? Self.aRemplir : p.meatPoultry
+        case "dairyServings": return p.dairyServings.isEmpty ? Self.aRemplir : p.dairyServings
+        case "nutsPerWeek": return p.nutsPerWeek.isEmpty ? Self.aRemplir : p.nutsPerWeek
+        case "symptoms": return resume("symptoms", p.symptoms, aucun: "Aucun")
+        case "medications": return resume("medications", p.medications, aucun: "Aucun")
+        case "digestiveConditions": return resume("digestiveConditions", p.digestiveConditions, aucun: "Aucune")
+        case "surgicalHistory": return resume("surgicalHistory", p.surgicalHistory, aucun: "Aucune")
+        case "medicalHistory": return resume("medicalHistory", p.medicalHistory, aucun: "Aucun")
+        case "allergies": return resume("allergies", p.allergies, aucun: "Aucune")
+        default: return Self.aRemplir
         }
+    }
+
+    /// Un champ vide le dit, au lieu d'un tiret.
+    private static let aRemplir = "À remplir"
+
+    /// Une seule réponse se lit en toutes lettres, plusieurs se comptent.
+    /// « Aucun » est une réponse, pas un symptôme : il s'affichait « 1 symptôme ».
+    private func resume(_ id: String, _ liste: [String], aucun: String) -> String {
+        let reponses = SaisieProfil.reponses(liste)
+        guard let premiere = reponses.first else { return aucun }
+        return reponses.count == 1 ? friendlyLabel(id, premiere) : "\(reponses.count) réponses"
     }
 
     /// Le libellé humain vient du questionnaire (même source que les options des
@@ -755,41 +638,8 @@ struct EditProfileView: View {
     /// clé « medium » faisait trapper Dictionary.init au dépliage d'une section
     /// (crash « Modifier mon profil », présent depuis mai en Release).
     private func friendlyLabel(_ fieldId: String, _ value: String) -> String {
-        guard !value.isEmpty else { return "-" }
+        guard !value.isEmpty else { return Self.aRemplir }
         return QuestionnaireSection.optionPairs(id: fieldId).first { $0.0 == value }?.1 ?? value
-    }
-}
-
-// MARK: - Bord bas flouté
-
-/// Le pendant bas de `VerreBordHaut`, sous le bouton de sauvegarde : un flou
-/// qui se lève de transparent à plein. Sous « Réduire la transparence », un
-/// dégradé opaque de la base pâle.
-private struct EditProfileBordBas: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduireTransparence
-
-    var body: some View {
-        ZStack {
-            if reduireTransparence {
-                Color.dsFond
-            } else {
-                Rectangle().fill(.ultraThinMaterial)
-            }
-        }
-        .mask {
-            LinearGradient(
-                stops: [
-                    Gradient.Stop(color: Color.black.opacity(0), location: 0),
-                    Gradient.Stop(color: Color.black, location: 0.4),
-                    Gradient.Stop(color: Color.black, location: 1),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
-        .ignoresSafeArea(edges: .bottom)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 

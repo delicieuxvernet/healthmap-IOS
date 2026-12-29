@@ -42,7 +42,7 @@ enum RecapSlide: Identifiable, Equatable {
         switch self {
         case .intro: return "intro"
         case .score: return "score"
-        case .securite: return "securite"
+        case .securite(let message): return "securite-\(message)"
         case .forces: return "forces"
         case .compte: return "compte"
         case .apport(let a): return "apport-\(a.id)"
@@ -80,6 +80,34 @@ enum RecapSlide: Identifiable, Equatable {
         case .interaction(let i): return i.verrouille
         case .aliments(let a): return a.autresVerrouilles > 0
         default: return false
+        }
+    }
+
+    /// La dernière page porte ses propres boutons : plus de « Continuer ».
+    var estLaFin: Bool {
+        switch self {
+        case .offre, .suite: return true
+        default: return false
+        }
+    }
+
+    /// Le même slide pour quelqu'un qui vient de s'abonner : tout est ouvert,
+    /// et l'offre devient la suite.
+    var deverrouille: RecapSlide {
+        switch self {
+        case .apport(var apport):
+            apport.verrouille = false
+            return .apport(apport)
+        case .interaction(var interaction):
+            interaction.verrouille = false
+            return .interaction(interaction)
+        case .aliments(var aliments):
+            aliments.autresVerrouilles = 0
+            return .aliments(aliments)
+        case .offre:
+            return .suite
+        default:
+            return self
         }
     }
 
@@ -126,7 +154,7 @@ struct ApportRecap: Identifiable, Equatable {
     let gesteRest: String?
     /// Le contenu est masqué : le NOM et l'explication. Jamais l'existence,
     /// jamais la gravité — l'utilisateur doit voir qu'il y a quelque chose.
-    let verrouille: Bool
+    var verrouille: Bool
     /// Rang dans la liste, pour l'étiquette « Apport n° 2 » quand il est masqué.
     let rang: Int
 }
@@ -136,7 +164,7 @@ struct InteractionRecap: Identifiable, Equatable {
     let id: String
     let titre: String
     let detail: String?
-    let verrouille: Bool
+    var verrouille: Bool
     let rang: Int
 }
 
@@ -152,7 +180,7 @@ struct AlimentsRecap: Equatable {
     let vedette: String
     let detail: String?
     /// Nombre d'autres recommandations, masquées faute d'abonnement.
-    let autresVerrouilles: Int
+    var autresVerrouilles: Int
 }
 
 /// La carte partageable.

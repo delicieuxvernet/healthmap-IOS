@@ -153,14 +153,17 @@ final class GamificationService: ObservableObject {
             let remote = try await DatabaseService.shared.loadStreakData(userId: userId)
 
             // Merge: keep the higher values (user may have been active on web)
-            if remote.currentStreak > currentStreak {
-                currentStreak = remote.currentStreak
-            }
+            let dernierJourDistant = remote.lastActivityDate.flatMap { parseStreakDate($0) }
+            currentStreak = Self.serieFusionnee(
+                locale: currentStreak,
+                distante: remote.currentStreak,
+                dernierJourDistant: dernierJourDistant,
+                jokers: freezesRemaining
+            )
             if remote.longestStreak > bestStreak {
                 bestStreak = remote.longestStreak
             }
-            if let remoteDateStr = remote.lastActivityDate,
-               let remoteDate = parseStreakDate(remoteDateStr) {
+            if let remoteDate = dernierJourDistant {
                 if let localDate = lastCheckinDate {
                     if remoteDate > localDate {
                         lastCheckinDate = remoteDate
@@ -173,9 +176,40 @@ final class GamificationService: ObservableObject {
             // Persist merged state locally (isSyncing prevents Supabase re-write)
             saveState()
             AppLogger.database.debug("Gamification: merged Supabase streaks (streak=\(self.currentStreak, privacy: .public), best=\(self.bestStreak, privacy: .public))")
+
+            // Le jour se compte à l'ouverture, avant que le compte soit connu :
+            // sans cet envoi, la série ne quittait jamais le téléphone.
+            let jourAJour = lastCheckinDate.map { local in
+                dernierJourDistant.map { Calendar.current.isDate($0, inSameDayAs: local) } ?? false
+            } ?? true
+            if !jourAJour || currentStreak != remote.currentStreak || bestStreak != remote.longestStreak {
+                isSyncing = false
+                syncToSupabase()
+            }
         } catch {
             AppLogger.database.notice("Gamification Supabase load failed: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// La série à garder entre le téléphone et le serveur. Celle du serveur ne
+    /// compte que si elle tient encore (jour manqué couvert par un joker) :
+    /// sinon une vieille série revenait à l'écran après des semaines d'absence.
+    nonisolated static func serieFusionnee(
+        locale: Int,
+        distante: Int,
+        dernierJourDistant: Date?,
+        jokers: Int,
+        maintenant: Date = Date(),
+        calendrier: Calendar = .current
+    ) -> Int {
+        guard let dernierJourDistant else { return locale }
+        let ecart = calendrier.dateComponents(
+            [.day],
+            from: calendrier.startOfDay(for: dernierJourDistant),
+            to: calendrier.startOfDay(for: maintenant)
+        ).day ?? 0
+        guard ecart - 1 <= jokers else { return locale }
+        return max(locale, distante)
     }
 
     /// Fire-and-forget sync of streak data to Supabase. Skipped during
@@ -242,11 +276,8 @@ final class GamificationService: ObservableObject {
 
     // MARK: - Monthly Freeze Reset
     private func resetMonthlyFreezes() {
-        let calendar = Calendar.current
-        let currentMonth = calendar.component(.month, from: Date())
-        let storedMonth = calendar.component(.month, from: monthStart)
-
-        if currentMonth != storedMonth {
+        // Mois ET année : un an plus tard, le même mois ne rendait pas les jokers.
+        if !Calendar.current.isDate(Date(), equalTo: monthStart, toGranularity: .month) {
             freezesUsedThisMonth = 0
             monthStart = Date()
             saveState()

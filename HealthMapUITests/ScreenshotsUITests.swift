@@ -163,21 +163,42 @@ final class ScreenshotsUITests: XCTestCase {
         // Fiche apport (premier anneau de « Apports à renforcer »). La section
         // est sous la ligne de saisie : on la fait monter à l'écran d'abord,
         // sinon le tap par coordonnées tombe sur « Écrire » ou « Code-barres ».
-        app.swipeUp()
-        sleep(1)
         let apport = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "pour cent de tes besoins")).firstMatch
-        if apport.waitForExistence(timeout: 5) {
+        if faireMonter(apport) {
             apport.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
             sleep(2)
             snap("13-fiche-apport")
+            app.swipeUp()
+            sleep(1)
+            snap("18-fiche-apport-bas")
             fermerFeuille()
         }
 
         // Bilan complet (« Tout afficher »).
-        if app.buttons["Tout afficher"].waitForExistence(timeout: 5) {
-            app.buttons["Tout afficher"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let toutAfficher = app.buttons["Tout afficher"].firstMatch
+        if faireMonter(toutAfficher) {
+            taper(toutAfficher)
             sleep(2)
             snap("14-bilan-complet")
+            app.swipeUp()
+            sleep(1)
+            snap("22-bilan-bas")
+            app.swipeDown()
+            sleep(1)
+            // Un compte dont tous les apports sont « à affiner » n'a pas
+            // d'anneau dans le Journal : sa fiche s'ouvre depuis le bilan.
+            let pese = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Voir ce qui pèse")).firstMatch
+            if pese.waitForExistence(timeout: 3) {
+                taper(pese)
+                sleep(2)
+                snap("13-fiche-apport")
+                app.swipeUp()
+                sleep(1)
+                snap("18-fiche-apport-bas")
+                app.swipeDown(velocity: .fast)
+                app.swipeDown(velocity: .fast)
+                sleep(1)
+            }
             fermerFeuille()
         }
 
@@ -207,6 +228,10 @@ final class ScreenshotsUITests: XCTestCase {
             snap("31-plan-noeud")
             fermerFeuille()
         }
+        app.swipeUp()
+        sleep(1)
+        snap("32-plan-bas")
+        app.swipeDown()
 
         // Compléments.
         app.buttons["tab.complements"].tap()
@@ -236,7 +261,7 @@ final class ScreenshotsUITests: XCTestCase {
                                        ("reglages.compte", "53-compte"),
                                        ("reglages.objectifs", "54-objectifs"),
                                        ("reglages.questionnaire", "55-questionnaire"),
-                                       ("reglages.methode", "55b-methode")] {
+                                       ("reglages.methode", "57-methode")] {
             let ligne = app.buttons[identifiant].firstMatch
             if ligne.waitForExistence(timeout: 5) {
                 taper(ligne)
@@ -1295,6 +1320,25 @@ final class ScreenshotsUITests: XCTestCase {
     /// Tap par coordonnées : XCUITest déclare « non touchable » des boutons
     /// pourtant visibles et actifs (cartes SwiftUI sous le bouton flottant,
     /// overlays), et refuse alors le tap classique.
+    /// Fait défiler jusqu'à ce que l'élément se voie entre le haut de l'écran et
+    /// la barre d'onglets. Un toucher par coordonnées hors de cette zone ouvre
+    /// autre chose, et la capture montre alors le mauvais écran.
+    private func faireMonter(_ element: XCUIElement, essais: Int = 10) -> Bool {
+        let hauteur = app.frame.height
+        for _ in 0..<essais {
+            guard element.exists else {
+                app.swipeUp(velocity: .slow)
+                sleep(1)
+                continue
+            }
+            let y = element.frame.midY
+            if y > hauteur * 0.15, y < hauteur * 0.72 { return true }
+            if y <= hauteur * 0.15 { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
+            sleep(1)
+        }
+        return false
+    }
+
     private func taper(_ element: XCUIElement) {
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }

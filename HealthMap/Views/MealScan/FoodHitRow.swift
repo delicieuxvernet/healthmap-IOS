@@ -30,7 +30,7 @@ struct FoodHitContenu: View {
         HStack(alignment: .center, spacing: 12) {
             VignetteAliment(repere: hit.repere)
             VStack(alignment: .leading, spacing: 3) {
-                (Text(hit.name) + (favori ? Text("  ") + Text(Image(systemName: "star.fill")).foregroundColor(Color.teinteVitamineD) : Text("")))
+                (Text(NomAliment.affiche(hit.name)) + (favori ? Text("  ") + Text(Image(systemName: "star.fill")).foregroundColor(Color.teinteVitamineD) : Text("")))
                     .font(.dsSousTitreFort)
                     .tracking(DSTracking.sousTitre)
                     .foregroundStyle(Color.dsTexte)
@@ -45,6 +45,9 @@ struct FoodHitContenu: View {
                         .font(.dsLegende)
                         .foregroundStyle(Color.dsSecondaire)
                         .lineLimit(1)
+                        // Une famille au nom long se coupe au milieu : les
+                        // calories, au bout, restent lisibles.
+                        .truncationMode(.middle)
                 }
             }
             Spacer(minLength: 4)
@@ -55,7 +58,7 @@ struct FoodHitContenu: View {
 
 /// La vignette 48 pt. Une photo d'emballage se pose sur du BLANC, y compris en
 /// mode sombre : les photos d'Open Food Facts sont détourées sur fond blanc.
-/// Sinon, la pastille neutre du verre (12 %), bordée du liseré blanc.
+/// Sinon, la pêche claire des encarts, bordée du liseré blanc.
 struct VignetteAliment: View {
     let repere: RepereAliment
     var cote: CGFloat = 48
@@ -77,7 +80,7 @@ struct VignetteAliment: View {
 
     private var fond: Color {
         if case .photo = repere { return .white }
-        return Verre.remplissage
+        return Color.dsEncart
     }
 
     @ViewBuilder
@@ -116,7 +119,7 @@ struct VignetteAliment: View {
     private func symbole(_ nom: String) -> some View {
         Image(systemName: nom)
             .font(.system(size: cote * 0.36, weight: .medium))
-            .foregroundStyle(Verre.iconeNeutre)
+            .foregroundStyle(Color.dsAccent)
     }
 }
 
@@ -142,6 +145,52 @@ struct NutriScoreBadge: View {
             .frame(width: 18, height: 18)
             .background(couleur, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             .accessibilityLabel("Nutri-Score \(lettre)")
+    }
+}
+
+// MARK: - Les trois attentes d'une recherche
+
+/// Rien encore à montrer : les lignes à venir, en silhouette.
+struct RechercheEnAttente: View {
+    private static let lignes = (0..<4).map { rang in
+        MealJournalService.FoodHit(id: "attente-\(rang)", source: "attente",
+                                   name: rang.isMultiple(of: 2) ? "Un aliment de la base" : "Un aliment",
+                                   brand: nil, kcal100g: 100)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Self.lignes) { hit in
+                FoodHitContenu(hit: hit)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .dsSquelette(true)
+        .dsCard()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Recherche en cours")
+    }
+}
+
+/// Le réseau manque : ce n'est pas l'aliment qui n'existe pas.
+struct RechercheHorsLigne: View {
+    let reessayer: () -> Void
+
+    var body: some View {
+        DSEtatVide(icone: "wifi.slash",
+                   titre: "La recherche ne répond pas",
+                   texte: "Vérifie ta connexion, puis réessaie.",
+                   bouton: "Réessayer",
+                   action: reessayer)
+    }
+}
+
+struct RechercheSansResultat: View {
+    var body: some View {
+        DSEtatVide(icone: "magnifyingglass",
+                   titre: "Aucun résultat",
+                   texte: "Essaie un mot plus simple, comme « yaourt » ou « riz ».")
     }
 }
 

@@ -341,7 +341,7 @@ struct TuileApportHero: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            "\(nom), score \(score) sur 100, \(statutLigne). "
+            "\(nom), score \(score) sur 100, \(statutLigne.hasSuffix(".") ? String(statutLigne.dropLast()) : statutLigne). "
             + (lignes.isEmpty ? "" : "Ce qui pèse : " + lignes.map { "\($0.libelle), \(PointsApport.signe($0.delta))" }.joined(separator: ", ") + ".")
         )
         .accessibilityHint(cta)

@@ -41,39 +41,25 @@ struct PlanOption: Identifiable, Equatable {
 enum TexteAchat {
     static func titre(essai: String?) -> String {
         guard let essai else { return "Continuer" }
-        let accord = essai.hasPrefix("1 ") ? "gratuit" : "gratuits"
-        return "Essayer \(essai) \(accord)"
+        return "Essayer \(gratuit(essai))"
+    }
+
+    /// « 7 jours gratuits », « 1 mois gratuit » : un seul endroit accorde.
+    static func gratuit(_ essai: String) -> String {
+        "\(essai) \(essai.hasPrefix("1 ") ? "gratuit" : "gratuits")"
+    }
+
+    /// Le prix annoncé dès le comparatif : ce que l'App Store demande, l'essai
+    /// d'abord s'il existe. `nil` tant qu'aucune formule n'est arrivée.
+    static func apercu(annuel: String?, semaine: String?, essai: String?) -> String? {
+        guard let annuel else { return semaine.map { "\($0) par semaine, sans engagement." } }
+        let debut = essai.map { "\(gratuit($0)), puis \(annuel) par an." } ?? "\(annuel) par an."
+        return debut + (semaine.map { " Ou \($0) par semaine." } ?? "")
     }
 
     static func prix(_ prix: String, periode: String, essai: String?) -> String {
         guard let essai else { return "\(prix) / \(periode)." }
         return "Gratuit \(essai), puis \(prix) / \(periode)."
-    }
-}
-
-/// Fond de la feuille Premium : verre épais et BLANC
-/// (`rgba(255,255,255,.9) → .76` sur un flou de 40), sans le liseré des autres
-/// feuilles — la maquette n'en dessine pas ici. Opaque sous « Réduire la
-/// transparence », comme `VerreFeuilleFond`.
-private struct FeuillePremiumFond: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduireTransparence
-
-    var body: some View {
-        ZStack {
-            if reduireTransparence {
-                Color.white
-            } else {
-                Rectangle().fill(.regularMaterial)
-                LinearGradient(
-                    colors: [Color.white.opacity(0.9), Color.white.opacity(0.76)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
@@ -170,12 +156,25 @@ struct PaywallView: View {
     /// formule courte qu'un produit que personne ne peut acheter.
     private var shortPlan: PlanOption? { weeklyPlan }
 
+    /// La formule choisie, relue parmi les formules à jour : gardée telle
+    /// quelle, elle montrait l'ancien prix après une relecture chez Apple.
+    private var planChoisi: PlanOption? {
+        planOptions.first { $0.id == selectedPlan?.id } ?? selectedPlan
+    }
+
+    /// Un achat, une restauration ou un code est en route : la feuille ne se
+    /// ferme pas et rien d'autre ne démarre avant la réponse d'Apple.
+    private var occupe: Bool { isPurchasing || isRestoring }
+
     var body: some View {
         Group {
             if montreComparatif {
                 ComparatifPremiumView(
                     onContinuer: { passerAuxFormules() },
                     onPlusTard: { fermer() },
+                    prix: TexteAchat.apercu(annuel: annualPlan?.localizedPriceString,
+                                            semaine: weeklyPlan?.localizedPriceString,
+                                            essai: trialLabel(for: annualPlan)),
                     codePromoEnCours: isRedeemingPromo,
                     onCodePromo: { ouvrirCodePromo() }
                 )
@@ -185,29 +184,14 @@ struct PaywallView: View {
                     .transition(.opacity)
             }
         }
-        // La feuille Premium a SA matière dans la maquette : blanche (90 → 76 %),
-        // plus claire que le verre légèrement vert des autres feuilles.
-        // Pendant le comparatif, la présentation est transparente : la carte
-        // de verre détachée dessine la sienne et laisse voir l'écran au-dessus.
-        .presentationBackground {
-            if montreComparatif {
-                Color.clear
-            } else {
-                FeuillePremiumFond()
-            }
-        }
+        // Une seule feuille, une seule matière, du comparatif à l'achat.
+        .presentationBackground { VerreFeuilleFond() }
         .presentationDetents([.large])
-        .presentationDragIndicator(montreComparatif ? .hidden : .visible)
+        .presentationDragIndicator(.visible)
         .presentationCornerRadius(Verre.rayonFeuille)
+        .interactiveDismissDisabled(occupe)
         .task {
             await loadOfferingsWithTimeout()
-        }
-        .task {
-            // La maquette laisse la feuille s'installer 200 ms avant de jouer
-            // l'éclosion et la cascade. Derrière le tableau comparatif, la
-            // cascade attend qu'on passe aux formules (`passerAuxFormules`).
-            try? await Task.sleep(for: .milliseconds(200))
-            if !montreComparatif { revele = true }
         }
         .onAppear {
             AnalyticsService.shared.track(.paywallShown, properties: [
@@ -261,9 +245,8 @@ struct PaywallView: View {
     }
 
     /// La feuille des formules : la mascotte, la promesse, les bénéfices,
-    /// puis l'achat. Ton calme, sans capitales ni compte à rebours (refonte du
-    /// 23 août 2026). Aucun aplat en fond : la feuille est en verre
-    /// (`FeuillePremiumFond`).
+    /// puis l'achat. Ton calme, sans capitales ni compte à rebours. La cascade
+    /// se joue quand ces formules arrivent à l'écran.
     private var formules: some View {
         ScrollView {
             VStack(spacing: 0) {
@@ -307,17 +290,13 @@ struct PaywallView: View {
         // se saisit dès l'ouverture, sans chercher en bas de la feuille
         // (demande d'Arthur, 13 oct. 2026).
         .overlay(alignment: .top) { barreDuHaut }
+        .onAppear { revele = true }
     }
 
-    /// « Passer à Premium » sur le tableau : place aux formules, et la
-    /// cascade de la feuille se joue à ce moment-là.
+    /// « Passer à Premium » sur le tableau : place aux formules.
     private func passerAuxFormules() {
         withAnimation(reduceMotion ? nil : .kiwiSnap) {
             montreComparatif = false
-        }
-        Task {
-            try? await Task.sleep(for: .milliseconds(150))
-            revele = true
         }
     }
 
@@ -342,8 +321,9 @@ struct PaywallView: View {
             Spacer(minLength: 0)
             DSCloseButton { fermer() }
         }
-        .padding(.top, Theme.spacingSM)
-        .padding(.horizontal, 12)
+        .disabled(occupe)
+        .padding(.top, 12)
+        .padding(.horizontal, DS.paddingCarte)
     }
 
     /// Le même bouton que sur le comparatif (`BoutonCodePromo`).
@@ -384,7 +364,7 @@ struct PaywallView: View {
     private var header: some View {
         VStack(spacing: 4) {
             Text("Kiwio Premium")
-                .font(.system(.footnote, design: .default).weight(.bold))
+                .font(.dsLegendeMoyenne)
                 .foregroundStyle(Color.teinteKiwiTexte)
 
             // « chaque jour » et non « sans limite » : le serveur plafonne les
@@ -401,38 +381,40 @@ struct PaywallView: View {
     }
 
     /// Ce que Premium change, avec le contraste gratuit là où il existe :
-    /// « 30 scans par jour » ne dit rien tant qu'on ignore qu'on en a 3.
-    /// Une pastille teintée par ligne (symptômes, ambre, bleu, puis violet),
-    /// les lignes arrivent en cascade.
+    /// « 30 photos par jour » ne dit rien tant qu'on ignore qu'on en a 3. Un
+    /// seul accent : une couleur par ligne ne voulait rien dire.
     private var featureList: some View {
         VStack(alignment: .leading, spacing: 12) {
+            // Les plafonds réels du serveur, lus au même endroit que le
+            // tableau comparatif : on ne dit jamais « illimité ».
             if limite != nil {
                 // Arrivé au bout d'une limite : TOUT ce que Premium débloque,
-                // à commencer par ce qui vient de manquer. Plafonds réels du
-                // serveur : 30 scans (`analyze-meal-photo`), 200 analyses de
-                // repas (`parse-meal-voice`, RATE_LIMIT_PREMIUM) — on ne dit
-                // donc pas « illimité ».
-                featureRow(0, "camera", Color.teinteSymptomes, "30 scans repas par jour", "3 par jour en gratuit")
-                featureRow(1, "mic", Color.teinteEau, "Dicte et écris tous tes repas", "2 analyses par jour en gratuit")
-                featureRow(2, "chart.bar.xaxis", Color.teinteKiwi, "Tes \(LimiteDuJour.nombreDeMicros) micronutriments chiffrés", "vitamines, minéraux, acides gras")
-                featureRow(3, "chart.xyaxis.line", Color.teinteVitamineD, "Tes tendances détaillées", "semaine après semaine")
-                featureRow(4, "testtube.2", Color.teinteProteines, "Le pourquoi de chaque apport", "et le geste qui le comble")
-                featureRow(5, "map", Color.teinteIode, "Ton plan complet, pas à pas", "compléments et solutions")
+                // à commencer par ce qui vient de manquer.
+                featureRow(0, "camera", photos, photosGratuites)
+                featureRow(1, "mic", "\(ComparatifPremium.dicteesPremiumParJour) repas dictés ou écrits par jour",
+                           "\(VoiceMealService.QuotaStore.dictéesGratuitesParJour) par jour en gratuit")
+                featureRow(2, "chart.bar.xaxis", "Tes \(LimiteDuJour.nombreDeMicros) micronutriments chiffrés", "vitamines, minéraux, acides gras")
+                featureRow(3, "chart.xyaxis.line", "Tes tendances détaillées", "semaine après semaine")
+                featureRow(4, "testtube.2", "Le pourquoi de chaque apport", "et le geste qui le comble")
+                featureRow(5, "map", "Ton plan complet, pas à pas", "compléments et solutions")
             } else {
-                featureRow(0, "camera", Color.teinteSymptomes, "30 scans repas par jour", "3 par jour en gratuit")
-                featureRow(1, "chart.xyaxis.line", Color.teinteVitamineD, "Tes tendances détaillées", "semaine après semaine")
-                featureRow(2, "testtube.2", Color.teinteProteines, "Le pourquoi de chaque apport", "et le geste qui le comble")
-                featureRow(3, "map", Color.teinteIode, "Ton plan complet, pas à pas", "compléments et solutions")
+                featureRow(0, "camera", photos, photosGratuites)
+                featureRow(1, "chart.xyaxis.line", "Tes tendances détaillées", "semaine après semaine")
+                featureRow(2, "testtube.2", "Le pourquoi de chaque apport", "et le geste qui le comble")
+                featureRow(3, "map", "Ton plan complet, pas à pas", "compléments et solutions")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var photos: String { "\(ComparatifPremium.photosPremiumParJour) photos de repas par jour" }
+    private var photosGratuites: String { "\(ComparatifPremium.photosStandardParJour) par jour en gratuit" }
+
     /// Une seule icône par ligne : la coche à gauche ET le symbole à droite
     /// faisaient doublon, pour deux fois plus de bruit visuel.
-    private func featureRow(_ rang: Int, _ icon: String, _ teinte: Color, _ title: String, _ detail: String) -> some View {
+    private func featureRow(_ rang: Int, _ icon: String, _ title: String, _ detail: String) -> some View {
         HStack(spacing: 12) {
-            VerrePastilleIcone(symbole: icon, teinte: teinte, taille: 36, tailleIcone: 19)
+            VerrePastilleIcone(symbole: icon, teinte: .dsAccentVif, taille: 36, tailleIcone: 19)
 
             VStack(alignment: .leading, spacing: 1) {
                 // 15 / 500 sans interlettrage, comme la maquette.
@@ -457,7 +439,11 @@ struct PaywallView: View {
     /// bloc : il arrive d'un trait, en dernier.
     private var achat: some View {
         VStack(spacing: 0) {
-            if annualPlan == nil && shortPlan == nil {
+            if subscriptionService.isPremium {
+                // Un code, une restauration ou un achat vient d'ouvrir l'accès :
+                // plus rien à vendre ici, et surtout pas une seconde fois.
+                dejaPremium
+            } else if annualPlan == nil && shortPlan == nil {
                 if offeringsFailed {
                     offeringsErrorState
                 } else {
@@ -465,6 +451,7 @@ struct PaywallView: View {
                 }
             } else {
                 planCards
+                    .disabled(occupe)
                 ctaButton
             }
 
@@ -472,18 +459,36 @@ struct PaywallView: View {
                 fermer()
             } label: {
                 // 15 pt sans interlettrage, comme la maquette.
-                Text("Plus tard")
+                Text(subscriptionService.isPremium ? "Fermer" : "Plus tard")
                     .font(.dsSousTitre)
                     .foregroundStyle(Color.dsAccent)
                     .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.dsPress)
-            .padding(.top, 2)
+            .disabled(occupe)
+            .padding(.top, 4)
 
             footerLinks
-                .padding(.top, Theme.spacingSM)
+                .padding(.top, 8)
         }
+    }
+
+    private var dejaPremium: some View {
+        VStack(spacing: 4) {
+            Text("Tu es Premium")
+                .font(.dsHeadline)
+                .foregroundStyle(Color.dsTexte)
+            Text(echeanceLabel ?? "Tout est débloqué.")
+                .font(.dsSousTitre)
+                .foregroundStyle(Color.dsSecondaire)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(DS.marge)
+        .dsCard()
+        .accessibilityElement(children: .combine)
+        .padding(.top, 24)
     }
 
     // MARK: - Plans
@@ -529,7 +534,7 @@ struct PaywallView: View {
                     plan: weekly,
                     title: "Hebdomadaire",
                     detail: shortDetail(weekly),
-                    badge: trialLabel(for: weekly).map { "\($0) gratuits" }
+                    badge: trialLabel(for: weekly).map(TexteAchat.gratuit)
                 )
             }
         }
@@ -615,16 +620,24 @@ struct PaywallView: View {
 
     // MARK: - CTA
 
-    /// L'action principale en verre vert (54 pt, reflet qui passe), puis la
-    /// mention de prix et d'abonnement, inchangée.
+    /// L'action principale en verre vert (54 pt, reflet qui passe), puis le
+    /// prix et les conditions de l'abonnement.
     private var ctaButton: some View {
-        VStack(spacing: Theme.spacingSM) {
+        VStack(spacing: 8) {
             PremiumAction(titre: ctaTitle, chargement: isPurchasing) {
                 Task { await purchaseSelected() }
             }
-            .disabled(isPurchasing || selectedPlan == nil)
+            .disabled(occupe || planChoisi == nil)
 
-            Text(ctaNote)
+            // Ce qu'on paie, et quand : lisible d'un coup d'œil. Les conditions
+            // du renouvellement suivent, en plus petit.
+            Text(prixAchat)
+                .font(.dsSousTitreFort)
+                .foregroundStyle(Color.dsTexte)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
+            Text(Self.renouvellement)
                 .font(.dsLegende)
                 .tracking(DSTracking.legende)
                 .foregroundStyle(Color.dsSecondaire)
@@ -686,7 +699,7 @@ struct PaywallView: View {
     }
 
     private var footerLinks: some View {
-        VStack(spacing: Theme.spacingSM) {
+        VStack(spacing: 0) {
             // Le code promo est en haut de la feuille, épinglé (`barreDuHaut`).
             Button {
                 Task { await restore() }
@@ -707,18 +720,26 @@ struct PaywallView: View {
                 .frame(minHeight: DS.cibleTactile)
                 .contentShape(Rectangle())
             }
-            .disabled(isRestoring)
+            .disabled(occupe)
             .accessibilityHint("Restaure un abonnement Premium acheté précédemment avec ce même identifiant Apple.")
 
-            HStack(spacing: 8) {
-                Link("Conditions d'utilisation", destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
-                Text("\u{00B7}")
-                    .foregroundStyle(Color.dsTertiaire)
-                Link("Politique de confidentialité", destination: URL(string: "https://healthmap.fr/privacy")!)
+            DSLigneOuColonne(alignementLigne: .center, alignementColonne: .center, espacement: 16) {
+                lienLegal("Conditions d'utilisation", ReglagesLiens.eulaApple)
+                lienLegal("Politique de confidentialité", ReglagesLiens.confidentialite)
             }
-            .font(.dsLegende)
-            .foregroundStyle(Color.dsSecondaire)
         }
+    }
+
+    /// 44 pt de haut : un lien légal se touche aussi facilement qu'un bouton.
+    private func lienLegal(_ titre: String, _ adresse: URL) -> some View {
+        Link(destination: adresse) {
+            Text(titre)
+                .font(.dsLegende)
+                .foregroundStyle(Color.dsSecondaire)
+                .frame(minHeight: DS.cibleTactile)
+                .contentShape(Rectangle())
+        }
+        .accessibilityHint("Ouvre la page dans Safari.")
     }
 
     // MARK: - Textes dérivés des produits StoreKit
@@ -740,7 +761,7 @@ struct PaywallView: View {
     /// « Continuer » quand la formule choisie n'a pas d'essai.
     private var ctaTitle: String {
         if lancementChoisi != nil { return "Profiter de l'offre" }
-        return TexteAchat.titre(essai: trialLabel(for: selectedPlan))
+        return TexteAchat.titre(essai: trialLabel(for: planChoisi))
     }
 
     /// L'offre de lancement de l'annuel, si Apple la propose à cette personne.
@@ -754,8 +775,9 @@ struct PaywallView: View {
         return offreLancement
     }
 
-    private var ctaNote: String {
-        guard let plan = selectedPlan else { return "" }
+    /// « Gratuit 7 jours, puis 30,00 € / an. » : le prix exact de l'App Store.
+    private var prixAchat: String {
+        guard let plan = planChoisi else { return "" }
         let price = plan.localizedPriceString
         let period: String
         switch plan.periodUnit {
@@ -764,13 +786,14 @@ struct PaywallView: View {
         case .day: period = "jour"
         default: period = "mois"
         }
-        let base = lancementChoisi?.noteAchat
+        return lancementChoisi?.noteAchat
             ?? TexteAchat.prix(price, periode: period, essai: trialLabel(for: plan))
-        // Divulgation d'auto-renouvellement exigée par App Store 3.1.2 : montant,
-        // durée, renouvellement automatique, et où/quand résilier. Affichée au
-        // point d'achat, sous le bouton, en plus du titre/durée/prix des cartes.
-        return base + " Abonnement à renouvellement automatique : reconduit pour la même durée sauf résiliation au moins 24 h avant la fin de la période en cours, dans les Réglages de ton compte Apple."
     }
+
+    /// Divulgation d'auto-renouvellement exigée par App Store 3.1.2 : durée,
+    /// renouvellement automatique, et où/quand résilier. Affichée au point
+    /// d'achat, en plus du titre, de la durée et du prix des cartes.
+    private static let renouvellement = "Abonnement à renouvellement automatique : reconduit pour la même durée sauf résiliation au moins 24 h avant la fin de la période en cours, dans les Réglages de ton compte Apple."
 
     /// « 30,00 € / an », « 0,99 € / semaine » — le prix ET sa durée, dans
     /// la même ligne : c'est l'information qu'on vient chercher.
@@ -797,7 +820,7 @@ struct PaywallView: View {
     private func annualBadge(_ annual: PlanOption) -> String? {
         var parts: [String] = []
         if let trial = trialLabel(for: annual) {
-            parts.append("\(trial) gratuits")
+            parts.append(TexteAchat.gratuit(trial))
         }
         if let short = shortPlan {
             // `shortPlan` est l'hebdo par construction : 52 périodes par an.
@@ -899,7 +922,7 @@ struct PaywallView: View {
     }
 
     private func purchaseSelected() async {
-        guard let plan = selectedPlan, !isPurchasing else { return }
+        guard let plan = planChoisi, !occupe else { return }
         successKind = .achat
         isPurchasing = true
         defer { isPurchasing = false }
@@ -973,7 +996,7 @@ struct PaywallView: View {
     }
 
     private func restore() async {
-        guard !isRestoring else { return }
+        guard !occupe else { return }
         successKind = .achat
         isRestoring = true
         defer { isRestoring = false }
@@ -1056,12 +1079,13 @@ private struct PremiumPurchaseSuccessView: View {
 
                 VStack(spacing: Theme.spacingXS) {
                     Text(titre)
-                        .dsPolice(23, .bold)
+                        .font(.dsSection)
+                        .tracking(DSTracking.section)
                         .foregroundStyle(Color.dsTexte)
                         .multilineTextAlignment(.center)
 
                     Text(sousTitre)
-                        .dsPolice(14, .medium)
+                        .font(.dsSousTitre)
                         .foregroundStyle(Color.dsSecondaire)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1070,7 +1094,7 @@ private struct PremiumPurchaseSuccessView: View {
                     // pas deviner, et celle qui évite le prélèvement surprise.
                     if let echeance {
                         Text(echeance)
-                            .dsPolice(12, .semibold)
+                            .font(.dsLegendeMoyenne)
                             .foregroundStyle(Color.dsTexte)
                             .padding(.horizontal, Theme.spacingSM)
                             .padding(.vertical, 5)
@@ -1080,7 +1104,7 @@ private struct PremiumPurchaseSuccessView: View {
                 }
 
                 VStack(spacing: 0) {
-                    benefitRow(icon: "camera.fill", title: "Jusqu’à 30 scans par jour")
+                    benefitRow(icon: "camera.fill", title: "Jusqu'à \(ComparatifPremium.photosPremiumParJour) photos de repas par jour")
                     DSSeparator(retrait: 36)
                     benefitRow(icon: "chart.xyaxis.line", title: "Tendances détaillées de tes apports")
                     DSSeparator(retrait: 36)
@@ -1132,38 +1156,12 @@ private struct PremiumPurchaseSuccessView: View {
                 .frame(width: 28, height: 44)
                 .accessibilityHidden(true)
             Text(title)
-                .dsPolice(13.5, .semibold)
+                .font(.dsSousTitreMoyen)
                 .foregroundStyle(Color.dsTexte)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-// MARK: - Paywall Modifier (for presenting paywall conditionally)
-struct PaywallModifier: ViewModifier {
-    @ObservedObject private var subscriptionService = SubscriptionService.shared
-    @State private var showPaywall = false
-
-    let checkOnAppear: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear {
-                if checkOnAppear && !subscriptionService.isPremium {
-                    showPaywall = true
-                }
-            }
-            .sheet(isPresented: $showPaywall) {
-                PaywallView()
-            }
-    }
-}
-
-extension View {
-    func presentPaywallIfNeeded(checkOnAppear: Bool = true) -> some View {
-        modifier(PaywallModifier(checkOnAppear: checkOnAppear))
     }
 }
 

@@ -233,6 +233,23 @@ final class DashboardViewModelTests: XCTestCase {
         XCTAssertEqual(mg.pctBesoin, vm.nutrientScores["magnesium"])
     }
 
+    /// Un bilan écrit avec l'ancien score en points prend le nouveau, sans
+    /// être régénéré ; sa phrase disparaît seulement si elle cite l'ancien.
+    func testUnBilanDejaEcritPrendLeScoreLocal() {
+        let vm = makeVM(profile: makeProfileThomas())
+        vm.computeLocalScores()
+        let ancien = 3
+        XCTAssertNotEqual(vm.healthScore, ancien)
+        for (phrase, attendue) in [("Avec 3/100, tu pars de bas.", nil), ("Ton assiette est variée.", "Ton assiette est variée.")] as [(String, String?)] {
+            var bilan = AIAnalysisV2(contract: "v2", score: ancien)
+            bilan.bilan = BilanV2(scoreInsight: phrase, apports: [ApportV2(id: "iron", nom: "Fer", statut: .aCombler, pctBesoin: 3)])
+            vm.analysisV2 = bilan
+            XCTAssertEqual(vm.analysisV2?.score, vm.healthScore)
+            XCTAssertEqual(vm.analysisV2?.besoinsNourris, ScoreGlobal.couverts(vm.statuts))
+            XCTAssertEqual(vm.analysisV2?.bilan?.scoreInsight, attendue)
+        }
+    }
+
     /// An incomplete questionnaire should reset scores to zero.
     func testComputeLocalScores_incompleteQuestionnaire_resetsToZero() {
         var incomplete = UserProfile.empty
@@ -250,7 +267,10 @@ final class DashboardViewModelTests: XCTestCase {
         let vm = makeVM(profile: makeProfileLea())
         vm.computeLocalScores()
 
-        XCTAssertLessThan(vm.healthScore, 50, "Lea (stressed vegetarian) should score < 50, got \(vm.healthScore)")
+        // Le score global est la part des besoins couverte (`ScoreGlobal`).
+        let sain = makeVM(profile: makeProfileThomas())
+        sain.computeLocalScores()
+        XCTAssertLessThan(vm.healthScore, sain.healthScore - 20, "Lea \(vm.healthScore), Thomas \(sain.healthScore)")
     }
 
     /// Calling computeLocalScores twice with the same data should produce identical results.

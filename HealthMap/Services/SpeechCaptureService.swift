@@ -77,6 +77,48 @@ final class SpeechCaptureService: ObservableObject {
     /// Gardé en vie le temps de la transcription : la tâche de reconnaissance
     /// ne retient pas forcément son délégué.
     private var relaisReconnaissance: SuiviReconnaissance?
+    /// La transcription en cours, pour pouvoir l'arrêter.
+    private var tacheReconnaissance: SFSpeechRecognitionTask?
+    /// Avance à chaque arrêt ou remise à zéro. Un démarrage ou une
+    /// transcription qui se réveille après un `await` avec un vieux numéro ne
+    /// touche plus à rien : sans lui, une dictée abandonnée rouvrait le micro
+    /// une fois l'alerte d'autorisation fermée, ou effaçait l'enregistrement
+    /// de la dictée suivante.
+    private var generation = 0
+
+    /// Prendre et rendre le micro bloque quelques dixièmes de seconde : ces
+    /// deux gestes passent sur leur propre file, dans l'ordre où on les
+    /// demande, et la bulle s'ouvre sans à-coup.
+    private static let fileSession = DispatchQueue(label: "kiwio.dictee.session", qos: .userInitiated)
+
+    private static func prendreLeMicro() async throws {
+        try await withCheckedThrowingContinuation { (suite: CheckedContinuation<Void, Error>) in
+            fileSession.async {
+                do {
+                    let session = AVAudioSession.sharedInstance()
+                    // ⚠️ Catégorie .record SANS option : `.duckOthers` (et les
+                    // autres options de mixage) ne s'appliquent qu'aux
+                    // catégories de LECTURE. Les passer avec .record fait
+                    // échouer setCategory (OSStatus -50) → « La dictée s'est
+                    // interrompue » dès l'appui (bug build 319). iOS met de
+                    // toute façon la musique des autres apps en pause en
+                    // .record. Mode .default : .spokenAudio est lui aussi un
+                    // mode de lecture, pas d'enregistrement.
+                    try session.setCategory(.record, mode: .default)
+                    try session.setActive(true, options: [])
+                    suite.resume()
+                } catch {
+                    suite.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private static func rendreLeMicro() {
+        fileSession.async {
+            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        }
+    }
     /// Appel téléphonique, Siri, alarme : le système met l'enregistrement en
     /// pause. On le relance quand c'est fini.
     private var observateursInterruption: [NSObjectProtocol] = []
@@ -117,23 +159,20 @@ final class SpeechCaptureService: ObservableObject {
     func start() async {
         guard state != .listening else { return }
         reset()
+        let jeton = generation
 
-        guard await requestPermissions() else {
+        let autorise = await requestPermissions()
+        // Annulée pendant l'alerte d'autorisation : le micro reste fermé.
+        guard jeton == generation else { return }
+        guard autorise else {
             echouer(.permissionDenied)
             return
         }
 
         do {
-            let session = AVAudioSession.sharedInstance()
-            // ⚠️ Catégorie .record SANS option : `.duckOthers` (et les autres
-            // options de mixage) ne s'appliquent qu'aux catégories de LECTURE —
-            // les passer avec .record fait échouer setCategory (OSStatus -50)
-            // → « La dictée s'est interrompue » dès l'appui (bug build 319).
-            // iOS met de toute façon la musique des autres apps en pause en
-            // .record. Mode .default : .spokenAudio est lui aussi un mode de
-            // lecture, pas d'enregistrement.
-            try session.setCategory(.record, mode: .default)
-            try session.setActive(true, options: [])
+            try await Self.prendreLeMicro()
+            // Annulée pendant l'ouverture : l'arrêt a déjà rendu le micro.
+            guard jeton == generation else { return }
 
             // AAC 22 kHz mono : largement suffisant pour de la parole, et le
             // fichier reste petit (~20 ko / 10 s). Il ne quitte jamais l'appareil
@@ -160,6 +199,7 @@ final class SpeechCaptureService: ObservableObject {
             demarrerHorloge()
             surveillerLesInterruptions()
         } catch {
+            guard jeton == generation else { return }
             echouer(.failed(error.localizedDescription))
         }
     }
@@ -169,7 +209,11 @@ final class SpeechCaptureService: ObservableObject {
     /// plancher, avec un lissage : sans lui la courbe scintille au lieu d'onduler.
     private func demarrerHorloge() {
         horloge?.invalidate()
-        horloge = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+        horloge = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] minuteur in
+            guard self != nil else {
+                minuteur.invalidate()
+                return
+            }
             Task { @MainActor [weak self] in
                 guard let self, let rec = self.recorder, rec.isRecording else { return }
                 rec.updateMeters()
@@ -208,10 +252,16 @@ final class SpeechCaptureService: ObservableObject {
     /// La dictée reprend à la suite, dans le même fichier. Si iOS refuse, ce
     /// qui a été dit avant l'interruption reste : terminer le transcrit.
     private func reprendreApresInterruption() {
-        guard state == .listening, let rec = recorder, !rec.isRecording else { return }
-        try? AVAudioSession.sharedInstance().setActive(true, options: [])
-        if !rec.record() {
-            AppLogger.analysis.notice("Dictée : reprise refusée après interruption")
+        guard state == .listening, let enPause = recorder, !enPause.isRecording else { return }
+        let jeton = generation
+        Task { @MainActor in
+            try? await Self.prendreLeMicro()
+            // Terminée ou annulée entre-temps : plus rien à reprendre.
+            guard jeton == generation, state == .listening,
+                  let rec = recorder, !rec.isRecording else { return }
+            if !rec.record() {
+                AppLogger.analysis.notice("Dictée : reprise refusée après interruption")
+            }
         }
     }
 
@@ -222,13 +272,14 @@ final class SpeechCaptureService: ObservableObject {
     @discardableResult
     func finishAndTranscribe() async -> String {
         guard state == .listening, let rec = recorder, let url = fichier else { return transcript }
+        let jeton = generation
 
         oublierLesInterruptions()
         rec.stop()
         horloge?.invalidate(); horloge = nil
         level = 0
         state = .transcribing
-        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        Self.rendreLeMicro()
 
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "fr-FR")),
               recognizer.isAvailable else {
@@ -259,7 +310,12 @@ final class SpeechCaptureService: ObservableObject {
         }
 
         let dureeAudio = max(10, duree)
-        defer { relaisReconnaissance = nil }
+        defer {
+            if jeton == generation {
+                relaisReconnaissance = nil
+                tacheReconnaissance = nil
+            }
+        }
         let texte: String = await withCheckedContinuation { suite in
             let cumul = TranscriptionCumul()
             let file = DispatchQueue(label: "kiwio.dictee.cumul")
@@ -312,9 +368,15 @@ final class SpeechCaptureService: ObservableObject {
                 }
             )
             relaisReconnaissance = relais
-            recognizer.recognitionTask(with: requete, delegate: relais)
+            tacheReconnaissance = recognizer.recognitionTask(with: requete, delegate: relais)
         }
 
+        // Abandonnée pendant le calcul : le micro sert peut-être déjà à une
+        // autre dictée. On n'efface que notre fichier, et rien n'est publié.
+        guard jeton == generation else {
+            try? FileManager.default.removeItem(at: url)
+            return ""
+        }
         nettoyerFichier()
 
         guard !texte.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -327,15 +389,19 @@ final class SpeechCaptureService: ObservableObject {
         return texte
     }
 
-    /// Annulation : on jette l'audio sans le transcrire.
+    /// Annulation : on jette l'audio sans le transcrire, et on arrête la
+    /// transcription si elle tournait déjà.
     func stop() {
+        generation += 1
+        tacheReconnaissance?.cancel()
+        tacheReconnaissance = nil
         oublierLesInterruptions()
         recorder?.stop()
         horloge?.invalidate(); horloge = nil
         level = 0
         nettoyerFichier()
-        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
-        if state == .listening { state = .stopped }
+        Self.rendreLeMicro()
+        if state == .listening || state == .transcribing { state = .stopped }
     }
 
     func reset() {
@@ -355,6 +421,9 @@ final class SpeechCaptureService: ObservableObject {
         horloge?.invalidate(); horloge = nil
         level = 0
         nettoyerFichier()
+        // Un échec rend aussi le micro : la musique d'une autre app reprenait
+        // seulement à la dictée suivante.
+        Self.rendreLeMicro()
     }
 
     /// L'audio ne sert qu'à produire le texte : une fois transcrit, il n'a plus

@@ -57,7 +57,8 @@ final class FreeTierTeasingTests: XCTestCase {
         )
         let title = AttentionMechanismCatalog.freeTitle(for: interaction)
 
-        XCTAssertEqual(title, "Une de tes habitudes quotidiennes bloque l'absorption de ton fer.")
+        // 2.2.0 : « freine », pas « bloque » : la source citée mesure −35 à −62 %.
+        XCTAssertEqual(title, "Une de tes habitudes quotidiennes freine l'absorption de ton fer.")
         assertNamesProblemOnly(title)
     }
 
@@ -97,6 +98,19 @@ final class FreeTierTeasingTests: XCTestCase {
         assertNamesProblemOnly(title)
     }
 
+    /// La vitamine C aide le fer : l'app ne doit jamais écrire qu'ils se gênent.
+    func testTwoNutrientsThatHelpEachOtherAreNeverSaidToClash() {
+        let interaction = InteractionV2(
+            tipBold: "Ajoute de la vitamine C à ton repas riche en fer",
+            tipRest: nil,
+            icone: nil
+        )
+        let title = AttentionMechanismCatalog.freeTitle(for: interaction)
+
+        XCTAssertEqual(title, "Fer et vitamine C : deux de tes apports sont liés")
+        assertNamesProblemOnly(title)
+    }
+
     /// Un seul nutriment reconnu → phrase générique qui nomme l'apport,
     /// jamais l'habitude (même wording que le pop-up).
     func testOutOfCatalogWithOneNutrientNamesTheNutrient() {
@@ -107,7 +121,8 @@ final class FreeTierTeasingTests: XCTestCase {
         )
         let title = AttentionMechanismCatalog.freeTitle(for: interaction)
 
-        XCTAssertEqual(title, "Une de tes habitudes du quotidien influence directement ton apport en magnésium.")
+        // 2.2.0 : hors catalogue, aucun effet n'est prouvé, donc « est liée à ».
+        XCTAssertEqual(title, "Une de tes habitudes du quotidien est liée à ton apport en magnésium.")
         assertNamesProblemOnly(title)
     }
 
@@ -120,7 +135,7 @@ final class FreeTierTeasingTests: XCTestCase {
         )
         let title = AttentionMechanismCatalog.freeTitle(for: interaction)
 
-        XCTAssertEqual(title, "Une de tes habitudes du quotidien influence directement ton apport en vitamine B12.")
+        XCTAssertEqual(title, "Une de tes habitudes du quotidien est liée à ton apport en vitamine B12.")
     }
 
     /// Rien de reconnaissable → libellé neutre, jamais le texte IA.

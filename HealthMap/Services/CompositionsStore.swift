@@ -34,13 +34,17 @@ final class CompositionsStore {
     /// parmi ces aliments (`ciqual:…` ou `off:…`).
     func completer(identifiants: Set<String>) async -> Compositions {
         lireLeDisque()
-        if let tacheEnCours = enVol { await tacheEnCours.value }
+        // « Tant que » : deux écrans qui attendaient le même téléchargement
+        // repartaient ensemble, et demandaient deux fois les mêmes aliments.
+        while let tacheEnCours = enVol { await tacheEnCours.value }
         let manquants = identifiants.subtracting(connues.keys)
         guard !manquants.isEmpty else { return connues }
-        let tache = Task { await self.telecharger(Array(manquants)) }
+        let tache = Task {
+            await self.telecharger(Array(manquants))
+            self.enVol = nil
+        }
         enVol = tache
         await tache.value
-        enVol = nil
         return connues
     }
 

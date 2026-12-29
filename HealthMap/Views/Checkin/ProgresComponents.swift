@@ -1,36 +1,9 @@
 import SwiftUI
 
-// MARK: - Progrès : la toile, le graphe à barres et l'état du premier jour
+// MARK: - Progrès : la toile de tes apports
 //
 // Habillage pur, aucun calcul : les scores viennent du registre
-// (`DashboardViewModel.registre`), les séries de `SuiviView`
-// (`WeekScoreEngine`, journal, profil). Les cartes de « Ce qui a changé »
-// vivent dans `ProgresV3Components.swift`. Tokens : `KiwiDS.swift` et
-// `KiwiVerre.swift`.
-
-// MARK: - Segment du graphe
-
-enum ProgresSegment: String, CaseIterable, Identifiable {
-    case symptomes, apports, calories
-    var id: Self { self }
-    var libelle: String {
-        switch self {
-        case .symptomes: return "Symptômes"
-        case .apports: return "Apports"
-        case .calories: return "Calories"
-        }
-    }
-}
-
-/// Un jour du graphe : libellé (initiale), valeur (nil = aucun repas, donc
-/// aucune barre, jamais un zéro fabriqué), et si le jour est hors cible.
-struct ProgresBarPoint: Identifiable {
-    let id: Int
-    let libelle: String
-    let valeur: Double?
-    let horsCible: Bool
-    let futur: Bool
-}
+// (`DashboardViewModel.registre`). Tokens : `KiwiDS.swift` et `KiwiVerre.swift`.
 
 // MARK: - La toile (maquette « Verre liquide », 2 octobre 2026)
 //
@@ -42,6 +15,11 @@ struct ProgresBarPoint: Identifiable {
 // rayon, un 58 % et un 100 % se touchaient presque.) Le cercle plein, à
 // mi-rayon, tombe sur 50 %. La couleur d'un point suit le statut de l'app
 // (« à renforcer » sous 60, comme `Color.dsStatut`).
+//
+// 2.2.0 : le centre reste VIDE. Un « 0/10 » posé sur le tracé cachait la forme
+// et se lisait mal ; le compte vit dans le héros, l'apport touché s'écrit SOUS
+// la toile. La surface va droit d'un apport à l'autre : une courbe lissée
+// dessinait des creux et des bosses qu'aucun chiffre ne dit.
 
 /// Un apport posé sur la toile. `pct` est le score du registre : le seul
 /// chiffre de cet apport dans toute l'app.
@@ -88,7 +66,7 @@ enum ProgresToile {
     /// En dessous de trois axes, il n'y a pas de surface à dessiner.
     static let axesMinimum = 3
     /// Hauteur du bloc dans la page.
-    static let hauteur: CGFloat = 334
+    static let hauteur: CGFloat = 320
 
     // Repère de la maquette : un cadre de 380 × 360, la toile au centre.
     static let largeurRepere: CGFloat = 380
@@ -97,15 +75,15 @@ enum ProgresToile {
     static let rayonBesoin: CGFloat = 118
     /// Rayon où se posent les libellés.
     static let rayonLibelles: CGFloat = 146
-    /// Rayon où le dégradé de la surface atteint sa pleine teinte.
-    static let rayonDegrade: CGFloat = 130
     /// Les axes et la toile s'arrêtent à 110 % du besoin (maquette : `min(v, 110)`).
     static let depassement: Double = 1.10
 
-    static let encrePointille = Color.dsSecondaire.opacity(0.35)
+    /// Le besoin : vert, la couleur de « atteint ».
+    static let encrePointille = Color.dsCouvert
     static let encreCercle = Color.dsTrait
     static let encreAxe = Color.dsSeparateur
-    static let encreLibelle = Color.dsSecondaire.opacity(0.55)
+    /// Tous les libellés se lisent de la même force (au-delà de 7:1).
+    static let encreLibelle = Color.dsTexte.opacity(0.8)
 
     /// Le libellé court d'un apport, pour tenir autour de la toile.
     static func libelleCourt(_ id: String, defaut: String) -> String {
@@ -168,22 +146,11 @@ enum ProgresToile {
         return Double(pct) * (1 - pow(1 - local, 3))
     }
 
-    /// Courbe fermée lissée (Catmull-Rom vers Bézier), passant par chaque sommet.
-    static func courbeFermee(_ sommets: [CGPoint]) -> Path {
+    /// La surface : droite d'un sommet au suivant.
+    static func polygone(_ sommets: [CGPoint]) -> Path {
         var chemin = Path()
-        let nombre = sommets.count
-        guard nombre >= 3 else { return chemin }
-        func sommet(_ rang: Int) -> CGPoint { sommets[((rang % nombre) + nombre) % nombre] }
-        chemin.move(to: sommets[0])
-        for rang in 0..<nombre {
-            let p0 = sommet(rang - 1)
-            let p1 = sommet(rang)
-            let p2 = sommet(rang + 1)
-            let p3 = sommet(rang + 2)
-            let c1 = CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6)
-            let c2 = CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6)
-            chemin.addCurve(to: p2, control1: c1, control2: c2)
-        }
+        guard sommets.count >= 3 else { return chemin }
+        chemin.addLines(sommets)
         chemin.closeSubpath()
         return chemin
     }
@@ -215,91 +182,55 @@ enum ProgresToile {
         // Le besoin, en pointillé ; sa moitié, en trait plein ; les axes.
         contexte.stroke(cercle(centre, rayon: besoin),
                         with: .color(encrePointille),
-                        style: StrokeStyle(lineWidth: 1.2, lineCap: .round, dash: [2, 5]))
+                        style: StrokeStyle(lineWidth: 1.8, lineCap: .round, dash: [2, 6]))
         contexte.stroke(cercle(centre, rayon: besoin / 2), with: .color(encreCercle), lineWidth: 1)
         for index in 0..<total {
             let a = angle(index, sur: total)
             var axe = Path()
-            axe.move(to: point(centre: centre, rayon: besoin / 2, angle: a))
-            axe.addLine(to: point(centre: centre, rayon: besoin * CGFloat(depassement), angle: a))
+            axe.move(to: centre)
+            axe.addLine(to: point(centre: centre, rayon: besoin, angle: a))
             contexte.stroke(axe, with: .color(encreAxe), lineWidth: 1)
         }
 
-        // La surface : dégradé radial vert, cerné de vert.
+        // La surface orange, cernée d'un trait.
         let valeurs = apports.enumerated().map { index, apport in
             valeurAnimee(apport.pct, index: index, avancement: avancement)
         }
         let points = sommets(valeurs, centre: centre, echelle: e)
-        let surface = courbeFermee(points)
-        contexte.fill(
-            surface,
-            with: .radialGradient(
-                Gradient(colors: [Color.teinteKiwi.opacity(0.05), Color.teinteKiwi.opacity(0.32)]),
-                center: centre,
-                startRadius: 0,
-                endRadius: rayonDegrade * e
-            )
-        )
-        contexte.stroke(surface, with: .color(Color.teinteKiwi), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
+        let surface = polygone(points)
+        contexte.fill(surface, with: .color(Color.dsAccentVif.opacity(0.18)))
+        contexte.stroke(surface, with: .color(Color.dsAccentVif), style: StrokeStyle(lineWidth: 3, lineJoin: .round))
 
         // Un point et un libellé par apport. Un apport choisi fait pâlir les
         // autres.
-        let police = 12 * e
         for (index, apport) in apports.enumerated() {
             let choisi = selection == apport.id
-            let pale = selection != nil && !choisi
             var calque = contexte
-            calque.opacity = pale ? 0.4 : 1
-
-            let rayonPoint: CGFloat = (choisi ? 7 : (apport.aRenforcer ? 5.5 : 4)) * e
-            let disque = cercle(points[index], rayon: rayonPoint)
-            calque.fill(disque, with: .color(apport.aRenforcer ? Color.dsARenforcer
-                                              : (apport.estAAffiner ? Color.dsSecondaire : Color.dsCouvert)))
-            calque.stroke(disque, with: .color(Color.white), lineWidth: 2)
+            calque.opacity = selection != nil && !choisi ? 0.45 : 1
+            dessinerPoint(&calque, apport: apport, lieu: points[index], rayon: (choisi ? 9 : 7) * e)
 
             let a = angle(index, sur: total)
             let sinus = sin(a)
             let ancre: UnitPoint = sinus > 0.3 ? .leading : (sinus < -0.3 ? .trailing : .center)
-            let lieu = point(centre: centre, rayon: rayonLibelles * e, angle: a)
-            let fort = apport.aRenforcer || choisi
             let nom = Text(apport.court)
-                .font(.system(size: police, weight: fort ? Font.Weight.semibold : Font.Weight.medium))
-                .foregroundColor(fort ? Color.dsTexte : encreLibelle)
-            if apport.aRenforcer {
-                calque.draw(nom, at: CGPoint(x: lieu.x, y: lieu.y - 8 * e), anchor: ancre)
-                let chiffre = Text(DS.pourcent(Int(valeurs[index].rounded())))
-                    .font(.system(size: police, weight: Font.Weight.medium).monospacedDigit())
-                    .foregroundColor(Color.dsARenforcerTexte)
-                calque.draw(chiffre, at: CGPoint(x: lieu.x, y: lieu.y + 8 * e), anchor: ancre)
-            } else {
-                calque.draw(nom, at: lieu, anchor: ancre)
-            }
+                .font(.system(size: 13 * e, weight: choisi ? Font.Weight.bold : Font.Weight.semibold))
+                .foregroundColor(choisi ? Color.dsAccent : encreLibelle)
+            calque.draw(nom, at: point(centre: centre, rayon: rayonLibelles * e, angle: a), anchor: ancre)
         }
     }
 
-    /// La toile réduite à sa silhouette, pour la puce « Équilibre » : le
-    /// cercle du besoin et la surface, sans points ni libellés.
-    static func dessinerMiniature(_ contexte: inout GraphicsContext,
-                                  taille: CGSize,
-                                  apports: [ProgresToileApport]) {
-        guard apports.count >= axesMinimum, taille.width > 0, taille.height > 0 else { return }
-        // La maquette cadre la miniature sur un carré de 272 autour du centre.
-        let e = min(taille.width, taille.height) / 272
-        let centre = CGPoint(x: taille.width / 2, y: taille.height / 2)
-        contexte.stroke(cercle(centre, rayon: rayonBesoin * e),
-                        with: .color(encrePointille),
-                        style: StrokeStyle(lineWidth: 6 * e, lineCap: .round, dash: [10 * e, 16 * e]))
-        let surface = courbeFermee(sommets(apports.map { Double($0.pct) }, centre: centre, echelle: e))
-        contexte.fill(
-            surface,
-            with: .radialGradient(
-                Gradient(colors: [Color.teinteKiwi.opacity(0.05), Color.teinteKiwi.opacity(0.32)]),
-                center: centre,
-                startRadius: 0,
-                endRadius: rayonDegrade * e
-            )
-        )
-        contexte.stroke(surface, with: .color(Color.teinteKiwi), style: StrokeStyle(lineWidth: 12 * e, lineJoin: .round))
+    /// Plein et vert : au besoin. Plein et orange : à renforcer. Creux : on ne
+    /// sait pas encore, l'estimation reste à affiner.
+    private static func dessinerPoint(_ calque: inout GraphicsContext, apport: ProgresToileApport,
+                                      lieu: CGPoint, rayon: CGFloat) {
+        let disque = cercle(lieu, rayon: rayon)
+        guard !apport.estAAffiner else {
+            calque.fill(disque, with: .color(Color.dsFeuilleOpaque))
+            calque.stroke(cercle(lieu, rayon: rayon - 1.25), with: .color(Color.dsAccent), lineWidth: 2.5)
+            return
+        }
+        calque.fill(disque, with: .color(apport.estCouvert ? Color.dsCouvert : Color.dsAccentVif))
+        calque.stroke(disque, with: .color(Color.white), lineWidth: 2.5)
     }
 
     // MARK: Toucher
@@ -381,21 +312,49 @@ struct ProgresToileDessin: View, Animatable {
     }
 }
 
-/// La toile et son centre. Toucher un point ou un libellé choisit l'apport
-/// (les autres pâlissent, le centre dit son nom, sa part et son statut) ;
-/// le toucher à nouveau, ou toucher le centre, le relâche.
+/// La toile. Toucher un point ou un libellé choisit l'apport (les autres
+/// pâlissent) ; le toucher à nouveau, ou toucher à côté, le relâche. Ce qui est
+/// choisi s'écrit SOUS la toile (`ProgresToileLecture`).
 struct ProgresToileView: View {
     let apports: [ProgresToileApport]
     /// Avancement de l'entrée (0 → 1), piloté par l'écran.
     let avancement: Double
+    @Binding var selection: String?
     /// Marge de page que la toile recouvre de chaque côté.
     var debord: CGFloat = DS.marge
 
-    @State private var selection: String? = nil
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        GeometryReader { geo in
+            ProgresToileDessin(apports: apports, selection: selection, debord: debord, avancement: avancement)
+                .contentShape(Rectangle())
+                .onTapGesture(coordinateSpace: .local) { lieu in
+                    toucher(lieu, dans: geo.size)
+                }
+        }
+        .frame(height: ProgresToile.hauteur)
+    }
 
-    /// Diamètre de la zone centrale.
-    private static let diametreCentre: CGFloat = 108
+    private func toucher(_ lieu: CGPoint, dans taille: CGSize) {
+        guard let index = ProgresToile.apportTouche(lieu, taille: taille, apports: apports, debord: debord) else {
+            if selection != nil { selection = nil }
+            return
+        }
+        HapticService.shared.selection()
+        let id = apports[index].id
+        selection = selection == id ? nil : id
+    }
+}
+
+// MARK: - Sous la toile
+
+/// Une ligne de hauteur constante : l'apport touché et sa part, qui ouvre sa
+/// fiche ; sinon ce que disent les couleurs. L'écran ne saute jamais.
+struct ProgresToileLecture: View {
+    let apports: [ProgresToileApport]
+    let selection: String?
+    /// « D'après ton questionnaire et tes repas notés. »
+    let origine: String
+    let ouvrir: (ProgresToileApport) -> Void
 
     private var choisi: ProgresToileApport? {
         guard let selection else { return nil }
@@ -403,361 +362,195 @@ struct ProgresToileView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                ProgresToileDessin(apports: apports, selection: choisi?.id, debord: debord, avancement: avancement)
-                    .contentShape(Rectangle())
-                    .onTapGesture(coordinateSpace: .local) { lieu in
-                        toucher(lieu, dans: geo.size)
-                    }
-                centre
-                    .frame(width: Self.diametreCentre, height: Self.diametreCentre)
-                    .allowsHitTesting(false)
+        VStack(spacing: 4) {
+            Group {
+                if let choisi {
+                    ligne(choisi)
+                } else {
+                    ProgresToileLegende(apports: apports)
+                }
             }
-            .frame(width: geo.size.width, height: geo.size.height)
-        }
-        .frame(height: ProgresToile.hauteur)
-        // L'entrée se rejoue (retour sur l'onglet) : plus rien n'est choisi.
-        .onChange(of: avancement) { _, valeur in
-            if valeur == 0 { selection = nil }
+            .frame(maxWidth: .infinity, minHeight: 56)
+            Text(origine)
+                .font(.dsLegende)
+                .foregroundStyle(Color.dsSecondaire)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    @ViewBuilder
-    private var centre: some View {
-        if let choisi {
-            VStack(spacing: 0) {
-                Text(choisi.nom)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.dsTexte)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-                Text(DS.pourcent(choisi.pct))
-                    .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
-                    .tracking(-1.4)
-                    .foregroundStyle(Color.dsTexte)
-                    .lineLimit(1)
-                    .contentTransition(.numericText(value: Double(choisi.pct)))
-                    .animation(reduceMotion ? nil : .kiwiSnap, value: choisi.pct)
-                Text(choisi.mot)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(choisi.aRenforcer ? Color.dsARenforcerTexte : Color.dsSecondaire)
-                    .padding(.top, 3)
-            }
-            .accessibilityElement(children: .combine)
-        } else {
-            VStack(spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    // Le nombre compte avec la toile qui monte, mais sur sa
-                    // propre courbe : la maquette le fait ralentir à l'arrivée
-                    // (1 − (1 − t)³, une sortie cubique, sur toute l'entrée),
-                    // alors que l'avancement reçu est linéaire (chaque axe de
-                    // la toile applique sa propre sortie, `valeurAnimee`).
-                    // La remise à zéro, elle, reste instantanée.
-                    ChiffreQuiCompte(valeur: Double(ProgresToile.couverts(apports)) * avancement)
-                        .animation(avancement > 0 && !reduceMotion
-                                   ? Animation.timingCurve(0.33, 1, 0.68, 1, duration: 1.3).delay(0.15)
-                                   : nil,
-                                   value: avancement)
-                        .font(.system(size: 48, weight: .bold, design: .rounded).monospacedDigit())
-                        .tracking(-1.4)
+    private func ligne(_ apport: ProgresToileApport) -> some View {
+        Button {
+            HapticService.shared.tap()
+            ouvrir(apport)
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(apport.nom)
+                        .font(.dsHeadline)
                         .foregroundStyle(Color.dsTexte)
-                    Text("/\(apports.count)")
-                        .font(.system(size: 17, weight: .semibold))
+                    Text(ProgresVerdict.majuscule(apport.mot))
+                        .font(.dsSousTitre)
                         .foregroundStyle(Color.dsSecondaire)
                 }
-                .lineLimit(1)
-                Text("à ton besoin")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.dsSecondaire)
-                    .padding(.top, 3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                DSGrandChiffre(valeur: DS.pourcent(apport.pct), taille: 28)
+                DSChevron(couleur: .dsAccent)
             }
-            .accessibilityHidden(true)
+            .padding(.horizontal, DS.paddingCarte)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .contentShape(Rectangle())
         }
-    }
-
-    private func toucher(_ lieu: CGPoint, dans taille: CGSize) {
-        if let index = ProgresToile.apportTouche(lieu, taille: taille, apports: apports, debord: debord) {
-            HapticService.shared.selection()
-            let id = apports[index].id
-            selection = (selection == id) ? nil : id
-            return
-        }
-        // Le centre relâche l'apport choisi.
-        let milieu = CGPoint(x: taille.width / 2, y: taille.height / 2)
-        if selection != nil, ProgresToile.distance(lieu, milieu) <= Self.diametreCentre / 2 {
-            HapticService.shared.selection()
-            selection = nil
-        }
+        .buttonStyle(.dsPress)
+        .dsCard()
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Ouvre la fiche de cet apport")
+        .transition(.opacity)
     }
 }
 
-/// La miniature de la toile, dans la puce « Équilibre ».
-struct ProgresMiniToile: View {
-    let apports: [ProgresToileApport]
-
-    var body: some View {
-        Canvas { contexte, taille in
-            ProgresToile.dessinerMiniature(&contexte, taille: taille, apports: apports)
-        }
-        .frame(width: 30, height: 30)
-        .accessibilityHidden(true)
-    }
-}
-
-/// La légende de la toile : qui est à renforcer, qui est à son besoin, ce que
-/// dit le cercle pointillé, et le geste.
+/// Qui est au besoin, qui est à renforcer, qui reste à affiner.
 struct ProgresToileLegende: View {
     let apports: [ProgresToileApport]
 
-    /// « Différencier sans couleur » (réglage d'iOS) : chaque pastille devient
-    /// un symbole, le statut ne tient plus à la seule teinte.
-    @Environment(\.accessibilityDifferentiateWithoutColor) private var sansCouleur
-
-    private var detailARenforcer: String { detail(apports.filter(\.aRenforcer)) }
-    private var detailAAffiner: String { detail(apports.filter(\.estAAffiner)) }
-
-    private func detail(_ liste: [ProgresToileApport]) -> String {
-        if liste.count > 3 { return "\(liste.count) apports" }
-        return liste.map { ProgresToile.nomEnPhrase($0.nom) }.joined(separator: ", ")
-    }
-
-    /// « À renforcer » s'il y a une alerte sûre ; sinon « À surveiller ».
-    private var titreOrange: String {
-        let avecStatut = apports.contains { $0.statut != nil }
-        guard avecStatut else { return "À renforcer" }
-        return apports.contains { $0.statut == .aRenforcer } ? "À renforcer ou à surveiller" : "À surveiller"
-    }
-
-    private var detailCouverts: String {
-        let couverts = ProgresToile.couverts(apports)
-        if couverts == apports.count { return "tes \(couverts) apports" }
-        return couverts == 1 ? "1 autre" : "les \(couverts) autres"
-    }
-
     var body: some View {
         let couverts = ProgresToile.couverts(apports)
-        VStack(spacing: 6) {
-            if apports.contains(where: \.aRenforcer) {
-                ligne(couleur: Color.dsARenforcer, symbole: "exclamationmark.triangle.fill",
-                      titre: titreOrange, detail: detailARenforcer)
+        let affiner = apports.filter(\.estAAffiner).count
+        let renforcer = apports.count - couverts - affiner
+        VStack(spacing: 4) {
+            DSLigneOuColonne(espacement: 16) {
+                if couverts > 0 { repere("À ton besoin", couverts, couleur: .dsCouvert, creux: false) }
+                if renforcer > 0 { repere("À renforcer", renforcer, couleur: .dsAccentVif, creux: false) }
+                if affiner > 0 { repere("À affiner", affiner, couleur: .dsAccent, creux: true) }
             }
-            if apports.contains(where: \.estAAffiner) {
-                ligne(couleur: Color.dsSecondaire, symbole: "questionmark.circle.fill",
-                      titre: "À affiner", detail: detailAAffiner)
-            }
-            if couverts > 0 {
-                ligne(couleur: Color.dsCouvert, symbole: "checkmark.circle.fill",
-                      titre: "À ton besoin", detail: detailCouverts)
-            }
-            HStack(spacing: 6) {
-                Path { chemin in
-                    chemin.move(to: CGPoint(x: 0, y: 1))
-                    chemin.addLine(to: CGPoint(x: 18, y: 1))
-                }
-                .stroke(Color.dsSecondaire.opacity(0.5),
-                        style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
-                .frame(width: 18, height: 2)
-                .accessibilityHidden(true)
-                Text("cercle pointillé : ton besoin")
-            }
-            Text("Touche un apport pour le détail")
-                .font(.system(.caption, design: .default))
+            Text("Le cercle vert, c'est ton besoin. Touche un apport.")
+                .font(.dsLegende)
                 .foregroundStyle(Color.dsSecondaire)
-        }
-        .font(.dsLegende)
-        .foregroundStyle(Color.dsSecondaire)
-        .multilineTextAlignment(.center)
-    }
-
-    private func ligne(couleur: Color, symbole: String, titre: String, detail: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Group {
-                if sansCouleur {
-                    Image(systemName: symbole)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(couleur)
-                } else {
-                    Circle()
-                        .fill(couleur)
-                        .frame(width: 8, height: 8)
-                        .alignmentGuide(.firstTextBaseline) { dimensions in dimensions[.bottom] - 0.5 }
-                }
-            }
-            .accessibilityHidden(true)
-            (Text(titre).fontWeight(.semibold).foregroundColor(Color.dsTexte) + Text(" " + detail))
+                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
+
+    private func repere(_ titre: String, _ nombre: Int, couleur: Color, creux: Bool) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .strokeBorder(couleur, lineWidth: creux ? 2.5 : 6)
+                .frame(width: 12, height: 12)
+                .accessibilityHidden(true)
+            Text("\(titre) \(nombre)")
+                .font(.dsLegendeMoyenne)
+                .foregroundStyle(Color.dsTexte)
+        }
+    }
 }
 
-// MARK: - Graphe à barres de la semaine (teinte = dans la cible, ambre = hors cible, pointillé = besoins)
-
-/// N'est plus posé sur la page Progrès depuis le 3 octobre 2026 : il servait
-/// les cartes « Apports » et « Calories », absentes de la maquette.
-struct ProgresBarChart: View {
-    let points: [ProgresBarPoint]
-    let besoin: Double?
-    /// Teinte de la catégorie (apports, calories).
-    var teinte: Color = .dsTertiaire
-    /// Les barres montent quand `dessine` passe à vrai (arrivée sur l'onglet).
-    var dessine: Bool = true
+/// La toile et sa lecture. Le choix du doigt vit ici : toucher un apport ne
+/// recalcule pas la page.
+struct ProgresToileSection: View {
+    let apports: [ProgresToileApport]
+    let origine: String
+    let avancement: Double
+    let ouvrir: (ProgresToileApport) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var maximum: Double {
-        let valeurs = points.compactMap(\.valeur) + [besoin ?? 0]
-        return max(valeurs.max() ?? 1, 1) * 1.12
-    }
-
-    /// Les jours passés s'éclaircissent vers la gauche ; le dernier est plein.
-    private func couleur(_ point: ProgresBarPoint) -> Color {
-        let base = point.horsCible ? Color.dsARenforcer : teinte
-        guard point.id != points.last?.id else { return base }
-        let rampe = Double(point.id) / Double(max(1, points.count - 2))
-        return base.opacity(0.22 + 0.36 * min(1, max(0, rampe)))
-    }
-
-    private func montee(_ point: ProgresBarPoint) -> Animation? {
-        guard dessine, !reduceMotion else { return nil }
-        return Animation.timingCurve(0.3, 1.25, 0.5, 1, duration: 0.9).delay(0.2 + Double(point.id) * 0.06)
-    }
-
-    var body: some View {
-        GeometryReader { geo in
-            let largeur = geo.size.width
-            let hauteurGraphe = max(0, geo.size.height - 22)
-            let colonne = largeur / CGFloat(max(points.count, 1))
-            let largeurBarre: CGFloat = min(28, colonne * 0.6)
-
-            ZStack(alignment: .topLeading) {
-                // Ligne de besoins : pointillé, posé derrière les barres.
-                if let besoin, besoin > 0 {
-                    let y = hauteurGraphe - CGFloat(besoin / maximum) * hauteurGraphe
-                    Path { p in
-                        p.move(to: CGPoint(x: colonne / 2, y: y))
-                        p.addLine(to: CGPoint(x: largeur - colonne / 2, y: y))
-                    }
-                    .stroke(Color.dsSecondaire.opacity(0.5),
-                            style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4, 5]))
-                    .accessibilityHidden(true)
-                }
-
-                HStack(alignment: .bottom, spacing: 0) {
-                    ForEach(points) { point in
-                        colonneDe(point, largeurBarre: largeurBarre, hauteurGraphe: hauteurGraphe)
-                            .frame(width: colonne, height: hauteurGraphe, alignment: .bottom)
-                            .animation(montee(point), value: dessine)
-                    }
-                }
-
-                HStack(spacing: 0) {
-                    ForEach(points) { point in
-                        Text(point.libelle)
-                            .dsPolice(12)
-                            .foregroundStyle(Color.dsSecondaire)
-                            .frame(width: colonne)
-                    }
-                }
-                .offset(y: hauteurGraphe + 7)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(libelleVocal)
-    }
-
-    @ViewBuilder
-    private func colonneDe(_ point: ProgresBarPoint, largeurBarre: CGFloat, hauteurGraphe: CGFloat) -> some View {
-        if let valeur = point.valeur {
-            let pleine = max(6, CGFloat(valeur / maximum) * hauteurGraphe)
-            let dernier = point.id == points.last?.id
-            VStack(spacing: 5) {
-                Spacer(minLength: 0)
-                // Le dernier jour porte un point : c'est « aujourd'hui ».
-                if dernier {
-                    Circle()
-                        .fill(Color.white)
-                        .frame(width: 11, height: 11)
-                        .overlay(Circle().strokeBorder(point.horsCible ? Color.dsARenforcer : teinte, lineWidth: 2.5))
-                        .opacity(dessine ? 1 : 0)
-                }
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(couleur(point))
-                    .frame(width: largeurBarre, height: dessine ? pleine : 4)
-            }
-        } else {
-            Color.clear
-        }
-    }
-
-    private var libelleVocal: String {
-        let jours = points.compactMap { p -> String? in
-            guard let v = p.valeur else { return nil }
-            return "\(p.libelle) \(Int(v.rounded()))\(p.horsCible ? ", hors cible" : "")"
-        }
-        guard !jours.isEmpty else { return "Aucun repas suivi sur les sept derniers jours." }
-        return jours.joined(separator: ", ")
-    }
-}
-
-// MARK: - État premier jour (5 blocs vides → 1)
-
-/// Petit graphe illustratif (deux points verts pleins, deux points pointillés
-/// gris), titre, une phrase, un bouton capsule. N'est plus posée sur la page
-/// Progrès depuis le 3 octobre 2026 : elle annonçait les cartes « Apports » et
-/// « Calories », absentes de la maquette.
-struct ProgresPremierJourCard: View {
-    let onSuivre: () -> Void
+    @State private var selection: String? = nil
 
     var body: some View {
         VStack(spacing: 0) {
-            Canvas { ctx, size in
-                let base = CGPoint(x: 8, y: 78)
-                var axe = Path()
-                axe.move(to: base)
-                axe.addLine(to: CGPoint(x: size.width - 8, y: 78))
-                ctx.stroke(axe, with: .color(Color.dsSeparateur), lineWidth: 1.5)
-
-                let p1 = CGPoint(x: 14, y: 66), p2 = CGPoint(x: 48, y: 52)
-                let p3 = CGPoint(x: 82, y: 38), p4 = CGPoint(x: 116, y: 16)
-                var plein = Path()
-                plein.move(to: p1); plein.addLine(to: p2)
-                ctx.stroke(plein, with: .color(Color.dsAccent), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                var pointille = Path()
-                pointille.move(to: p2); pointille.addLine(to: p3); pointille.addLine(to: p4)
-                ctx.stroke(pointille, with: .color(Color.dsTrait), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [5, 6]))
-                for p in [p1, p2] {
-                    ctx.fill(Path(ellipseIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(Color.dsAccent))
-                }
-                for p in [p3, p4] {
-                    ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 4.5, y: p.y - 4.5, width: 9, height: 9)), with: .color(Color.dsTrait), lineWidth: 2.5)
-                }
-            }
-            .frame(width: 140, height: 86)
-            .accessibilityHidden(true)
-
-            Text("Deux repas et ta courbe démarre")
-                .font(.dsSection)
-                .tracking(DSTracking.section)
-                .foregroundStyle(Color.dsTexte)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 16)
-            Text("On compare tes apports à tes besoins dès le premier plat suivi. Le reste se remplit tout seul.")
-                .font(.dsSousTitre)
-                .tracking(DSTracking.sousTitre)
-                .foregroundStyle(Color.dsSecondaire)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 8)
-            DSCapsuleButton(titre: "Suivre mon premier repas", action: onSuivre)
-                .padding(.top, 20)
+            // La toile recouvre les marges de la page : ses libellés débordent
+            // du cercle.
+            ProgresToileView(apports: apports, avancement: avancement, selection: $selection)
+                .padding(.horizontal, -DS.marge)
+            ProgresToileLecture(apports: apports, selection: selection, origine: origine, ouvrir: ouvrir)
         }
-        .padding(.vertical, 28)
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity)
-        .dsCard()
+        .animation(reduceMotion ? nil : .kiwiVif, value: selection)
+    }
+}
+
+// MARK: - Le détail des dix apports
+
+/// « Détail » : les dix apports en clair, du plus bas au plus haut. Ce que la
+/// toile montre d'un coup d'œil, avec les chiffres.
+struct ProgresToileDetail: View {
+    let apports: [ProgresToileApport]
+    let origine: String
+    let ouvrir: (ProgresToileApport) -> Void
+
+    @Environment(\.dismiss) private var fermer
+
+    private let ordonnes: [ProgresToileApport]
+
+    init(apports: [ProgresToileApport], origine: String, ouvrir: @escaping (ProgresToileApport) -> Void) {
+        self.apports = apports
+        self.origine = origine
+        self.ouvrir = ouvrir
+        ordonnes = apports.sorted { $0.pct == $1.pct ? $0.nom < $1.nom : $0.pct < $1.pct }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.interCarte) {
+                HStack {
+                    Text("Tes apports")
+                        .font(.dsSection)
+                        .tracking(DSTracking.section)
+                        .foregroundStyle(Color.dsTexte)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    DSCloseButton { fermer() }
+                }
+                Text(origine + " Part de ton besoin, en moyenne par jour.")
+                    .font(.dsSousTitre)
+                    .foregroundStyle(Color.dsSecondaire)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 0) {
+                    ForEach(ordonnes) { apport in
+                        rangee(apport)
+                        if apport.id != ordonnes.last?.id { DSSeparator() }
+                    }
+                }
+                .dsCard()
+            }
+            .padding(DS.marge)
+            .containerRelativeFrame(.horizontal)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDragIndicator(.visible)
+        .verreFeuille()
+    }
+
+    private func couleur(_ apport: ProgresToileApport) -> Color {
+        if apport.estCouvert { return .dsCouvert }
+        return apport.estAAffiner ? .dsTertiaire : .dsAccentVif
+    }
+
+    private func rangee(_ apport: ProgresToileApport) -> some View {
+        Button {
+            HapticService.shared.tap()
+            ouvrir(apport)
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                DSLigneOuColonne(alignementLigne: .firstTextBaseline, espacement: 8) {
+                    Text(apport.nom)
+                        .font(.dsHeadline)
+                        .foregroundStyle(Color.dsTexte)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(ProgresVerdict.majuscule(apport.mot))
+                        .font(.dsSousTitre)
+                        .foregroundStyle(Color.dsSecondaire)
+                    Text(DS.pourcent(apport.pct))
+                        .font(.dsValeurLigneForte)
+                        .foregroundStyle(Color.dsTexte)
+                }
+                DSGauge(fraction: Double(apport.pct) / 100, couleur: couleur(apport), hauteur: 6)
+            }
+            .padding(DS.paddingCarte)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.dsPress)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Ouvre la fiche de cet apport")
     }
 }

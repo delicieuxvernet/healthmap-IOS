@@ -62,4 +62,33 @@ final class HealthKitMappingTests: XCTestCase {
             XCTAssertTrue(valid.contains(HealthKitService.activityLevel(forSteps: steps)))
         }
     }
+
+    /// La montre et une app de sommeil notent la même nuit : 8 h, pas 16 h.
+    func testSommeil_uneNuitNoteeDeuxFoisNeDoublePas() {
+        let coucher = Date(timeIntervalSince1970: 1_766_000_000)
+        func a(_ heures: Double) -> Date { coucher.addingTimeInterval(heures * 3600) }
+
+        let nuitDeLaMontre = [(debut: a(0), fin: a(3)), (debut: a(3), fin: a(8))]
+        XCTAssertEqual(HealthKitService.secondesSansDoublon(nuitDeLaMontre), 8 * 3600)
+
+        let avecUneApp = nuitDeLaMontre + [(debut: a(0.5), fin: a(8))]
+        XCTAssertEqual(HealthKitService.secondesSansDoublon(avecUneApp), 8 * 3600)
+
+        // Un réveil d'une heure n'est pas du sommeil.
+        let avecReveil = [(debut: a(4), fin: a(8)), (debut: a(0), fin: a(3))]
+        XCTAssertEqual(HealthKitService.secondesSansDoublon(avecReveil), 7 * 3600)
+        XCTAssertEqual(HealthKitService.secondesSansDoublon([]), 0)
+    }
+
+    /// Sans liaison, aucune lecture : ni données du propriétaire du téléphone
+    /// chez un autre compte, ni feuille d'autorisation que personne n'a demandée.
+    @MainActor
+    func testRienNeSeLitSansLiaison() async {
+        let defaults = UserDefaults.standard
+        let avant = defaults.object(forKey: HealthKitService.cleLiaison)
+        defer { defaults.set(avant, forKey: HealthKitService.cleLiaison) }
+        defaults.removeObject(forKey: HealthKitService.cleLiaison)
+        let lue = await HealthKitService.shared.todayActiveEnergyKcal()
+        XCTAssertNil(lue)
+    }
 }

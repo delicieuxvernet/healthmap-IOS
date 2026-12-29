@@ -4,9 +4,9 @@ import SwiftUI
 //
 // Capsule de verre flottante : marges 12 à gauche, à droite et en bas,
 // hauteur 62, verre `VerreMatiere.barre` (blanc 62 → 40 %, flou vivant, reflet
-// haut et bas, liseré). Onglet actif : une PASTILLE de verre blanc (62 × 52)
-// qui GLISSE d'un onglet à l'autre sur un ressort, en s'étirant à 80 pendant
-// le trajet ; l'icône touchée rebondit à 1,22 ; icône et libellé verts.
+// haut et bas, liseré). Onglet actif : une PASTILLE pêche (62 × 52) qui GLISSE
+// d'un onglet à l'autre sur un ressort, en s'étirant à 80 pendant le trajet ;
+// l'icône touchée rebondit à 1,22 ; icône et libellé orange.
 // Inactif : `dsSecondaire`. Libellés en 10 pt (600 actif, 500 sinon).
 // Haptique `.selection` au changement d'onglet.
 //
@@ -35,7 +35,10 @@ struct KiwiFloatingTabBar: View {
     static let margeBas: CGFloat = 12
     /// Marge latérale de la capsule.
     static let margeLaterale: CGFloat = 12
-    /// Hauteur totale à réserver sous le contenu d'un onglet.
+    /// Air entre la dernière carte et la capsule : au ras de la barre, le
+    /// bouton d'une carte se touchait mal.
+    static let airAuDessus: CGFloat = 16
+    /// Hauteur de la capsule et de sa marge.
     static var insetBas: CGFloat { barHeight + margeBas }
 
     private struct Item: Identifiable {
@@ -72,7 +75,7 @@ struct KiwiFloatingTabBar: View {
                 let largeur = etiree ? Self.largeurPastilleEtiree : Self.largeurPastille
                 Color.clear
                     .frame(width: largeur, height: max(0, geo.size.height - 2 * Self.margePastille))
-                    .verre(.pastille, forme: Capsule(style: .continuous))
+                    .verre(.pastilleOnglet, forme: Capsule(style: .continuous))
                     .position(
                         x: (CGFloat(selected.position) + 0.5) * pas,
                         y: geo.size.height / 2
@@ -171,16 +174,28 @@ struct KiwiFloatingTabBar: View {
 }
 
 // MARK: - Réservation d'espace pour la barre
-/// Réserve la hauteur de la capsule + sa marge (74 pt) pour que le contenu
-/// défilant s'arrête AU-DESSUS de la barre.
+/// Réserve la hauteur de la capsule, sa marge et un peu d'air (90 pt), plus le
+/// bandeau quand il y en a un, pour que le contenu défilant s'arrête AU-DESSUS
+/// de la barre.
 /// ⚠️ À appliquer au CONTENU RACINE, À L'INTÉRIEUR du NavigationStack de
 /// chaque onglet : un inset posé sur le conteneur d'onglets ne se propage pas
 /// à la safe area du scroll (hébergement UIKit) — c'était la cause du contenu
 /// masqué sous la barre (builds 179→202).
 extension View {
     func kiwiTabBarBottomInset() -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear.frame(height: KiwiFloatingTabBar.insetBas)
+        modifier(PlaceDeLaBarre())
+    }
+}
+
+private struct PlaceDeLaBarre: ViewModifier {
+    @Environment(\.hauteurDuBandeau) private var hauteurDuBandeau
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear
+                .frame(height: KiwiFloatingTabBar.insetBas + KiwiFloatingTabBar.airAuDessus + hauteurDuBandeau)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 }

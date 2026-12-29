@@ -370,6 +370,20 @@
 >   causes puis les gestes arrivent en cascade, leurs filets avec elles ; les barres de poids se
 >   remplissent en 0,8 s ; pastilles numérotées vert foncé sur vert pâle ; aliments en pastilles de
 >   verre clair qui surgissent.
+>   **Avec l'étude du profil** (maquette validée le 23 déc. 2026 ; `FicheEtude.swift`,
+>   `Core/LectureEtude.swift`) : quand le serveur joint `apport.etude`, la fiche suit cet ordre. Sans
+>   étude (apport hors des trois du bilan, bilan ancien), rien ne change au-dessus.
+>   1. **le verdict** : anneau de 104, le pourcentage au centre, la phrase de l'estimateur, la
+>      quantité, et pourquoi le repère de cette personne est plus haut ;
+>   2. **Ce qui joue chez toi** : une ligne par cause (illustration 3D, phrase) ; la toucher déplie
+>      l'étude ou le repère officiel dans un encart pêche, avec sa source (lien) ;
+>   3. **Ce que tu peux faire** : un geste par ligne, avec sa fréquence, sa portion et son effet
+>      (« +6 % de ton repère »). Cocher un geste fait monter l'anneau en pêche, vert à partir de 90 %.
+>      C'est une simulation : rien n'est enregistré. Le conseil rédigé et « Où le trouver »
+>      s'effacent, ils diraient les mêmes aliments ;
+>   4. **la limite**, toujours en clair, jamais floutée (« Demande un dosage de fer à ton médecin… ») ;
+>   5. puis fiabilité, prise de sang, d'où vient l'apport, « En savoir plus ».
+>   Reins fragiles, traitement, chirurgie : aucun geste chiffré, le renvoi vers l'équipe soignante.
 > - **Bilan complet** (`DashboardView.swift`, `BilanV7Components.swift` ; « Tout afficher » du
 >   Journal) : une PAGE présentée en feuille, avec sa pile de navigation (elle pousse l'historique
 >   du score) : fond `VerrePageFond()`, croix `DSCloseButton`, cartes de verre en cascade, libellés
@@ -446,6 +460,14 @@
 >   « Cette semaine, en trois lignes » n'existe plus en tant que carte : ses phrases
 >   (`ProgresVerdict`, pur et testé) vivent dans les cartes. Premier jour sans repas : une seule
 >   carte, qui le dit (`ProgresPremierJourCard`).
+> - **« Ton plan », les gestes** (`PlanGestes.swift` ; maquette validée le 23 déc. 2026) : la page que
+>   l'onglet Plan ouvre en **Premium** quand le bilan porte une étude avec des gestes. Titre, une
+>   phrase, puis : la carte des trois gestes qui comblent le plus de besoins ensemble (cochés au
+>   départ, on peut en décocher) ; **Ce que ça change**, six apports au plus, « 36 → 92 % », barre
+>   orange (aujourd'hui) et pêche (gagné), verte à partir de 90 % ; une ligne qui dit d'où vient
+>   l'estimation et ce que l'assiette ne rattrape pas ; « Comprendre mon plan » pousse le graphe.
+>   Trop peu d'aliments cochés : pas de barres, une ligne invite à compléter les courses. **En
+>   gratuit, l'onglet reste le graphe.**
 > - **Plan en graphe** (`PlanGraphComponents.swift`, modèle `Core/PlanGraph.swift`, physique
 >   `Core/PlanGraphPhysique.swift` ; maquette du 20 sept. 2026, physique validée le 30 sept., verre
 >   le 2 oct.) : **trois couleurs qui portent le sens** — vert = l'objectif (centre), bleu =
