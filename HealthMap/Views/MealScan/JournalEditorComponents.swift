@@ -162,7 +162,8 @@ struct PortionSheet: View {
                         } else {
                             editorControls
                                 .kiwiEntrance(1)
-                            if ProduitSec.estCompteSec(nom: detail.name, source: detail.source,
+                            if ProduitSec.estCompteSec(nom: detail.name,
+                                                       source: detail.id.hasPrefix("off:") ? "off" : detail.source,
                                                        kcal100g: detail.kcal100g) {
                                 noteCard(ProduitSec.note)
                                     .kiwiEntrance(2)
@@ -189,6 +190,7 @@ struct PortionSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
 
             VStack(spacing: 2) {
                 if echecAjout {
@@ -206,17 +208,6 @@ struct PortionSheet: View {
             .padding(.bottom, 10)
         }
         .verreFeuille()
-        // Le pavé numérique n'a pas de touche pour se refermer : il cachait le
-        // bouton « Ajouter ».
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                if grammesActifs {
-                    Spacer()
-                    Button("OK") { grammesActifs = false }
-                        .fontWeight(.semibold)
-                }
-            }
-        }
     }
 
     // MARK: - En-tête
@@ -469,6 +460,21 @@ struct PortionSheet: View {
                 }
                 .kiwiSecousse(butee.secousses)
                 stepButton("plus", delta: 10)
+                // Le pavé numérique n'a pas de touche pour se refermer.
+                if grammesActifs {
+                    Button {
+                        HapticService.shared.lightTap()
+                        grammesActifs = false
+                    } label: {
+                        Text("OK")
+                            .font(.dsSousTitreFort)
+                            .foregroundStyle(Color.dsAccent)
+                            .frame(minWidth: DS.cibleTactile, minHeight: DS.cibleTactile)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Fermer le clavier")
+                }
             }
             .frame(maxWidth: .infinity)
         }
@@ -952,7 +958,8 @@ struct FoodSearchSheet: View {
         .verreFeuille()
         // Le clavier tout de suite : on vient ici pour taper un nom. Les
         // récents restent visibles au-dessus, et le glissé le referme.
-        .onAppear { champActif = true }
+        // Au tour suivant : posé pendant l'arrivée de la feuille, le focus se perd.
+        .onAppear { DispatchQueue.main.async { champActif = true } }
         .onDisappear {
             vm.arreter()
             tacheMessage?.cancel()
