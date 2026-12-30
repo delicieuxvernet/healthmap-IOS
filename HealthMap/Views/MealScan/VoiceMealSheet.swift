@@ -139,7 +139,7 @@ struct VoiceMealSheet: View {
     @State private var confirmes: Set<Int> = []
     /// Aliment pour lequel la recherche de remplacement est ouverte.
     @State private var remplacementPour: RemplacementCible?
-    @State private var remplacementEnCours: Int?
+    @State private var remplacements = RemplacementsDictee()
     @State private var errorMessage: String?
     @State private var isSaving = false
     /// Ce qui a raté : chaque panne a sa phrase et sa suite, jamais un bouton
@@ -238,7 +238,7 @@ struct VoiceMealSheet: View {
         .sheet(item: $remplacementPour) { cible in
             RemplacementAlimentSheet(dit: libelleDit(cible.index)) { hit in
                 remplacementPour = nil
-                Task { await remplacer(cible.index, par: hit.id) }
+                remplacer(cible.index, par: hit.id)
             }
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
@@ -251,6 +251,7 @@ struct VoiceMealSheet: View {
             revelation = nil
             tacheAnalyse?.cancel()
             tacheAnalyse = nil
+            remplacements = RemplacementsDictee()
             // On redicte : l'appelant rouvre la bulle, qui remet la capture à
             // zéro elle-même, et le tutoriel reste à son étape — la nouvelle
             // dictée y mène toujours.
@@ -315,7 +316,7 @@ struct VoiceMealSheet: View {
         case .saisie:    saisieView
         case .relecture: relectureView
         case .analyzing: analyzingView
-        case .results:   resultsView
+        case .results:   resultsView.disabled(isSaving)
         case .failed:    errorView
         }
     }
@@ -706,12 +707,12 @@ struct VoiceMealSheet: View {
             montrerChoixAliment: alimentEnChoix,
             typeEstime: typeEstime(item),
             quantiteEstimee: estimees.contains(index),
-            remplacementEnCours: remplacementEnCours == index,
+            remplacementEnCours: remplacements.enCours(index),
             posee: poses,
             teinte: Self.teinte(pour: item),
             onTap: { basculer(index) },
             onGarder: { garder(index) },
-            onRemplacer: { id in Task { await remplacer(index, par: id) } },
+            onRemplacer: { id in remplacer(index, par: id) },
             onChercher: { remplacementPour = RemplacementCible(index: index) },
             onChoix: { choisirQuantite($0, pour: index) },
             onGrammes: { regler($0, pour: index) },
@@ -866,8 +867,8 @@ struct VoiceMealSheet: View {
                                hauteur: Verre.hauteurAction, brillance: true) {
             Task { await save() }
         }
-        .disabled(nombre == 0)
-        .opacity(nombre == 0 ? 0.5 : 1)
+        .disabled(nombre == 0 || !remplacements.termines)
+        .opacity(nombre == 0 || !remplacements.termines ? 0.5 : 1)
         .accessibilityLabel(isSaving
             ? "Enregistrement en cours"
             : "\(titre), \(nombre) aliment\(nombre > 1 ? "s" : ""), \(totaux.kcal) kilocalories")
@@ -1034,6 +1035,7 @@ struct VoiceMealSheet: View {
     }
 
     private func retirer(_ index: Int) {
+        remplacements.annuler(index)
         HapticService.shared.tap()
         withAnimation(reduceMotion ? nil : Animation.kiwiFluide) {
             removed.insert(index)
@@ -1057,6 +1059,7 @@ struct VoiceMealSheet: View {
 
     /// « C'est bien ça » : l'aliment proposé est gardé tel quel.
     private func garder(_ index: Int) {
+        remplacements.annuler(index)
         HapticService.shared.selection()
         confirmes.insert(index)
         replierLesChoix(index)
@@ -1065,16 +1068,19 @@ struct VoiceMealSheet: View {
     /// Remplace l'aliment retenu par un autre de la base (alternative proposée
     /// ou recherche), SANS toucher à la quantité dite : on change ce qui est
     /// compté, pas ce qui a été mangé. Les valeurs repartent de `get_food`.
-    private func remplacer(_ index: Int, par foodId: String) async {
-        guard remplacementEnCours == nil, items.contains(where: { $0.index == index }) else { return }
-        remplacementEnCours = index
+    private func remplacer(_ index: Int, par foodId: String) {
+        guard !isSaving, phase == .results, visibleItems.contains(where: { $0.index == index }) else { return }
+        // Réserver la ligne avant de rendre la main au bouton Ajouter.
+        let demande = remplacements.demarrer(index)
         remplacementRate = false
-        defer { remplacementEnCours = nil }
+        Task { await chargerRemplacement(index, par: foodId, demande: demande) }
+    }
+
+    private func chargerRemplacement(_ index: Int, par foodId: String, demande: UUID) async {
         do {
             let detail = try await journal.foodDetail(id: foodId)
-            // La ligne se cherche APRÈS l'attente : une nouvelle analyse a pu
-            // remplacer la liste entre-temps, et l'ancien rang fermait l'app.
-            guard let pos = items.firstIndex(where: { $0.index == index }) else { return }
+            guard remplacements.terminer(index, demande: demande),
+                  let pos = items.firstIndex(where: { $0.index == index }) else { return }
             var item = items[pos]
             item.foodId = detail.id
             item.nom = detail.name
@@ -1103,6 +1109,7 @@ struct VoiceMealSheet: View {
             HapticService.shared.primary()
             replierLesChoix(index)
         } catch {
+            guard remplacements.terminer(index, demande: demande) else { return }
             AppLogger.analysis.error("get_food(\(foodId, privacy: .public)) indisponible pour un remplacement")
             HapticService.shared.warning()
             remplacementRate = true
@@ -1303,6 +1310,7 @@ struct VoiceMealSheet: View {
         // plus rien : il n'y a jamais eu qu'un seul enregistrement.
         phase = .analyzing
         let resultat = await Self.transcrire(speech: speech) { _ in }
+        guard !Task.isCancelled else { return }
         appliquer(resultat)
     }
 
@@ -1356,6 +1364,7 @@ struct VoiceMealSheet: View {
     /// Une seule analyse à la fois, et on en garde la main : annulée, sa
     /// réponse ne remplace plus rien.
     private func lancerLAnalyse(_ texte: String) {
+        remplacements = RemplacementsDictee()
         tacheAnalyse?.cancel()
         dernierTranscript = texte
         phase = .analyzing
@@ -1402,11 +1411,12 @@ struct VoiceMealSheet: View {
     /// Pose le résultat d'une analyse à l'écran.
     private func appliquer(_ analysis: VoiceMealService.Analysis) {
         quotedTranscript = analysis.transcript
-        items = analysis.aliments
+        let lignes = VoiceMealService.Item.lignesDistinctes(analysis.aliments)
+        items = lignes
+        remplacements = RemplacementsDictee()
         removed = []
         remplacementRate = false
-        // Deux aliments au même numéro : on garde le premier, sans fermer l'app.
-        unites = Dictionary(analysis.aliments.compactMap { item in
+        unites = Dictionary(lignes.compactMap { item in
             Self.unite(pour: item).map { (item.index, $0) }
         }, uniquingKeysWith: { premier, _ in premier })
         tailles = unites.compactMapValues { $0.tailleParDefaut }
@@ -1414,7 +1424,7 @@ struct VoiceMealSheet: View {
         // sur sa ligne : on ne bloque plus l'ajout pour elle (8 oct. 2026).
         var retenus: [Int: Double] = [:]
         var estimeesAuDepart: Set<Int> = []
-        for item in analysis.aliments {
+        for item in lignes {
             if let g = item.grammes, g > 0 {
                 retenus[item.index] = g
             } else {
@@ -1425,7 +1435,7 @@ struct VoiceMealSheet: View {
         grams = retenus
         estimees = estimeesAuDepart
         choixQuantiteVisibles = estimeesAuDepart
-        choixAlimentVisibles = Set(analysis.aliments
+        choixAlimentVisibles = Set(lignes
             .filter { $0.aVerifier && !($0.alternatives ?? []).isEmpty }
             .map(\.index))
         enGrammes = []
@@ -1461,7 +1471,10 @@ struct VoiceMealSheet: View {
     }
 
     private func save() async {
-        guard !isSaving else { return }
+        guard !isSaving, remplacements.termines, phase == .results else { return }
+        let lignes = savableItems
+        let poids = grams
+        guard !lignes.isEmpty else { return }
         // Le même repli que le libellé du bouton : sans repas choisi, il disait
         // « Ajouter au dîner » et ne faisait rien.
         let slot = self.slot ?? MealJournalService.MealSlot.from(date: Date())
@@ -1473,7 +1486,7 @@ struct VoiceMealSheet: View {
         // les fiches en même temps : une par une, cinq aliments faisaient cinq
         // allers-retours à la suite, longs quand la base sature (19 oct. 2026).
         let journal = self.journal
-        let ids = Set(savableItems.compactMap(\.foodId))
+        let ids = Set(lignes.compactMap(\.foodId))
         let details = await withTaskGroup(of: (String, MealJournalService.FoodDetail?).self) { groupe in
             for id in ids {
                 groupe.addTask { (id, try? await journal.foodDetail(id: id)) }
@@ -1488,8 +1501,8 @@ struct VoiceMealSheet: View {
         // On enregistre le grammage choisi à l'écran, qui peut différer de celui
         // résolu par le serveur.
         var entries: [MealJournalService.FoodEntry] = []
-        for item in savableItems {
-            guard let g = grams[item.index], g > 0 else { continue }
+        for item in lignes {
+            guard let g = poids[item.index], g > 0 else { continue }
 
             if let foodId = item.foodId {
                 if let detail = details[foodId], let entry = MealJournalService.entry(for: detail, grams: g) {
@@ -1524,7 +1537,7 @@ struct VoiceMealSheet: View {
             }
         }
 
-        guard !entries.isEmpty else {
+        guard entries.count == lignes.count else {
             errorMessage = "Ces aliments n'ont pas pu être préparés. Vérifie ta connexion, puis réessaie."
             panne = .enregistrement
             phase = .failed
@@ -1557,7 +1570,6 @@ struct VoiceMealSheet: View {
             // aussitôt. C'est la capsule du haut de l'écran qui confirme, avec
             // ce que ce repas change aujourd'hui.
             HapticService.shared.success()
-            let kcal = totaux.kcal
             let agregats = MealJournalService.aggregatesFromItems(entries)
             let repas = MealJournalService.MealRecord(
                 id: "ajout-\(UUID().uuidString)",
@@ -1569,7 +1581,7 @@ struct VoiceMealSheet: View {
             )
             let sousLigne = Self.sousLigneAjout(gratification: gratification?(repas))
             TutorielService.partage.repasEnregistre()
-            onAdded(Ajout(nombre: entries.count, kcal: kcal, creneau: slot, sousLigne: sousLigne))
+            onAdded(Ajout(nombre: entries.count, kcal: agregats.macros.calories, creneau: slot, sousLigne: sousLigne))
             fermer()
         } catch {
             AppLogger.database.report(error, context: "Enregistrement du repas dicté")
@@ -1579,6 +1591,29 @@ struct VoiceMealSheet: View {
             panne = .enregistrement
             phase = .failed
         }
+    }
+}
+
+/// Une réponse tardive ne peut pas écraser le choix suivant, même si deux
+/// dictées successives ont toutes les deux une ligne numéro zéro.
+struct RemplacementsDictee {
+    private var demandes: [Int: UUID] = [:]
+
+    var termines: Bool { demandes.isEmpty }
+    func enCours(_ index: Int) -> Bool { demandes[index] != nil }
+
+    mutating func demarrer(_ index: Int) -> UUID {
+        let demande = UUID()
+        demandes[index] = demande
+        return demande
+    }
+
+    mutating func annuler(_ index: Int) { demandes[index] = nil }
+
+    mutating func terminer(_ index: Int, demande: UUID) -> Bool {
+        guard demandes[index] == demande else { return false }
+        annuler(index)
+        return true
     }
 }
 

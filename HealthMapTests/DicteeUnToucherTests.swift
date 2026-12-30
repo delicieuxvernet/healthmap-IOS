@@ -22,6 +22,57 @@ final class DicteeUnToucherTests: XCTestCase {
         """)
     }
 
+    func testDeuxLignesDuMemeNumeroGardentLeursQuantitesEtLeursNoms() throws {
+        let premiere = try pates()
+        var seconde = premiere
+        seconde.nom = "Riz"
+        let lignes = VoiceMealService.Item.lignesDistinctes([premiere, seconde])
+        XCTAssertEqual(lignes.map(\.nom), [premiere.nom, "Riz"])
+        XCTAssertEqual(Set(lignes.map(\.id)).count, 2)
+        var poids = [lignes[0].id: 180]
+        poids[lignes[1].id] = 90
+        XCTAssertEqual(poids[lignes[0].id], 180)
+    }
+
+    func testUnNumeroValideNestPasRenumerote() throws {
+        let riz = try item("""
+        {"index":8,"nom":"Riz","g":90,"besoin_quantite":false,"confiance":1,"portions":[]}
+        """)
+        let origine = [riz, try pates()]
+        XCTAssertEqual(VoiceMealService.Item.lignesDistinctes(origine), origine)
+    }
+
+    func testLaValidationAttendChaqueLigneMemeSiLesReponsesArriventDansLeDesordre() {
+        var etat = RemplacementsDictee()
+        let pain = etat.demarrer(0)
+        let lait = etat.demarrer(1)
+        XCTAssertTrue(etat.terminer(1, demande: lait))
+        XCTAssertFalse(etat.termines)
+        XCTAssertTrue(etat.enCours(0))
+        XCTAssertTrue(etat.terminer(0, demande: pain))
+        XCTAssertTrue(etat.termines)
+    }
+
+    func testUneAncienneReponseNeRemplaceNiUnNouveauChoixNiUnNouvelEncas() {
+        var etat = RemplacementsDictee()
+        let ancien = etat.demarrer(0)
+        let suivant = etat.demarrer(0)
+        XCTAssertFalse(etat.terminer(0, demande: ancien))
+        XCTAssertFalse(etat.termines)
+        etat = RemplacementsDictee()
+        let nouveau = etat.demarrer(0)
+        XCTAssertFalse(etat.terminer(0, demande: suivant))
+        XCTAssertTrue(etat.terminer(0, demande: nouveau))
+    }
+
+    func testRetirerLaLigneLibereLaValidationEtIgnoreLaReponseTardive() {
+        var etat = RemplacementsDictee()
+        let demande = etat.demarrer(3)
+        etat.annuler(3)
+        XCTAssertTrue(etat.termines)
+        XCTAssertFalse(etat.terminer(3, demande: demande))
+    }
+
     func testDesPatesSansQuantitePrennentUneAssietteMoyenne() throws {
         let pates = try pates()
         let unite = VoiceMealSheet.unite(pour: pates)
