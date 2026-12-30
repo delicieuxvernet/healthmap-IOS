@@ -24,6 +24,33 @@ final class QuestionnaireParcoursTests: XCTestCase {
         super.tearDown()
     }
 
+    func testLePetitDejeunerNeRecalculePasLesHabitudesPourChaquePortion() {
+        var cache = LectureHorsAssiette()
+        var profil = UserProfile.empty
+        var calculs = 0
+        func calcul(_ p: UserProfile) -> LectureBilan {
+            calculs += 1
+            XCTAssertTrue(p.groceries.isEmpty)
+            return PistesBilan.lecture(profil: p)
+        }
+        let depart = cache.lire(profil, calcul: calcul)
+        for portion in [1, 3, 7] {
+            profil.groceries = ["pain_complet": portion]
+            XCTAssertEqual(cache.lire(profil, calcul: calcul), depart)
+            XCTAssertEqual(profil.groceries["pain_complet"], portion)
+        }
+        XCTAssertEqual(calculs, 1)
+        profil.dietType = "vegan"
+        XCTAssertEqual(cache.lire(profil, calcul: calcul), PistesBilan.lecture(profil: profil))
+        profil.age = "44"
+        XCTAssertEqual(cache.lire(profil, calcul: calcul), PistesBilan.lecture(profil: profil))
+        XCTAssertEqual(calculs, 3)
+    }
+
+    func testDeuxTiroirsDePortionNePartagentPasLeurCibleDeDefilement() {
+        XCTAssertNotEqual(BilanGrilleAliments.idDuTiroir("kiwi"), BilanGrilleAliments.idDuTiroir("pain_complet"))
+    }
+
     // MARK: Aides
 
     private func repondre(_ id: String, _ valeur: String) {
