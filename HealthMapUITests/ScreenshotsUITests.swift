@@ -120,6 +120,8 @@ final class ScreenshotsUITests: XCTestCase {
         snap("73-resultat-exemple")
         taper(revoir)
         XCTAssertTrue(lancer.waitForExistence(timeout: 6))
+        snap("76-retour-exemple")
+        XCTAssertTrue(lancer.isHittable)
         app.terminate()
         app.launch()
         let widget = app.buttons["essai.widget"].firstMatch
