@@ -84,8 +84,14 @@ final class ScreenshotsUITests: XCTestCase {
             app.swipeUp(velocity: .fast)
             app.swipeDown(velocity: .fast)
         }
-        XCTAssertTrue(dicter.isHittable)
+        // Deux gestes rapides opposés ne parcourent pas toujours la même
+        // distance. Revenir au bouton hors de la mesure et borner les essais.
+        for _ in 0..<3 {
+            if dicter.exists && dicter.isHittable { break }
+            app.swipeDown(velocity: .fast)
+        }
         snap("61-journal-retour")
+        XCTAssertTrue(dicter.exists && dicter.isHittable, "La dictée reste inaccessible en remontant le Journal")
     }
 
     // MARK: - 2. Parcours connecté : les cinq onglets et leurs feuilles
@@ -919,27 +925,31 @@ final class ScreenshotsUITests: XCTestCase {
         snap("95-bilan-provisoire")
         guard bilanSuite("Passer à table") else { return quitterLeBilan() }
 
-        bilanToucher("Pain complet")
-        bilanToucher("Beaucoup")
-        bilanToucher("Kiwis")
+        try toucherDansAssiette("Pain complet")
+        try toucherDansAssiette("Beaucoup")
+        XCTAssertEqual(app.buttons["Pain complet"].firstMatch.value as? String, "Beaucoup")
+        try toucherDansAssiette("Kiwis")
         snap("96-bilan-repas-a-petit-dej")
+        XCTAssertTrue(app.buttons["Kiwis"].firstMatch.isSelected)
+        XCTAssertTrue(app.buttons["Pain complet"].firstMatch.isSelected)
+        XCTAssertTrue(app.buttons["Retirer Kiwis"].firstMatch.isHittable, "Le dernier tiroir doit être accessible")
         guard bilanSuite("Repas suivant : Midi") else { return quitterLeBilan() }
 
-        bilanToucher("Lentilles")
+        try toucherDansAssiette("Lentilles")
         snap("96-bilan-repas-b-midi")
-        bilanToucher("Chercher un autre aliment")
+        try toucherDansAssiette("Chercher un autre aliment")
         sleep(1)
         snap("96-bilan-repas-c-catalogue")
-        bilanToucher("Terminé")
+        try toucherDansAssiette("Terminé")
         sleep(1)
         guard bilanSuite("Repas suivant : Goûter") else { return quitterLeBilan() }
 
-        bilanToucher("Amandes")
+        try toucherDansAssiette("Amandes")
         snap("96-bilan-repas-d-gouter")
         guard bilanSuite("Repas suivant : Soir") else { return quitterLeBilan() }
 
-        bilanToucher("Épinards")
-        bilanToucher("Pas beaucoup")
+        try toucherDansAssiette("Épinards")
+        try toucherDansAssiette("Pas beaucoup")
         snap("96-bilan-repas-e-soir")
         guard bilanSuite("J'ai fini ma journée") else { return quitterLeBilan() }
 
@@ -967,6 +977,28 @@ final class ScreenshotsUITests: XCTestCase {
         }
         sleep(1)
         snap("99-bilan-journal-reprise")
+    }
+
+    /// L'ouverture d'un tiroir peut pousser la rangée suivante derrière le
+    /// bouton fixe du bas. Une coordonnée aveugle actionnerait alors ce bouton.
+    private func toucherDansAssiette(_ libelle: String) throws {
+        let cible = app.buttons[libelle].firstMatch
+        guard cible.waitForExistence(timeout: 5) else {
+            snap("79-bilan-bloque")
+            throw NSError(domain: "Bilan", code: 1, userInfo: [NSLocalizedDescriptionKey: "Bouton absent : \(libelle)"])
+        }
+        for _ in 0..<4 {
+            if cible.isHittable {
+                cible.tap()
+                return
+            }
+            // Le geste part de la grille, en dehors du bandeau et du pied.
+            let depart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.58))
+            let delta = cible.frame.midY > app.frame.midY ? -0.22 : 0.22
+            depart.press(forDuration: 0.05, thenDragTo: depart.withOffset(CGVector(dx: 0, dy: app.frame.height * delta)))
+        }
+        snap("79-bilan-bloque")
+        throw NSError(domain: "Bilan", code: 2, userInfo: [NSLocalizedDescriptionKey: "Bouton inaccessible : \(libelle)"])
     }
 
     /// Touche un bouton du questionnaire par son libellé, s'il est là.
