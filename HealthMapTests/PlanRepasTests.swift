@@ -71,4 +71,35 @@ final class PlanRepasTests: XCTestCase {
         XCTAssertTrue(DonneesParCompte.estRangeeParCompte(a))
         XCTAssertFalse(DonneesParCompte.estRangeeParCompte(PlanRepas.cle(compte: "")))
     }
+
+    func testLePourquoiNeCompteQueLesRepasNotesEtReunitLesAjouts() throws {
+        let liste = try [repas("Lentilles", jours: 1), repas("Lentilles", jours: 1),
+                         repas("Riz", jours: 7), repas("Lentilles", jours: 8), repas("Riz", jours: 0)]
+        let idee = try XCTUnwrap(propositions().first { $0.plat == .lentilles })
+        let lien = LectureRepasPlan(idee: idee, profil: UserProfile(), scores: [:],
+                                     repas: liste, maintenant: jour)
+        XCTAssertEqual(lien.notes, 2)
+        XCTAssertEqual(lien.avec, 1)
+        XCTAssertFalse(lien.fer)
+        XCTAssertFalse(lien.fatigue)
+    }
+
+    func testPasDeLienFatigueSansBilanEtPlatPertinent() throws {
+        var profil = UserProfile()
+        profil.symptoms = ["fatigue_chronic"]
+        profil.groceries = ["lentilles": 1]
+        let liste = propositions(profil)
+        let idee = try XCTUnwrap(liste.first { $0.plat == .lentilles })
+        let bol = try XCTUnwrap(liste.first { $0.plat == .bol })
+        func fatigue(_ plat: IdeeJournal, _ scores: [String: Int]) -> Bool {
+            LectureRepasPlan(idee: plat, profil: profil, scores: scores, repas: [], maintenant: jour).fatigue
+        }
+        XCTAssertFalse(fatigue(idee, [:]))
+        XCTAssertFalse(fatigue(idee, ["iron": 70]))
+        XCTAssertFalse(fatigue(bol, ["iron": 50]))
+        XCTAssertTrue(fatigue(idee, ["iron": 50]))
+        XCTAssertEqual(LectureRepasPlan.proposer(liste, profil: profil, scores: ["iron": 50],
+                                                 apercu: bol.id), bol)
+        XCTAssertNil(LectureRepasPlan.proposer([], profil: profil, scores: ["iron": 50], apercu: nil))
+    }
 }
