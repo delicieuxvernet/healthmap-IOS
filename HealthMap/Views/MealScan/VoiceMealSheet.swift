@@ -4,9 +4,8 @@ import SwiftUI
 ///
 /// L'écoute vit hors de cette feuille (la bulle d'`EcouteDictee.swift`) : une
 /// dictée y est transcrite, sur l'appareil, et la feuille monte avec ce texte.
-/// Maquette « Motion v3 - Verre liquide » du 2 octobre 2026 : une feuille de
-/// verre DÉTACHÉE des bords (marges de 8, rayon 44), posée en bas, à la taille
-/// de ce qu'elle montre.
+/// La feuille native garde le Journal visible pendant la relecture. Le
+/// détail peut s'agrandir et défiler sans cacher le bouton de validation.
 ///   1. saisie    — « Écrire » du Journal : un champ, clavier levé.
 ///   1'. relecture — après une dictée : ce qui a été compris, modifiable, puis
 ///                  « Lancer l'analyse » ou « Recommencer la dictée ». Rien ne
@@ -194,36 +193,35 @@ struct VoiceMealSheet: View {
         var id: Int? { index }
     }
 
-    /// Marge entre la feuille et les bords de l'écran.
-    private static let marge: CGFloat = 8
-    /// Marge latérale du contenu, dans la feuille.
-    private static let margeInterieure: CGFloat = 20
+    @Environment(\.dynamicTypeSize) private var tailleDuTexte
+    private static let margeInterieure = DS.marge
+
+    /// Une feuille plein écran transparente peut devenir opaque sur iOS.
+    /// Les hauteurs natives préservent les gestes et l'espace du clavier.
+    private var hauteurs: Set<PresentationDetent> {
+        guard !tailleDuTexte.isAccessibilitySize, !bulleDuTutoriel else { return [.large] }
+        switch phaseAffichee {
+        case .saisie: return [.large]
+        case .relecture, .analyzing, .failed: return [.height(390), .large]
+        case .results: return [.height(visibleItems.count > 2 ? 630 : 580), .large]
+        }
+    }
 
     // MARK: - Corps
 
     var body: some View {
         VStack(spacing: 8) {
-            plaque
-            // Étape « vérifier » du tutoriel : la bulle se pose sous la
-            // feuille, sans voile — la seule question posée est déjà mise en
-            // avant, et le bouton d'enregistrement reste accessible.
+            contenuDePhase
             if bulleDuTutoriel {
                 TutorielBulleVerifier(service: tutoriel)
             }
         }
-        .padding(.horizontal, bulleDuTutoriel ? 0 : Self.marge)
-        .padding(.top, 6)
-        .padding(.bottom, bulleDuTutoriel ? 0 : Self.marge)
-        // La feuille se pose en bas, à la taille de ce qu'elle montre.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        // Au-dessus d'elle, la présentation est vide : presque rien, mais
-        // touchable, pour que le glissé qui referme parte aussi de là.
-        .background(Color.black.opacity(0.001))
-        .ignoresSafeArea(.container, edges: bordsIgnores)
-        // La présentation elle-même est transparente et sans poignée : la
-        // feuille de verre dessine la sienne.
-        .presentationDetents([.large])
-        .presentationDragIndicator(.hidden)
+        .padding(.top, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduceMotion ? nil : Animation.kiwiFondu, value: phaseAffichee)
+        .presentationDetents(hauteurs)
+        .presentationDragIndicator(.visible)
+        .verreFeuille()
         .interactiveDismissDisabled(isSaving)
         .sheet(item: $remplacementPour) { cible in
             RemplacementAlimentSheet(dit: cible.index.map { libelleDit($0) } ?? "",
@@ -239,9 +237,6 @@ struct VoiceMealSheet: View {
             .presentationDragIndicator(.visible)
             .verreFeuille()
         }
-        // Le fond est celui de la feuille vocale, pas celui de la recherche
-        // imbriquée. La vue translucide laisse voir le Journal au-dessus.
-        .presentationBackground { Color.black.opacity(0.001).ignoresSafeArea() }
         .onAppear { amorcer() }
         .task { await demarrer() }
         .onDisappear {
@@ -266,12 +261,6 @@ struct VoiceMealSheet: View {
         phaseAffichee == .results && tutoriel.etape == .verifier
     }
 
-    /// La feuille descend jusqu'à 8 pt du bord bas de l'écran. Avec la bulle
-    /// du tutoriel dessous, elle reste dans la zone sûre.
-    private var bordsIgnores: Edge.Set {
-        bulleDuTutoriel ? [] : .bottom
-    }
-
     /// Saisie au clavier : tant que rien n'a été envoyé, la feuille montre le
     /// champ — dès sa première image, sans passer par « analyse en cours ».
     /// Dictée : dès sa première image aussi, elle montre ce que la bulle a
@@ -287,26 +276,6 @@ struct VoiceMealSheet: View {
     }
 
     // MARK: - La feuille de verre
-
-    private var plaque: some View {
-        VStack(spacing: 0) {
-            poignee
-            contenuDePhase
-        }
-        .frame(maxWidth: .infinity)
-        .verreFeuilleDetachee()
-        .padding(.horizontal, bulleDuTutoriel ? Self.marge : 0)
-        .animation(reduceMotion ? nil : Animation.kiwiFondu, value: phaseAffichee)
-    }
-
-    private var poignee: some View {
-        Capsule(style: .continuous)
-            .fill(Color.dsSecondaire.opacity(0.25))
-            .frame(width: 36, height: 5)
-            .padding(.top, 12)
-            .frame(maxWidth: .infinity)
-            .accessibilityHidden(true)
-    }
 
     @ViewBuilder
     private var contenuDePhase: some View {
@@ -455,23 +424,23 @@ struct VoiceMealSheet: View {
                 Spacer()
                 DSCloseButton { fermer() }
             }
-            ViewThatFits(in: .vertical) {
-                // La largeur idéale du champ ne doit pas élargir la carte.
-                // Ici le conteneur est la feuille entière. En défilement,
-                // c'est la zone intérieure, déjà réduite des deux marges.
-                texteRelu.containerRelativeFrame(.horizontal) { largeur, _ in
-                    max(0, largeur - 2 * (Self.marge + Self.margeInterieure))
-                }
-                ScrollView { texteRelu.containerRelativeFrame(.horizontal) }
+            .padding(.horizontal, Self.margeInterieure)
+            ScrollView {
+                // Les marges font partie de la largeur mesurée par la zone
+                // de défilement, y compris pour une phrase très longue.
+                texteRelu
+                    .padding(.horizontal, Self.margeInterieure)
+                    .containerRelativeFrame(.horizontal)
             }
+            .scrollBounceBehavior(.basedOnSize)
             DSBarreEncre(titre: "Analyser mon repas") { envoyerLeTexte() }
                 .disabled(texteUtile.isEmpty)
                 .opacity(texteUtile.isEmpty ? 0.5 : 1)
                 .accessibilityHint("Envoie le texte pour identifier les aliments et les quantités")
                 .accessibilityIdentifier("dictee.relecture.analyser")
+                .padding(.horizontal, Self.margeInterieure)
         }
-        .padding(.horizontal, Self.margeInterieure)
-        .padding(.vertical, 12)
+        .padding(.bottom, 12)
     }
 
     private var texteRelu: some View {
