@@ -96,6 +96,37 @@ final class ScreenshotsUITests: XCTestCase {
 
     // MARK: - 2. Parcours connecté : les cinq onglets et leurs feuilles
 
+    func test14_RecetteLocale() throws {
+        app = XCUIApplication()
+        app.launchArguments += ["-kiwioCaptures", "YES", "-recetteKiwio220"]
+        app.launch()
+        let vocal = app.buttons["essai.vocal"].firstMatch
+        XCTAssertTrue(vocal.waitForExistence(timeout: 25))
+        snap("71-b12-exemple")
+        taper(vocal)
+        let lancer = app.buttons["dictee.relecture.analyser"].firstMatch
+        XCTAssertTrue(lancer.waitForExistence(timeout: 6))
+        snap("72-relecture-exemple")
+        taper(lancer)
+        let revoir = app.buttons["dictee.resultat.revoir"].firstMatch
+        XCTAssertTrue(revoir.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["dictee.resultat.completer"].firstMatch.exists)
+        snap("73-resultat-exemple")
+        taper(revoir)
+        XCTAssertTrue(lancer.waitForExistence(timeout: 6))
+        app.terminate()
+        app.launch()
+        let widget = app.buttons["essai.widget"].firstMatch
+        XCTAssertTrue(widget.waitForExistence(timeout: 20))
+        taper(widget)
+        let comment = app.buttons["Comment l’ajouter ?"].firstMatch
+        XCTAssertTrue(comment.waitForExistence(timeout: 7))
+        snap("74-widget-exemple")
+        taper(comment)
+        XCTAssertTrue(app.staticTexts["Ajouter un widget"].firstMatch.waitForExistence(timeout: 6))
+        snap("75-guide-exemple")
+    }
+
     func test02_ParcoursConnecte() throws {
         app = XCUIApplication()
         app.launchArguments += ["-hasSeenOnboarding", "YES", "-hasSeenTabTour", "YES", "-hasSeenScanTour", "YES", "-kiwioCaptures", "YES"]

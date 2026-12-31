@@ -438,6 +438,15 @@ struct SupplementsView: View {
 
     // MARK: - Les tuiles
 
+    #if targetEnvironment(simulator)
+    var exempleB12: some View {
+        let apport = ComplementChain(id: "vitB12", nom: "Vitamine B12", symbol: "leaf",
+                                      tint: Color.dsAccent, rec: nil, apport: nil)
+        return heros(Tuile(chain: apport, detail: DetailApport(contributions: [], score: 45)))
+            .allowsHitTesting(false)
+    }
+    #endif
+
     /// Trois apports : un héros et une rangée de deux. Deux apports : un héros
     /// et une tuile pleine largeur, en ligne. Un seul : le héros. Jamais de trou.
     private func mosaique(_ items: [Tuile]) -> some View {

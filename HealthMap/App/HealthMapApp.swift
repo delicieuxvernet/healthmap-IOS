@@ -78,7 +78,17 @@ struct HealthMapApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            Group {
+                #if targetEnvironment(simulator)
+                if ProcessInfo.processInfo.arguments.contains("-recetteKiwio220") {
+                    RecetteInterface220()
+                } else {
+                    ContentView()
+                }
+                #else
+                ContentView()
+                #endif
+            }
                 .environmentObject(authViewModel)
                 .environmentObject(subscriptionService)
                 .environmentObject(pushService)

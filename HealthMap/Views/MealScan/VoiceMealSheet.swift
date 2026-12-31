@@ -1404,6 +1404,22 @@ struct VoiceMealSheet: View {
     /// Analyse d'un texte déjà transcrit. Séparé de la capture pour qu'un échec
     /// serveur se rejoue d'un bouton, au lieu d'imposer une nouvelle dictée.
     private func analyser(_ text: String) async {
+        #if targetEnvironment(simulator)
+        if userId == "recette-locale-220" {
+            func aliment(_ index: Int, _ nom: String, _ g: Double, _ k: Double, _ p: Double) -> VoiceMealService.Item {
+                .init(index: index, foodId: nil, nom: nom, marque: nil, grammes: g,
+                      besoinQuantite: false, confiance: 1, kcal: nil, portions: [],
+                      per100: .init(kcal: k, proteines: p, glucides: 0, lipides: 0, fibres: 0),
+                      libelle: nom, statut: "compris", alternatives: nil, quantiteDite: nil)
+            }
+            appliquer(VoiceMealService.Analysis(
+                transcript: text, repas: "diner",
+                aliments: [aliment(0, "Pâtes à la tomate", 250, 140, 5), aliment(1, "Petits pois", 80, 80, 5)],
+                totaux: .init(kcal: 414, proteines: 16.5, glucides: 0, lipides: 0),
+                complet: true, nonAlimentaire: false, alimentsIgnores: nil))
+            return
+        }
+        #endif
         do {
             let analysis = try await VoiceMealService.shared.analyze(transcript: text)
             guard !Task.isCancelled else { return }
@@ -1483,6 +1499,9 @@ struct VoiceMealSheet: View {
     }
 
     private func save() async {
+        #if targetEnvironment(simulator)
+        guard userId != "recette-locale-220" else { return }
+        #endif
         guard !isSaving, remplacements.termines, phase == .results else { return }
         let lignes = savableItems
         let poids = grams
