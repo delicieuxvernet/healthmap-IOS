@@ -18,6 +18,7 @@ struct DSBarreEncre: View {
     let titre: String
     var icone: String? = nil
     var accessoire: String = "chevron.right"
+    var valeur: String? = nil
     var chargement: Bool = false
     let action: () -> Void
 
@@ -39,6 +40,10 @@ struct DSBarreEncre: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if chargement {
                     ProgressView().tint(.white)
+                } else if let valeur {
+                    Text(valeur)
+                        .font(Font.dsSousTitreFort.monospacedDigit())
+                        .fixedSize(horizontal: true, vertical: false)
                 } else {
                     Image(systemName: accessoire)
                         .font(.dsSousTitreFort)

@@ -68,9 +68,18 @@ final class MotionDicteeTests: XCTestCase {
         XCTAssertEqual(EcouteGeometrie.rayonBouton, JournalSaisieBloc.rayonDicter, accuracy: 0.001)
         XCTAssertEqual(EcouteGeometrie.rayonBouton, boutonDicter.height / 2, accuracy: 0.001)
 
-        // Pendant le calcul : trois points en 1,2 s par tour, couches trois fois plus vives.
-        XCTAssertEqual(EcouteGeometrie.tourPoints, 1.2, accuracy: 0.0001)
-        XCTAssertEqual(EcouteGeometrie.vitesseCalcul, 3, accuracy: 0.0001)
+        XCTAssertEqual(EcouteGeometrie.repli, 0.18, accuracy: 0.0001)
+    }
+
+    func testLePremierTexteArriveSansAttenteEtLeSuivantEstLimite() {
+        var filtre = ApercusDictee()
+        let t = ContinuousClock.now
+        XCTAssertTrue(filtre.actualiser(a: t))
+        XCTAssertFalse(filtre.actualiser(a: t.advanced(by: .milliseconds(90))))
+        XCTAssertTrue(filtre.actualiser(a: t.advanced(by: .milliseconds(125))))
+        XCTAssertFalse(filtre.actualiser(a: t.advanced(by: .milliseconds(170))))
+        var nouvellePrise = ApercusDictee()
+        XCTAssertTrue(nouvellePrise.actualiser(a: t.advanced(by: .milliseconds(171))))
     }
 
     /// Sur le téléphone de la maquette, le centre de la bulle tombe à 527 pt
