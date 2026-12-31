@@ -28,7 +28,7 @@ jobs:
     if: ${{ !inputs.sans_tests }}
     # La PR et son commit de fusion portent le même marqueur pour utiliser
     # la même version de Xcode du simulateur à l’archive signée.
-    runs-on: ${{ contains(github.event.pull_request.title || github.event.head_commit.message, '[xcode-27]') && 'xcode-27' || 'macos-15' }}
+    runs-on: xcode-27
     timeout-minutes: 55
 
     env:
@@ -44,7 +44,7 @@ jobs:
 
       - name: Select and verify Xcode
         env:
-          XCODE_27: ${{ contains(github.event.pull_request.title || github.event.head_commit.message, '[xcode-27]') }}
+          XCODE_27: 'true'
         run: |
           if [ "$XCODE_27" = true ]; then
             xcodebuild -version | grep -E '^Xcode 27([.]|$)'
@@ -126,7 +126,7 @@ jobs:
   build-and-upload:
     if: ${{ always() && github.event_name != 'pull_request' && (needs.tests.result == 'success' || (needs.tests.result == 'skipped' && inputs.sans_tests)) }}
     needs: tests
-    runs-on: ${{ contains(github.event.head_commit.message, '[xcode-27]') && 'xcode-27' || 'macos-15' }}
+    runs-on: xcode-27
     timeout-minutes: 60
 
     env:
@@ -163,7 +163,7 @@ jobs:
 
       - name: Select and verify Xcode
         env:
-          XCODE_27: ${{ contains(github.event.pull_request.title || github.event.head_commit.message, '[xcode-27]') }}
+          XCODE_27: 'true'
         run: |
           if [ "$XCODE_27" = true ]; then
             xcodebuild -version | grep -E '^Xcode 27([.]|$)'
