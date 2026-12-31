@@ -107,6 +107,12 @@ final class ScreenshotsUITests: XCTestCase {
         let lancer = app.buttons["dictee.relecture.analyser"].firstMatch
         XCTAssertTrue(lancer.waitForExistence(timeout: 6))
         snap("72-relecture-exemple")
+        let entete = app.staticTexts["C’est bien ça ?"].firstMatch
+        XCTAssertTrue(entete.exists)
+        if entete.exists {
+            XCTAssertGreaterThanOrEqual(entete.frame.minX, lancer.frame.minX - 2)
+            XCTAssertLessThanOrEqual(entete.frame.maxX, lancer.frame.maxX + 2)
+        }
         taper(lancer)
         let revoir = app.buttons["dictee.resultat.revoir"].firstMatch
         XCTAssertTrue(revoir.waitForExistence(timeout: 6))
