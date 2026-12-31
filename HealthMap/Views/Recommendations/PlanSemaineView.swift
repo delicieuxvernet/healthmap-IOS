@@ -276,6 +276,7 @@ struct PlanSemaineView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.dsPress)
+            .accessibilityIdentifier("plan.liens")
         }
         .padding(DS.paddingCarte)
         .dsCard()

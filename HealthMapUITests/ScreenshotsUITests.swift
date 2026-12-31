@@ -227,6 +227,17 @@ final class ScreenshotsUITests: XCTestCase {
         app.buttons["tab.plan"].tap()
         sleep(3)
         snap("30-plan")
+        let pourquoi = app.buttons["plan.pourquoi"].firstMatch
+        if pourquoi.waitForExistence(timeout: 3) {
+            XCTAssertFalse(app.buttons["plan.prevoir"].exists)
+            XCTAssertTrue(pourquoi.isHittable, "L'explication doit être visible sans défiler.")
+            taper(pourquoi)
+            XCTAssertTrue(app.buttons["plan.liens"].firstMatch.waitForExistence(timeout: 4),
+                          "Les liens du bilan doivent rester accessibles dans l'explication.")
+            snap("33-plan-pourquoi")
+            taper(pourquoi)
+            XCTAssertTrue(app.buttons["plan.liens"].firstMatch.waitForNonExistence(timeout: 4))
+        }
         let noeud = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@", "Symptôme", "Apport à renforcer")).firstMatch
         if noeud.waitForExistence(timeout: 5) {
             noeud.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -243,12 +254,21 @@ final class ScreenshotsUITests: XCTestCase {
         app.buttons["tab.complements"].tap()
         sleep(3)
         snap("40-complements")
-        let tuile = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "sur 100")).firstMatch
+        let principal = app.buttons["complements.pourquoi"].firstMatch
+        let tuile = principal.exists ? principal : app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "sur 100")).firstMatch
         if tuile.waitForExistence(timeout: 4) {
             taper(tuile)
             sleep(2)
             snap("42-complements-fiche")
             fermerFeuille()
+        }
+        let rituel = app.buttons["complements.rituel"].firstMatch
+        if faireMonter(rituel) && rituel.isHittable {
+            taper(rituel)
+            XCTAssertEqual(rituel.value as? String, "Ouvert")
+            snap("43-complements-rituel")
+            taper(rituel)
+            XCTAssertEqual(rituel.value as? String, "Fermé")
         }
         app.swipeUp()
         sleep(1)
