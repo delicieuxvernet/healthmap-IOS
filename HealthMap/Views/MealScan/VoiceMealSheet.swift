@@ -125,7 +125,6 @@ struct VoiceMealSheet: View {
     /// Index de la seule ligne déployée (réglage fin). Une seule à la fois :
     /// deux règles ouvertes, et on ne sait plus laquelle on tient.
     @State private var deployee: Int?
-    @State private var quotedTranscript = ""
     /// Repas retenu : celui du vocal, sinon celui de l'heure. Plus jamais
     /// deviné EN SILENCE (retour d'Arthur, 30 sept. 2026 — « il faut que je
     /// puisse choisir ») : il est le titre de la feuille, et le titre se
@@ -157,18 +156,7 @@ struct VoiceMealSheet: View {
     /// échec serveur sans redemander à l'utilisateur de reparler.
     @State private var dernierTranscript = ""
 
-    // MARK: Révélation des aliments (présentation uniquement)
-    //
-    // Ce que la dictée vient de produire mérite d'être VU arriver : les lignes
-    // remontent en cascade, leurs kcal et le total comptent jusqu'à leur
-    // valeur, les étiquettes surgissent. Aucune donnée n'est touchée —
-    // `items`, `grams` et `totaux` sont exactement ceux d'avant ; seul
-    // l'affichage est différé.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Les lignes sont posées : la cascade se joue.
-    @State private var poses = false
-    @State private var revelation: Task<Void, Never>?
-
     private let journal = MealJournalService.shared
 
     // Plus de phase « écoute » ici : depuis le 2 août 2026, l'enregistrement
@@ -247,8 +235,6 @@ struct VoiceMealSheet: View {
         .onAppear { amorcer() }
         .task { await demarrer() }
         .onDisappear {
-            revelation?.cancel()
-            revelation = nil
             tacheAnalyse?.cancel()
             tacheAnalyse = nil
             remplacements = RemplacementsDictee()
@@ -298,7 +284,7 @@ struct VoiceMealSheet: View {
         .frame(maxWidth: .infinity)
         .verreFeuilleDetachee()
         .padding(.horizontal, bulleDuTutoriel ? Self.marge : 0)
-        .animation(reduceMotion ? nil : Animation.kiwiFluide, value: phaseAffichee)
+        .animation(reduceMotion ? nil : Animation.kiwiFondu, value: phaseAffichee)
     }
 
     private var poignee: some View {
@@ -378,8 +364,8 @@ struct VoiceMealSheet: View {
 
     private func envoyerLeTexte() {
         let texte = texteUtile
-        guard !texte.isEmpty else { return }
-        HapticService.shared.primary()
+        guard !texte.isEmpty, phaseAffichee == .saisie || phaseAffichee == .relecture else { return }
+        if saisieAuClavier { HapticService.shared.primary() }
         champActif = false
         lancerLAnalyse(texte)
     }
@@ -449,93 +435,87 @@ struct VoiceMealSheet: View {
     /// encore parti au serveur. On montre ce qui a été compris, on laisse le
     /// corriger au clavier, et l'analyse ne part que sur « Lancer l'analyse ».
     private var relectureView: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Dictée terminée")
-                        .dsPolice(24, .bold)
-                        .tracking(-0.6)
-                        .foregroundStyle(Color.dsTexte)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Vérifie ce que j'ai compris. Touche le texte pour le corriger, puis lance l'analyse.")
-                        .font(.dsSousTitre)
-                        .tracking(DSTracking.sousTitre)
-                        .foregroundStyle(Color.dsSecondaire)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
+        VStack(spacing: 12) {
+            HStack {
+                Text("Vérifie ta phrase")
+                    .font(.dsSousTitreFort)
+                    .foregroundStyle(Color.dsAccent)
+                Spacer()
                 DSCloseButton { fermer() }
             }
-
-            TextField("Ce que tu as mangé", text: $texteEcrit, axis: .vertical)
-                .font(.dsCorps)
-                .lineLimit(3...8)
-                .focused($champActif)
-                .padding(DS.paddingCarte)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .overlay(alignment: .bottomTrailing) {
-                    // Le crayon dit que le texte se corrige ; il disparaît
-                    // pendant qu'on écrit.
-                    if !champActif {
-                        Image(systemName: "pencil")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Color.dsTertiaire)
-                            .padding(10)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .dsCard()
-                .padding(.top, 18)
-                .accessibilityLabel("Ta dictée, modifiable")
-                .accessibilityIdentifier("dictee.relecture.texte")
-
-            piedDEnvoi(identifiant: "dictee.relecture")
-                .padding(.top, 12)
-
-            Button {
-                recommencerDictee()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "mic.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .accessibilityHidden(true)
-                    Text("Recommencer la dictée")
-                        .font(.dsSousTitre)
-                        .tracking(DSTracking.sousTitre)
-                }
-                .foregroundStyle(Color.dsAccent)
-                .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
-                .contentShape(Rectangle())
+            ViewThatFits(in: .vertical) {
+                texteRelu
+                ScrollView { texteRelu.containerRelativeFrame(.horizontal) }
             }
-            .buttonStyle(.plain)
-            .padding(.top, 6)
-            .accessibilityHint("Jette ce texte et rouvre le micro")
-            .accessibilityIdentifier("dictee.relecture.redicter")
+            DSBarreEncre(titre: "Analyser mon repas") { envoyerLeTexte() }
+                .disabled(texteUtile.isEmpty)
+                .opacity(texteUtile.isEmpty ? 0.5 : 1)
+                .accessibilityHint("Envoie le texte pour identifier les aliments et les quantités")
+                .accessibilityIdentifier("dictee.relecture.analyser")
         }
         .padding(.horizontal, Self.margeInterieure)
-        .padding(.top, 14)
-        .padding(.bottom, 12)
+        .padding(.vertical, 12)
+    }
+
+    private var texteRelu: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("C’est bien ça ?")
+                .dsPolice(24, .bold)
+                .foregroundStyle(Color.dsTexte)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 8) {
+                TextField("Ce que tu as mangé", text: $texteEcrit, axis: .vertical)
+                    .dsPolice(19, .medium)
+                    .lineLimit(3...7)
+                    .focused($champActif)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .accessibilityLabel("Ta dictée, modifiable")
+                    .accessibilityIdentifier("dictee.relecture.texte")
+                HStack {
+                    Button { effacerLeTexte() } label: {
+                        Text("Effacer").frame(minHeight: DS.cibleTactile).contentShape(Rectangle())
+                    }
+                        .disabled(texteEcrit.isEmpty)
+                        .accessibilityIdentifier("dictee.relecture.effacer")
+                    Spacer()
+                    Button { recommencerDictee() } label: {
+                        Label("Redicter", systemImage: "mic")
+                            .frame(minHeight: DS.cibleTactile)
+                    }
+                    .accessibilityHint("Jette ce texte et rouvre le micro")
+                    .accessibilityIdentifier("dictee.relecture.redicter")
+                }
+                .font(.dsSousTitreFort)
+                .foregroundStyle(Color.dsAccent)
+                .buttonStyle(.dsPress)
+            }
+            .padding(.horizontal, DS.paddingCarte)
+            .padding(.top, DS.paddingCarte)
+            .padding(.bottom, 4)
+            .dsCard()
+            Label("Tu peux corriger le texte avant de l’envoyer.", systemImage: "pencil")
+                .font(.dsSousTitre)
+                .foregroundStyle(Color.dsSecondaire)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     // MARK: - 2. Analyse
 
-    /// Seulement après une saisie au clavier, ou une relance : le pépin qui
-    /// tourne, et ce qui a été dit quand il y a une transcription à relire.
     private var analyzingView: some View {
-        VStack(spacing: 12) {
-            KiwiLoader(size: 60)
-            Text("Kiwio calcule tes apports…")
+        VStack(spacing: 14) {
+            Text(dernierTranscript.isEmpty ? "Transcription en cours…" : "Je retrouve tes aliments…")
                 .font(.dsHeadline)
-                .tracking(DSTracking.corps)
                 .foregroundStyle(Color.dsTexte)
-            if !saisieAuClavier, !dernierTranscript.isEmpty {
-                MotsQuiArrivent(texte: dernierTranscript)
-                    .padding(.top, 2)
-            } else {
-                Text("kcal, macros et micros compris.")
-                    .font(.dsLegende)
+                .accessibilityAddTraits(.isHeader)
+            if !dernierTranscript.isEmpty {
+                Text(dernierTranscript)
+                    .font(.dsCorps)
                     .foregroundStyle(Color.dsSecondaire)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.center)
             }
+            OndeTranscription().frame(width: 84, height: 32)
             lien("Annuler") { annulerLAnalyse() }
                 .accessibilityIdentifier("dictee.analyse.annuler")
         }
@@ -550,27 +530,48 @@ struct VoiceMealSheet: View {
     /// À la taille de son contenu tant qu'il tient à l'écran ; au-delà (une
     /// longue dictée, une ligne déployée), il défile dans la feuille.
     private var resultsView: some View {
-        ViewThatFits(in: .vertical) {
-            resultatsContenu
-            ScrollView {
-                resultatsContenu
+        VStack(spacing: 0) {
+            HStack {
+                Button { corrigerLeTexte() } label: {
+                    Label("Revoir la phrase", systemImage: "chevron.left")
+                        .font(.dsSousTitreFort)
+                        .foregroundStyle(Color.dsAccent)
+                        .frame(minHeight: DS.cibleTactile)
+                }
+                .buttonStyle(.dsPress)
+                .accessibilityIdentifier("dictee.resultat.revoir")
+                Spacer()
+                DSCloseButton { fermer() }
             }
+            .padding(.horizontal, Self.margeInterieure)
+            ViewThatFits(in: .vertical) {
+                resultatsContenu
+                ScrollView { resultatsContenu.containerRelativeFrame(.horizontal) }
+            }
+            ctaBlock
+                .padding(.horizontal, Self.margeInterieure)
+                .padding(.bottom, 16)
+                .layoutPriority(1)
         }
     }
 
     private var resultatsContenu: some View {
         VStack(alignment: .leading, spacing: 0) {
             enTeteResultats
-            citation
+            let n = visibleItems.count
+            if n > 0 {
+                Text(n == 1 ? "1 aliment · Touche la ligne pour le modifier." : "\(n) aliments · Touche une ligne pour la modifier.")
+                    .font(.dsSousTitre)
+                    .foregroundStyle(Color.dsSecondaire)
+                    .padding(.vertical, 4)
+            }
             lignesAliments
             avertissements
             totalLigne
             etiquettesApports
-            ctaBlock
         }
         .padding(.horizontal, Self.margeInterieure)
-        .padding(.top, 14)
-        .padding(.bottom, 16)
+        .padding(.vertical, 4)
     }
 
     // MARK: Le titre
@@ -629,66 +630,20 @@ struct VoiceMealSheet: View {
         .accessibilityIdentifier("dictee.resultat.repas")
     }
 
-    /// Ce qui a été dit, les aliments reconnus en vert, et de quoi recommencer
-    /// (la dictée, ou le texte écrit) sans descendre en bas de la feuille.
-    private var citation: some View {
-        HStack(alignment: .center, spacing: 8) {
-            if !quotedTranscript.isEmpty {
-                Image(systemName: saisieAuClavier ? "pencil" : "mic.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.dsSecondaire)
-                    .accessibilityHidden(true)
-                Text(transcriptSurligne)
-                    .font(.dsLegende)
-                    .foregroundStyle(Color.dsSecondaire)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(quotedTranscript)
-            }
-            Spacer(minLength: 0)
-            Button {
-                recommencerDictee()
-            } label: {
-                Image(systemName: "arrow.counterclockwise")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.dsSecondaire)
-                    .frame(width: 32, height: 32)
-                    .verreClair(Circle())
-                    .frame(width: DS.cibleTactile, height: DS.cibleTactile)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.dsPress)
-            .accessibilityLabel(saisieAuClavier ? "Réécrire mon repas" : "Recommencer la dictée")
-            .accessibilityIdentifier("dictee.resultat.redicter")
-        }
-    }
-
-    /// La citation de la dictée, les aliments reconnus passés en vert.
-    private var transcriptSurligne: AttributedString {
-        var texte = AttributedString("« \(quotedTranscript) »")
-        for item in visibleItems {
-            guard let dit = item.libelle, dit.count >= 2,
-                  let plage = texte.range(of: dit, options: [.caseInsensitive, .diacriticInsensitive]) else { continue }
-            texte[plage].swiftUI.foregroundColor = Color.teinteKiwiTexte
-            texte[plage].swiftUI.font = Font.dsLegende.weight(.semibold)
-        }
-        return texte
-    }
-
     // MARK: Les lignes
 
     private var lignesAliments: some View {
         VStack(spacing: 0) {
-            ForEach(Array(visibleItems.enumerated()), id: \.element.id) { rang, item in
-                ligne(item, rang: rang)
+            ForEach(visibleItems) { item in
+                ligne(item)
             }
         }
+        .padding(.horizontal, 12)
+        .dsCard()
         .padding(.top, 4)
     }
 
-    /// Une ligne d'aliment. Elle remonte en cascade : 0,15 s, puis 0,09 s
-    /// d'écart, plafonné pour qu'une longue dictée n'attende pas.
-    private func ligne(_ item: VoiceMealService.Item, rang: Int) -> some View {
+    private func ligne(_ item: VoiceMealService.Item) -> some View {
         let index = item.index
         let ouverte = deployee == index
         let alimentEnChoix = ouverte ? !(item.alternatives ?? []).isEmpty : choixAlimentVisibles.contains(index)
@@ -708,7 +663,6 @@ struct VoiceMealSheet: View {
             typeEstime: typeEstime(item),
             quantiteEstimee: estimees.contains(index),
             remplacementEnCours: remplacements.enCours(index),
-            posee: poses,
             teinte: Self.teinte(pour: item),
             onTap: { basculer(index) },
             onGarder: { garder(index) },
@@ -719,7 +673,6 @@ struct VoiceMealSheet: View {
             onChoisirUnite: { choisirUnite($0, pour: index) },
             onRemove: { retirer(index) }
         )
-        .verreCascade(poses, delai: 0.15 + Double(min(rang, 8)) * 0.09, decalage: 14)
     }
 
     // MARK: Les avertissements
@@ -785,13 +738,11 @@ struct VoiceMealSheet: View {
                 .font(.dsSousTitre)
                 .foregroundStyle(Color.dsSecondaire)
             Spacer(minLength: 8)
-            // Il compte jusqu'à sa valeur une fois les lignes posées, puis
-            // suit en direct la moindre quantité corrigée.
-            ChiffreQuiCompte(valeur: Double(poses ? totaux.kcal : 0))
+            Text("\(totaux.kcal)")
+                .contentTransition(reduceMotion ? .identity : .numericText())
                 .dsPolice(34, .bold, design: .rounded, chiffres: true)
                 .tracking(-0.9)
                 .foregroundStyle(Color.dsTexte)
-                .animation(reduceMotion ? nil : Animation.kiwiCompteur.delay(0.35), value: poses)
                 .animation(reduceMotion ? nil : Animation.kiwiVif, value: totaux.kcal)
             Text(" kcal")
                 .font(.dsSousTitre)
@@ -815,16 +766,13 @@ struct VoiceMealSheet: View {
         )
     }
 
-    /// « Protéines +42 g » : ce que le repas apporte, en étiquettes qui
-    /// surgissent une fois les lignes posées (0,55 s, puis 0,08 s d'écart).
     @ViewBuilder
     private var etiquettesApports: some View {
         let lignes = apportsDuRepas.filter { $0.grammes >= 0.5 }
         if !lignes.isEmpty {
             DSFlow(espacement: 6) {
-                ForEach(Array(lignes.enumerated()), id: \.element.id) { rang, ligne in
+                ForEach(lignes, id: \.id) { ligne in
                     EtiquetteApport(ligne: ligne)
-                        .verreSurgir(poses, delai: 0.55 + Double(rang) * 0.08, depart: 0.5)
                 }
             }
             .padding(.top, 10)
@@ -858,13 +806,10 @@ struct VoiceMealSheet: View {
         }
     }
 
-    /// « Ajouter au déjeuner » : l'action principale, en verre vert, traversée
-    /// par un reflet.
     private func boutonAjouter(_ slot: MealJournalService.MealSlot) -> some View {
         let nombre = savableItems.count
         let titre = Self.titreAjout(slot)
-        return DSCapsuleButton(titre: titre, chargement: isSaving,
-                               hauteur: Verre.hauteurAction, brillance: true) {
+        return DSBarreEncre(titre: "Ajouter au Journal", valeur: "\(totaux.kcal) kcal", chargement: isSaving) {
             Task { await save() }
         }
         .disabled(nombre == 0 || !remplacements.termines)
@@ -1347,6 +1292,8 @@ struct VoiceMealSheet: View {
     /// Après un échec d'analyse : le texte envoyé revient dans le champ, à
     /// corriger avant de relancer.
     private func corrigerLeTexte() {
+        tacheAnalyse?.cancel()
+        remplacements = RemplacementsDictee()
         texteEcrit = dernierTranscript
         errorMessage = nil
         phase = saisieAuClavier ? .saisie : .relecture
@@ -1410,7 +1357,6 @@ struct VoiceMealSheet: View {
 
     /// Pose le résultat d'une analyse à l'écran.
     private func appliquer(_ analysis: VoiceMealService.Analysis) {
-        quotedTranscript = analysis.transcript
         let lignes = VoiceMealService.Item.lignesDistinctes(analysis.aliments)
         items = lignes
         remplacements = RemplacementsDictee()
@@ -1448,26 +1394,6 @@ struct VoiceMealSheet: View {
         alimentsIgnoresServeur = analysis.alimentsIgnores ?? 0
         phase = .results
         deployee = nil
-        lancerRevelation()
-    }
-
-    /// Joue l'arrivée du résultat : les lignes remontent en cascade, leurs
-    /// kcal et le total comptent, les étiquettes surgissent. Purement visuel :
-    /// rien ici ne touche `items`, `grams` ni `totaux`. Sous « Réduire les
-    /// animations », tout est affiché d'emblée.
-    private func lancerRevelation() {
-        revelation?.cancel()
-        guard !reduceMotion else {
-            poses = true
-            return
-        }
-        poses = false
-        // Un souffle : les lignes sont d'abord rangées, puis elles se posent.
-        revelation = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(60))
-            guard !Task.isCancelled else { return }
-            poses = true
-        }
     }
 
     private func save() async {
@@ -1717,8 +1643,6 @@ private struct VoiceItemRow: View {
     /// Quantité non dite : la portion standard, pas encore touchée.
     let quantiteEstimee: Bool
     let remplacementEnCours: Bool
-    /// La ligne est posée : ses kcal comptent jusqu'à leur valeur.
-    let posee: Bool
     /// Teinte du symbole de repli, quand l'aliment n'a pas d'illustration 3D.
     let teinte: Color?
     let onTap: () -> Void
@@ -1841,14 +1765,11 @@ private struct VoiceItemRow: View {
 
                 Spacer(minLength: 8)
 
-                // Les kcal comptent jusqu'à leur valeur quand la ligne se
-                // pose, puis suivent la quantité corrigée.
-                ChiffreQuiCompte(valeur: Double(posee ? kcal : 0),
-                                 format: { "\(DS.entier($0)) kcal" })
+                Text("\(kcal) kcal")
+                    .contentTransition(reduceMotion ? .identity : .numericText())
                     .font(Font.dsHeadline.monospacedDigit())
                     .foregroundStyle(Color.dsTexte)
                     .lineLimit(1)
-                    .animation(reduceMotion ? nil : Animation.kiwiCompteur.delay(0.35), value: posee)
                     .animation(reduceMotion ? nil : Animation.kiwiVif, value: kcal)
 
                 Image(systemName: "chevron.down")
@@ -1870,7 +1791,11 @@ private struct VoiceItemRow: View {
     /// dans la teinte de sa famille.
     private var vignette: some View {
         ZStack {
-            if let illustration {
+            if let photo = PhotoPortion.nom(pour: item.nom) {
+                Image(photo).resizable().scaledToFill()
+                    .frame(width: 48, height: 48)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } else if let illustration {
                 Fluent3DIcon(name: illustration, size: 30)
             } else {
                 Image(systemName: "fork.knife")

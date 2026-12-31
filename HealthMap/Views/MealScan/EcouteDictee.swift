@@ -85,10 +85,8 @@ enum EcouteGeometrie {
     static let hauteurControles: CGFloat = 96
     /// Entre le bas de la bulle contractée et « Kiwio relit ta dictée… ».
     static let ecartCalcul: CGFloat = 23
-    /// Les trois points tournent à cette distance du bord de la bulle.
-    static let ecartPoints: CGFloat = 16
-    /// Durée d'un tour des trois points.
-    static let tourPoints: Double = 1.2
+    /// Repli du signal, sans retarder la présentation de la feuille.
+    static let repli: Double = 0.18
 
     /// Le centre de la bulle qui écoute, dans une surcouche de cette taille :
     /// au milieu, un peu sous la mi-hauteur. Jamais sous la carte de
@@ -174,8 +172,6 @@ enum EcouteGeometrie {
     static let auraCourse: CGFloat = 0.45
     /// L'aura déborde la bulle de 34 % de chaque côté.
     static let auraEtendue: CGFloat = 1.68
-    /// Pendant le calcul, les couches tournent trois fois plus vite.
-    static let vitesseCalcul: Double = 3
 
     /// Vers quoi tend l'amplitude du liquide.
     static func cible(niveau: Float, ecoute: Bool) -> Double {
@@ -336,7 +332,7 @@ final class EcouteCentre: ObservableObject {
         case repos
         /// La bulle est là, on écoute.
         case ecoute
-        /// Fin d'écoute : la bulle se contracte et tourne, le temps de
+        /// Fin d'écoute : la bulle se contracte, le temps de
         /// transcrire. Rien ne part encore au serveur.
         case calcul
         /// Le texte est prêt : la bulle s'efface, la feuille monte pour le
@@ -516,12 +512,6 @@ private struct EcouteScene: View {
     @Environment(\.accessibilityReduceTransparency) private var reduireTransparence
     /// La scène est installée : le voile est tombé, la bulle a quitté le bouton.
     @State private var ouverte = false
-    /// Le calcul dure : on laisse une sortie.
-    @State private var abandonPossible = false
-
-    /// Après ce délai de calcul, « Annuler » revient sous la bulle.
-    private static let delaiAbandon: Duration = .seconds(4)
-
     private var entree: Animation {
         reduceMotion ? Animation.kiwiFondu : Animation.kiwiFluide
     }
@@ -623,12 +613,8 @@ private struct EcouteScene: View {
             withAnimation(entree) { ouverte = true }
         }
         .task(id: centre.phase) {
-            abandonPossible = false
             guard centre.phase == .calcul else { return }
             UIAccessibility.post(notification: .announcement, argument: "Kiwio relit ta dictée")
-            try? await Task.sleep(for: Self.delaiAbandon)
-            guard !Task.isCancelled else { return }
-            withAnimation(.kiwiSnap) { abandonPossible = true }
         }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
@@ -764,7 +750,7 @@ private struct EcouteScene: View {
         return VStack(spacing: 18) {
             // En encre : en blanc, même ombré, il ne tenait que 1,5:1 sur le
             // voile clair (audit du 9 oct. 2026).
-            Text("Kiwio relit ta dictée…")
+            Text("Je prépare le texte à relire…")
                 .font(.dsSousTitreFort)
                 .tracking(DSTracking.sousTitre)
                 .foregroundStyle(Color.dsTexte)
@@ -772,7 +758,7 @@ private struct EcouteScene: View {
 
             // La transcription peut durer (longue dictée, modèle absent de
             // l'appareil) : on ne garde personne devant un écran sans sortie.
-            if abandonPossible && actif {
+            if actif {
                 // Vibration : celle de `abandonnerCalcul()`, une seule.
                 Button {
                     centre.toucherAbandonner()
@@ -787,6 +773,7 @@ private struct EcouteScene: View {
                         .contentShape(Capsule(style: .continuous))
                 }
                 .buttonStyle(.dsPress)
+                .accessibilityIdentifier("dictee.transcription.annuler")
                 .accessibilityHint("Jette la dictée")
                 .transition(.opacity)
             }
@@ -808,11 +795,10 @@ private struct CarteTranscription: View {
     let reduceMotion: Bool
 
     private var ecoute: Bool { centre.phase == .ecoute }
-    private var transcrite: Bool { !centre.transcription.isEmpty }
 
     private var libelle: String {
         if ecoute { return "Je t'écoute" }
-        return transcrite ? "Transcription terminée" : "Transcription en cours"
+        return "Transcription en cours"
     }
 
     var body: some View {
@@ -831,14 +817,12 @@ private struct CarteTranscription: View {
                 MinuteurEcoute(speech: speech)
             }
 
-            if transcrite {
-                MotsQuiArrivent(texte: centre.transcription, grand: true)
-            } else {
-                Text(ecoute ? "Je t'écoute…" : "Je relis ce que tu as dit…")
+            if ecoute {
+                Text("Je t'écoute…")
                     .font(MotsQuiArrivent.policeGrande)
-                    .tracking(-0.5)
-                    .foregroundStyle(Color.dsSecondaire.opacity(0.35))
-                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(Color.dsTexte)
+            } else {
+                ApercuParole(speech: speech)
             }
         }
         .padding(.horizontal, 18)
@@ -851,8 +835,6 @@ private struct CarteTranscription: View {
         .opacity(visible ? 1 : 0)
         .animation(.kiwiEntrance, value: visible)
         .animation(.kiwiSnap, value: centre.phase)
-        // La transcription arrive : la carte grandit pour la recevoir.
-        .animation(reduceMotion ? nil : Animation.kiwiFluide, value: transcrite)
         .accessibilityElement(children: .combine)
     }
 }
@@ -872,7 +854,7 @@ private struct MinuteurEcoute: View {
 
 // MARK: - La bulle
 
-/// L'horloge du liquide : son temps propre (il accélère pendant le calcul) et
+/// L'horloge du liquide pendant l'écoute, son temps propre et
 /// son amplitude lissée. Une classe, pas un `@State` : elle avance à chaque
 /// image sans jamais réinvalider la vue.
 private final class MoteurLiquide {
@@ -942,7 +924,7 @@ private struct BulleLiquide: View {
         .disabled(!mainsLibres || temps != .ecoute)
         .scaleEffect(partie && !reduceMotion ? EcouteGeometrie.echelleSortie : 1)
         .position(x: cadre.midX + glisse, y: cadre.midY)
-        .animation(courbe, value: temps)
+        .animation(reduceMotion ? nil : (temps == .calcul ? Animation.easeOut(duration: EcouteGeometrie.repli) : courbe), value: temps)
         .animation(courbe, value: partie)
         // Verrouillée d'un glissé vers le haut, elle revient au centre.
         .animation(reduceMotion ? nil : Animation.kiwiVif, value: mainsLibres)
@@ -973,21 +955,20 @@ private struct BulleLiquide: View {
                 OndeDeVoix()
             }
 
-            liquide
+            if temps == .calcul {
+                if !partie {
+                    OndeTranscription()
+                        .frame(width: EcouteGeometrie.diametreCalcul, height: 38)
+                }
+            } else {
+                liquide
+            }
 
             Image(systemName: "mic.fill")
                 .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(Color.white)
                 .opacity(temps == .bouton ? 1 : 0)
 
-            // Seulement tant qu'elle calcule : sous la feuille de résultats,
-            // plus rien ne tourne.
-            if temps == .calcul && !partie {
-                PointsDeCalcul(reduceMotion: reduceMotion)
-                    .frame(width: cote + 2 * EcouteGeometrie.ecartPoints,
-                           height: cote + 2 * EcouteGeometrie.ecartPoints)
-                    .transition(.opacity)
-            }
         }
     }
 
@@ -995,7 +976,7 @@ private struct BulleLiquide: View {
     /// est lue et lissée à chaque image : rien ici ne passe par un état.
     private var liquide: some View {
         let cible = EcouteGeometrie.cible(niveau: speech.level, ecoute: temps != .calcul)
-        let vitesse: Double = temps == .calcul ? EcouteGeometrie.vitesseCalcul : 1
+        let vitesse: Double = 1
         let montre = temps != .bouton
         let opaciteAura: Double = temps == .ecoute ? 1 : (temps == .calcul ? 0.6 : 0)
         let coteAura = cote * EcouteGeometrie.auraEtendue
@@ -1083,29 +1064,38 @@ private struct OndeDeVoix: View {
     }
 }
 
-/// Les trois points qui tournent autour de la bulle pendant le calcul. Sous
-/// « Réduire les animations », ils sont posés et ne tournent pas.
-private struct PointsDeCalcul: View {
-    let reduceMotion: Bool
-    @State private var tourne = false
-
-    private static let teintes: [Color] = [Color.teinteKiwiClair, Color.teinteKiwiPale, Color.teinteKiwi]
+/// Le Journal et la bulle ne sont pas abonnés à la progression du texte.
+private struct ApercuParole: View {
+    @ObservedObject var speech: SpeechCaptureService
 
     var body: some View {
-        ZStack {
-            ForEach(0..<3, id: \.self) { index in
-                Circle()
-                    .fill(Self.teintes[index])
-                    .frame(width: 7, height: 7)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .rotationEffect(.degrees(Double(index) * 120))
-            }
-        }
-        .rotationEffect(.degrees(tourne ? 360 : 0))
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.linear(duration: EcouteGeometrie.tourPoints).repeatForever(autoreverses: false)) {
-                tourne = true
+        Text(speech.apercu.isEmpty ? "…" : speech.apercu)
+            .font(.dsHeadline)
+            .foregroundStyle(Color.dsTexte)
+            .lineLimit(2)
+            .truncationMode(.head)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Neuf barres, une seule horloge. Aucune progression fictive.
+struct OndeTranscription: View {
+    @Environment(\.accessibilityReduceMotion) private var reduire
+    @Environment(\.scenePhase) private var scene
+
+    var body: some View {
+        let pause = reduire || scene != .active
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: pause)) { instant in
+            let temps = pause ? 0.0 : instant.date.timeIntervalSinceReferenceDate
+            Canvas { contexte, taille in
+                let pas = taille.width / 9
+                for index in 0..<9 {
+                    let phase = Double(index) * 0.85 - temps * 7
+                    let hauteur = taille.height * CGFloat(0.23 + 0.7 * pow(cos(phase), 2))
+                    let rect = CGRect(x: (CGFloat(index) + 0.2) * pas, y: (taille.height - hauteur) / 2,
+                                      width: pas * 0.6, height: hauteur)
+                    contexte.fill(Path(roundedRect: rect, cornerRadius: pas * 0.3), with: .color(.dsAccentVif))
+                }
             }
         }
         .allowsHitTesting(false)
