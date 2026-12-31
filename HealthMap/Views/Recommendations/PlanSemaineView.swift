@@ -23,7 +23,7 @@ struct PlanSemaineView: View {
     @EnvironmentObject private var dashboardVM: DashboardViewModel
     @Environment(\.estOngletActif) private var actif
     @Environment(\.accessibilityReduceMotion) private var reduire
-    @AppStorage private var choix: String
+    @State private var explique = false
     @State private var apercu: String?
     @State private var recette: IdeeJournal?
     /// Le classement des idées, refait quand le profil ou les repas changent.
@@ -43,7 +43,6 @@ struct PlanSemaineView: View {
         self.avis = avis
         self.compte = compte
         self.comprendre = comprendre
-        _choix = AppStorage(wrappedValue: "", PlanRepas.cle(compte: compte ?? ""))
     }
 
     var body: some View {
@@ -53,10 +52,14 @@ struct PlanSemaineView: View {
                 DSLargeTitle(titre: "Ton plan")
                     .padding(.bottom, DS.paddingCarte)
                     .kiwiEntrance()
-                if let etude {
-                    parLesGestes(etude, idees: idees)
+                if let avis {
+                    avisCarte(avis)
                 } else {
                     parLeRepas(idees)
+                    if let etude {
+                        DSSectionHeader(titre: "Tes gestes de la semaine")
+                        parLesGestes(etude)
+                    }
                 }
                 laSuite
             }
@@ -76,8 +79,11 @@ struct PlanSemaineView: View {
         // Un régime, une allergie ou des courses qui changent refont la liste.
         .onChange(of: PlanRepas.profil(dashboardVM.profile)) { _, _ in classer() }
         .onChange(of: dashboardVM.profile.groceries) { _, _ in classer() }
-        // Retirer un repas prévu garde ce plat à l'écran.
-        .onChange(of: choix) { ancien, nouveau in apercu = nouveau.isEmpty ? ancien : nouveau }
+        .onChange(of: apercu) { _, _ in explique = false }
+        .onChange(of: dashboardVM.profile.symptoms) { _, _ in
+            apercu = nil
+            explique = false
+        }
         .onReceive(NotificationCenter.default.publisher(for: .healthmapMealScanned)) { _ in revision += 1 }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in revision += 1 }
         .task(id: actif ? revision : nil) {
@@ -116,10 +122,10 @@ struct PlanSemaineView: View {
         classer()
     }
 
-    // MARK: Premium : les gestes d'abord
+    // MARK: Les gestes de l'étude
 
     @ViewBuilder
-    private func parLesGestes(_ etude: EtudeProfil, idees: [IdeeJournal]) -> some View {
+    private func parLesGestes(_ etude: EtudeProfil) -> some View {
         let scores = dashboardVM.nutrientScores
         let gestes = LectureEtude.gestesDuPlan(etude)
         let coches = Set(gestes.map(\.id)).subtracting(decoches)
@@ -144,9 +150,6 @@ struct PlanSemaineView: View {
             )
             .kiwiEntrance(2)
         }
-        if let idee = PlanRepas.priorite(idees, choix: choix, apercu: apercu) {
-            ideeDeRepas(idee, idees: idees)
-        }
         effets(etude, scores: scores, coches: coches)
     }
 
@@ -168,33 +171,50 @@ struct PlanSemaineView: View {
         }
     }
 
-    private func ideeDeRepas(_ idee: IdeeJournal, idees: [IdeeJournal]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            DSSectionHeader(titre: "Une idée de repas", lien: lienChanger(idee, idees)) { changer(idee, idees) }
-            PlanCarteRepas(idee: idee, prevu: choix == idee.id, hauteur: 152) { recette = idee }
-                .id(idee.id)
-                .transition(.opacity)
-        }
-        .animation(reduire ? nil : Animation.kiwiVif, value: idee.id)
-    }
-
-    // MARK: Sans étude : l'idée de repas d'abord
+    // MARK: Une assiette, une raison vérifiable
 
     @ViewBuilder
     private func parLeRepas(_ idees: [IdeeJournal]) -> some View {
-        if let avis {
-            avisCarte(avis).kiwiEntrance(1)
-        } else if let idee = PlanRepas.priorite(idees, choix: choix, apercu: apercu), let compte {
-            VStack(spacing: DS.interCarte) {
-                PlanCarteRepas(idee: idee, prevu: choix == idee.id, hauteur: 208) { recette = idee }
+        let profil = dashboardVM.profile
+        let scores = dashboardVM.statuts["iron"]?.estASuivre == true ? dashboardVM.nutrientScores : [:]
+        if let idee = LectureRepasPlan.proposer(idees, profil: profil, scores: scores, apercu: apercu) {
+            let lecture = LectureRepasPlan(idee: idee, profil: profil, scores: scores,
+                                          repas: historique, maintenant: Date())
+            VStack(alignment: .leading, spacing: DS.interCarte) {
+                PlanCarteRecette(idee: idee, rubrique: lecture.fer ? "Ton apport en fer" : idee.occasionPlan,
+                                 texte: idee.gestePlan, ouvrir: { recette = idee })
                     .id(idee.id)
                     .transition(.opacity)
-                PlanBoutonRepas(idee: idee, compte: compte, choix: $choix, dansFiche: false)
+                Text(lecture.raison)
+                    .font(.dsHeadline)
+                    .foregroundStyle(Color.dsTexte)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+                DSBarreEncre(titre: "Pourquoi ce repas ?", icone: "point.3.connected.trianglepath.dotted",
+                             accessoire: explique ? "chevron.up" : "chevron.down") {
+                    withAnimation(reduire ? nil : .kiwiSnap) { explique.toggle() }
+                }
+                .accessibilityValue(explique ? "Explication ouverte" : "Explication fermée")
+                .accessibilityIdentifier("plan.pourquoi")
+                if explique {
+                    raisons(lecture, idee: idee)
+                        .transition(.opacity)
+                }
+                if idees.count > 1 {
+                    Button { changer(idee, idees) } label: {
+                        Label("Une autre idée", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.dsSousTitreFort)
+                            .foregroundStyle(Color.dsAccent)
+                            .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.dsPress)
+                    .accessibilityIdentifier("plan.autre")
+                }
             }
-            .animation(reduire ? nil : Animation.kiwiVif, value: idee.id)
-            .kiwiEntrance(1)
-            autresIdees(idee, idees: idees).kiwiEntrance(2)
-        } else {
+            .padding(.top, DS.interCarte)
+            .animation(reduire ? nil : Animation.kiwiFondu, value: idee.id)
+        } else if etude == nil {
             DSEtatVide(icone: "fork.knife",
                        titre: "Pas d'idée de repas pour l'instant",
                        texte: "Aucune de nos recettes ne convient à coup sûr à ton profil. Ton plan, lui, reste là : regarde ce qui relie tes apports.",
@@ -238,37 +258,39 @@ struct PlanSemaineView: View {
         .dsCard()
     }
 
-    @ViewBuilder
-    private func autresIdees(_ idee: IdeeJournal, idees: [IdeeJournal]) -> some View {
-        let autres = Array(idees.filter { $0.id != idee.id }.prefix(2))
-        if !autres.isEmpty {
-            VStack(spacing: 0) {
-                DSSectionHeader(titre: "Autres idées", lien: lienChanger(idee, idees)) { changer(idee, idees) }
-                DSGroupedList {
-                    ForEach(autres) { autre in
-                        if autre.id != autres.first?.id { DSSeparator(retrait: 76) }
-                        Button {
-                            HapticService.shared.selection()
-                            recette = autre
-                        } label: {
-                            PlanLigne(titre: autre.titrePlan, detail: autre.occasionPlan) {
-                                Image(autre.imagePlan)
-                                    .resizable().scaledToFill()
-                                    .frame(width: 48, height: 48)
-                                    .clipShape(RoundedRectangle(cornerRadius: Verre.rayonTuile, style: .continuous))
-                            }
-                        }
-                        .buttonStyle(.dsPress)
-                    }
-                }
+    private func raisons(_ lecture: LectureRepasPlan, idee: IdeeJournal) -> some View {
+        VStack(alignment: .leading, spacing: DS.interCarte) {
+            if lecture.fatigue {
+                etape("heart", "Fatigue", "Tu l’as signalée dans ton questionnaire. Plusieurs facteurs peuvent l’expliquer.")
             }
+            if lecture.fer {
+                etape("list.clipboard", "Ton bilan", "Tes apports estimés en fer sont à surveiller. Ce score ne mesure pas tes réserves en fer.")
+            }
+            etape("book.closed", "Ton journal", lecture.observation)
+            etape("fork.knife", "Dans ton assiette", idee.detailPlan)
+            Button(action: comprendre) {
+                Label("Voir les liens de mon bilan", systemImage: "point.3.connected.trianglepath.dotted")
+                    .font(.dsSousTitreFort)
+                    .foregroundStyle(Color.dsAccent)
+                    .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.dsPress)
         }
+        .padding(DS.paddingCarte)
+        .dsCard()
     }
 
-    /// Un repas déjà prévu ne se remplace pas d'un geste distrait : on le retire
-    /// ou on le remplace depuis sa fiche.
-    private func lienChanger(_ idee: IdeeJournal, _ idees: [IdeeJournal]) -> String? {
-        choix != idee.id && idees.count > 1 ? "Changer" : nil
+    private func etape(_ icone: String, _ titre: String, _ texte: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            DSTuileIcone(icone: icone)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(titre).font(.dsSousTitreFort).foregroundStyle(Color.dsTexte)
+                Text(texte).font(.dsSousTitre).foregroundStyle(Color.dsSecondaire)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func changer(_ idee: IdeeJournal, _ idees: [IdeeJournal]) {

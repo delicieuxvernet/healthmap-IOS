@@ -37,6 +37,7 @@ enum Surcouche: Int, CaseIterable, Hashable {
     case propositionBilan
     /// Bandeau « Ton brief du matin ».
     case propositionBrief
+    case decouverteWidgets
 
     enum Nature {
         /// Plein écran ou feuille d'iOS : sa place n'est rendue qu'une fois
@@ -50,7 +51,7 @@ enum Surcouche: Int, CaseIterable, Hashable {
 
     var nature: Nature {
         switch self {
-        case .recapBilan, .invitationNotifs, .brief: return .modale
+        case .recapBilan, .invitationNotifs, .brief, .decouverteWidgets: return .modale
         case .tutoriel, .gratification, .offreLancement, .offreAnnuelle: return .voile
         case .propositionBilan, .propositionBrief: return .bandeau
         }
@@ -80,6 +81,8 @@ struct EcranCourant: Equatable {
             return true
         case .invitationNotifs:
             return !captures
+        case .decouverteWidgets:
+            return surLeJournal && !captures && !tutorielAMontrer
         case .tutoriel:
             return surLeJournal && tutorielAMontrer
         case .gratification, .offreLancement, .offreAnnuelle, .propositionBilan, .propositionBrief:

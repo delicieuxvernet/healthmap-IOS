@@ -675,6 +675,7 @@ final class MealJournalViewModel: ObservableObject {
             FileDesRepas.noterParti(repas.id, userId: userId)
             Self.signalerEcriture()
             enregistres.insert(repas.id)
+            if !renvoi { DecouverteWidgets.repasEnregistre(pour: userId) }
             // Un repas cherché compte dans la série comme un repas dicté ou
             // photographié (il n'y comptait pas avant la 2.2.0).
             if Calendar.current.isDateInToday(repas.consumedAt) {
