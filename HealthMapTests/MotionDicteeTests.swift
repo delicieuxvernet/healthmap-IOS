@@ -583,6 +583,17 @@ final class MotionDicteeTests: XCTestCase {
         XCTAssertNil(VoiceMealSheet.teinte(pour: inconnu))
     }
 
+    func testUneLigneOublieeNeReutilisePasUnNumeroOccupe() {
+        XCTAssertEqual(VoiceMealSheet.prochainIndex([]), 0)
+        XCTAssertEqual(VoiceMealSheet.prochainIndex([0, 3, 1, Int.max]), 2)
+    }
+
+    func testLePrechargementDeLaDicteeEstBorneEtSansDoublons() {
+        let ids = ["", "a", "b", "a", "c", "d", "e", "f", "g"]
+        XCTAssertEqual(VoiceMealSheet.aPreparer(ids), ["a", "b", "c", "d", "e", "f"])
+        XCTAssertTrue(VoiceMealSheet.aPreparer([]).isEmpty)
+    }
+
     /// L'action de la feuille reprend, à l'infinitif, la formulation de la
     /// confirmation : « Ajouter au déjeuner » puis « Ajouté au déjeuner ».
     func testLActionDeLaFeuilleAnnonceLaConfirmation() {
