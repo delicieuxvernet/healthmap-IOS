@@ -1487,6 +1487,7 @@ struct VoiceMealSheet: View {
             // ni notification (Dashboard/Suivi/Plan figés jusqu'au prochain
             // onAppear) ni gamification/analytics (la récolte ignorait la dictée).
             GamificationService.shared.recordCheckin()
+            DecouverteWidgets.repasEnregistre(pour: userId)
             AnalyticsService.shared.track(.mealScanned)
             GamificationService.shared.unlockMealScanned()
             MealJournalViewModel.signalerEcriture()

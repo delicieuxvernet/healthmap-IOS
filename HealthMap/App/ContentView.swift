@@ -849,6 +849,8 @@ struct MainTabView: View {
     private var interfaceEtFile: some View {
         mainInterfaceComplete
             .background { VeilleurDeSaisie(activite: activiteJournal, onChange: rafraichirLaFile) }
+            .modifier(InvitationWidgets(file: file, ecran: ecranCourant,
+                                        sortie: { modaleSortie(.decouverteWidgets) }))
             .onChange(of: file.active) { _, active in
                 if active == .tutoriel { donnerLaMainAuTutoriel() }
             }
