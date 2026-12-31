@@ -224,7 +224,6 @@ struct VoiceMealSheet: View {
         // feuille de verre dessine la sienne.
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
-        .presentationBackground(Color.clear)
         .interactiveDismissDisabled(isSaving)
         .sheet(item: $remplacementPour) { cible in
             RemplacementAlimentSheet(dit: cible.index.map { libelleDit($0) } ?? "",
@@ -240,6 +239,9 @@ struct VoiceMealSheet: View {
             .presentationDragIndicator(.visible)
             .verreFeuille()
         }
+        // Le fond est celui de la feuille vocale, pas celui de la recherche
+        // imbriquée. La vue translucide laisse voir le Journal au-dessus.
+        .presentationBackground { Color.black.opacity(0.001).ignoresSafeArea() }
         .onAppear { amorcer() }
         .task { await demarrer() }
         .onDisappear {
@@ -454,7 +456,12 @@ struct VoiceMealSheet: View {
                 DSCloseButton { fermer() }
             }
             ViewThatFits(in: .vertical) {
-                texteRelu
+                // La largeur idéale du champ ne doit pas élargir la carte.
+                // Ici le conteneur est la feuille entière. En défilement,
+                // c'est la zone intérieure, déjà réduite des deux marges.
+                texteRelu.containerRelativeFrame(.horizontal) { largeur, _ in
+                    max(0, largeur - 2 * (Self.marge + Self.margeInterieure))
+                }
                 ScrollView { texteRelu.containerRelativeFrame(.horizontal) }
             }
             DSBarreEncre(titre: "Analyser mon repas") { envoyerLeTexte() }
@@ -478,7 +485,7 @@ struct VoiceMealSheet: View {
                     .dsPolice(19, .medium)
                     .lineLimit(3...7)
                     .focused($champActif)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
                     .accessibilityLabel("Ta dictée, modifiable")
                     .accessibilityIdentifier("dictee.relecture.texte")
                 HStack {
