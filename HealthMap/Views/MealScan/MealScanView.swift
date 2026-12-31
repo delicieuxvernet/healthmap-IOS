@@ -2470,8 +2470,7 @@ struct JournalView: View {
                                                grams: grams,
                                                slot: MealJournalService.MealSlot.from(date: Date()))
                      })
-        // 500 pt, comme la même fiche ouverte depuis `FoodSearchSheet`.
-        .presentationDetents([.height(500)])
+        .presentationDetents([.height(630), .large])
         .presentationDragIndicator(.visible)
     }
 

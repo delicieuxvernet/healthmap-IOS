@@ -103,9 +103,7 @@ struct FicheRepasSheet: View {
                     Task { await journal.delete(ligne) }
                 }
             )
-            // Un peu plus haute qu'avant : la fiche portion a pris ses cartes
-            // de verre et son action de 54 pt.
-            .presentationDetents([.height(ligne.isQuantityEditable ? 520 : 340)])
+            .presentationDetents([.height(ligne.isQuantityEditable ? 590 : 340), .large])
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $ajout) {
