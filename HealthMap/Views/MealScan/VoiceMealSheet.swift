@@ -139,6 +139,8 @@ struct VoiceMealSheet: View {
     /// Aliment pour lequel la recherche de remplacement est ouverte.
     @State private var remplacementPour: RemplacementCible?
     @State private var remplacements = RemplacementsDictee()
+    @State private var ajoutEnCours = false
+    @State private var fiches: [String: Task<MealJournalService.FoodDetail?, Never>] = [:]
     @State private var errorMessage: String?
     @State private var isSaving = false
     /// Ce qui a raté : chaque panne a sa phrase et sa suite, jamais un bouton
@@ -188,8 +190,8 @@ struct VoiceMealSheet: View {
     }
 
     struct RemplacementCible: Identifiable {
-        let index: Int
-        var id: Int { index }
+        let index: Int?
+        var id: Int? { index }
     }
 
     /// Marge entre la feuille et les bords de l'écran.
@@ -223,10 +225,16 @@ struct VoiceMealSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
         .presentationBackground(Color.clear)
+        .interactiveDismissDisabled(isSaving)
         .sheet(item: $remplacementPour) { cible in
-            RemplacementAlimentSheet(dit: libelleDit(cible.index)) { hit in
+            RemplacementAlimentSheet(dit: cible.index.map { libelleDit($0) } ?? "",
+                                     ajout: cible.index == nil) { hit in
                 remplacementPour = nil
-                remplacer(cible.index, par: hit.id)
+                if let index = cible.index {
+                    remplacer(index, par: hit.id)
+                } else {
+                    ajouterAliment(hit.id)
+                }
             }
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
@@ -235,9 +243,11 @@ struct VoiceMealSheet: View {
         .onAppear { amorcer() }
         .task { await demarrer() }
         .onDisappear {
+            if !isSaving { interrompreFiches() }
             tacheAnalyse?.cancel()
             tacheAnalyse = nil
             remplacements = RemplacementsDictee()
+            ajoutEnCours = false
             // On redicte : l'appelant rouvre la bulle, qui remet la capture à
             // zéro elle-même, et le tutoriel reste à son étape — la nouvelle
             // dictée y mène toujours.
@@ -569,6 +579,21 @@ struct VoiceMealSheet: View {
             avertissements
             totalLigne
             etiquettesApports
+            if !bulleDuTutoriel {
+                Button { remplacementPour = RemplacementCible(index: nil) } label: {
+                    HStack {
+                        if ajoutEnCours { ProgressView() }
+                        Label(ajoutEnCours ? "Ajout en cours…" : "Ajouter un aliment", systemImage: "plus")
+                    }
+                    .font(.dsSousTitreFort)
+                    .foregroundStyle(Color.dsAccent)
+                    .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.dsPress)
+                .disabled(ajoutEnCours)
+                .accessibilityIdentifier("dictee.resultat.completer")
+            }
         }
         .padding(.horizontal, Self.margeInterieure)
         .padding(.vertical, 4)
@@ -988,6 +1013,48 @@ struct VoiceMealSheet: View {
         }
     }
 
+    /// La recherche enrichit la dictée en cours. Seul « Ajouter au Journal »
+    /// écrit le repas. Les numéros des lignes retirées restent réservés.
+    private func ajouterAliment(_ foodId: String) {
+        guard phase == .results, !isSaving, !ajoutEnCours else { return }
+        let index = Self.prochainIndex(items.map(\.index))
+        let jeton = remplacements.demarrer(index)
+        ajoutEnCours = true
+        remplacementRate = false
+        Task { @MainActor in
+            let detail = try? await journal.foodDetail(id: foodId)
+            guard remplacements.terminer(index, demande: jeton) else { return }
+            ajoutEnCours = false
+            guard let detail, let kcal = detail.kcal100g else {
+                remplacementRate = true
+                return
+            }
+            let ligne = VoiceMealService.Item(
+                index: index, foodId: detail.id, nom: detail.name, marque: detail.brand,
+                grammes: nil, besoinQuantite: true, confiance: 1, kcal: nil,
+                portions: detail.portions.map { .init(label: $0.label, grammes: $0.grammes) },
+                per100: .init(kcal: kcal, proteines: detail.proteins100g ?? 0,
+                              glucides: detail.carbs100g ?? 0, lipides: detail.fats100g ?? 0,
+                              fibres: detail.fiber100g ?? 0),
+                libelle: nil, statut: "compris", alternatives: nil, quantiteDite: nil)
+            let unite = Self.unite(pour: ligne)
+            unites[index] = unite
+            tailles[index] = unite?.tailleParDefaut
+            grams[index] = Self.portionEstimee(pour: ligne, unite: unite)
+            estimees.insert(index)
+            choixQuantiteVisibles.insert(index)
+            items.append(ligne)
+            HapticService.shared.selection()
+        }
+    }
+
+    static func prochainIndex(_ occupes: [Int]) -> Int {
+        let pris = Set(occupes)
+        var libre = 0
+        while pris.contains(libre) { libre += 1 }
+        return libre
+    }
+
     // MARK: Aliment retenu
 
     /// À vérifier et pas encore tranché : il compte avec la proposition la
@@ -1293,6 +1360,8 @@ struct VoiceMealSheet: View {
     /// corriger avant de relancer.
     private func corrigerLeTexte() {
         tacheAnalyse?.cancel()
+        interrompreFiches()
+        ajoutEnCours = false
         remplacements = RemplacementsDictee()
         texteEcrit = dernierTranscript
         errorMessage = nil
@@ -1394,6 +1463,23 @@ struct VoiceMealSheet: View {
         alimentsIgnoresServeur = analysis.alimentsIgnores ?? 0
         phase = .results
         deployee = nil
+        interrompreFiches()
+        // Pendant la vérification des portions, amorcer les lectures utiles
+        // au bouton Ajouter. Jamais de nouvel appel d'analyse.
+        let journal = self.journal
+        for id in Self.aPreparer(lignes.compactMap(\.foodId)) {
+            fiches[id] = Task { try? await journal.foodDetail(id: id) }
+        }
+    }
+
+    static func aPreparer(_ ids: [String]) -> [String] {
+        var vus: Set<String> = []
+        return Array(ids.filter { !$0.isEmpty && vus.insert($0).inserted }.prefix(6))
+    }
+
+    private func interrompreFiches() {
+        for tache in fiches.values { tache.cancel() }
+        fiches.removeAll()
     }
 
     private func save() async {
@@ -1413,9 +1499,13 @@ struct VoiceMealSheet: View {
         // allers-retours à la suite, longs quand la base sature (19 oct. 2026).
         let journal = self.journal
         let ids = Set(lignes.compactMap(\.foodId))
+        let lectures = fiches
         let details = await withTaskGroup(of: (String, MealJournalService.FoodDetail?).self) { groupe in
             for id in ids {
-                groupe.addTask { (id, try? await journal.foodDetail(id: id)) }
+                groupe.addTask {
+                    if let lecture = lectures[id], let detail = await lecture.value { return (id, detail) }
+                    return (id, try? await journal.foodDetail(id: id))
+                }
             }
             var sortie: [String: MealJournalService.FoodDetail] = [:]
             for await (id, detail) in groupe {
@@ -1677,6 +1767,7 @@ private struct VoiceItemRow: View {
     private var quantite: String {
         let grammes = "\(UnitPortionCatalog.formater(g)) g"
         guard let unite else { return grammes }
+        guard abs(nombre * unite.poids(taille: taille) - g) < 0.051 else { return grammes }
         var compte = unite.libelle(nombre: nombre)
         // La taille ne s'accorde qu'au singulier : « 1 assiette moyenne ».
         if nombre <= 1, unite.tailles.count > 1, let taille, unite.tailles.indices.contains(taille) {
@@ -1773,10 +1864,9 @@ private struct VoiceItemRow: View {
                     .lineLimit(1)
                     .animation(reduceMotion ? nil : Animation.kiwiVif, value: kcal)
 
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.dsTertiaire)
-                    .rotationEffect(.degrees(deployee ? 180 : 0))
+                Image(systemName: deployee ? "chevron.up" : "pencil")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.dsSecondaire)
                     .accessibilityHidden(true)
             }
             .padding(.vertical, 12)
@@ -2173,6 +2263,7 @@ private struct EtiquetteApport: View {
 private struct RemplacementAlimentSheet: View {
     /// Ce que la personne a dit : sert de première recherche.
     let dit: String
+    var ajout = false
     let onChoisir: (MealJournalService.FoodHit) -> Void
 
     @StateObject private var vm = FoodSearchViewModel()
@@ -2191,8 +2282,9 @@ private struct RemplacementAlimentSheet: View {
                 }
                 .padding(.horizontal, DS.marge)
                 .padding(.vertical, Theme.spacingMD)
+                .containerRelativeFrame(.horizontal)
             }
-            .navigationTitle("Changer d'aliment")
+            .navigationTitle(ajout ? "Ajouter un aliment" : "Changer d'aliment")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -2202,7 +2294,7 @@ private struct RemplacementAlimentSheet: View {
             }
         }
         .onAppear {
-            guard vm.query.isEmpty else { return }
+            guard vm.query.isEmpty, !dit.isEmpty else { return }
             vm.query = dit
             vm.search()
         }
