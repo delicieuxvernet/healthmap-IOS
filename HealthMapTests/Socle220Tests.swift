@@ -150,13 +150,34 @@ final class Socle220Tests: XCTestCase {
         let photo = ecran { $0.saisieEnCours = true }
         let feuille = ecran { $0.feuilleOuverte = true }
         for surcouche in Surcouche.allCases {
-            XCTAssertTrue(journal.accepte(surcouche), "\(surcouche)")
+            if surcouche == .decouverteWidgets {
+                XCTAssertFalse(journal.accepte(surcouche), "Le tutoriel reste prioritaire.")
+                XCTAssertTrue(EcranCourant().accepte(surcouche))
+                XCTAssertFalse(EcranCourant(surLeJournal: false).accepte(surcouche))
+                XCTAssertFalse(EcranCourant(captures: true).accepte(surcouche))
+            } else {
+                XCTAssertTrue(journal.accepte(surcouche), "\(surcouche)")
+            }
             XCTAssertFalse(photo.accepte(surcouche), "\(surcouche)")
             XCTAssertFalse(feuille.accepte(surcouche), "\(surcouche)")
             if surcouche.nature != .modale { XCTAssertFalse(ailleurs.accepte(surcouche), "\(surcouche)") }
         }
         let captures = ecran { $0.captures = true }
         XCTAssertEqual(Surcouche.allCases.filter { captures.accepte($0) }, [.recapBilan, .brief, .tutoriel])
+    }
+
+    func testLeGuideAttendLaFinDuRecuEtRendLaMain() {
+        let libre = EcranCourant()
+        var ordre = OrdreDesSurcouches()
+        ordre.demander(.gratification, sur: libre)
+        ordre.demander(.decouverteWidgets, sur: libre)
+        XCTAssertEqual(ordre.active, .gratification)
+        ordre.retirer(.gratification, sur: libre)
+        XCTAssertEqual(ordre.active, .decouverteWidgets)
+        ordre.modaleApparue(.decouverteWidgets)
+        ordre.refermer(.decouverteWidgets)
+        ordre.retirer(.decouverteWidgets, sur: libre)
+        XCTAssertNil(ordre.active)
     }
 
     func testRienNeSOuvreHorsDuPremierPlan() {

@@ -17,57 +17,7 @@ struct PlanPhotoRepas: View {
     }
 }
 
-// MARK: - L'idée de repas du Plan
-
-/// La photo, le plat, et le détail qui compte. Toucher ouvre la recette.
-struct PlanCarteRepas: View {
-    let idee: IdeeJournal
-    let prevu: Bool
-    let hauteur: CGFloat
-    let ouvrir: () -> Void
-
-    private var texte: String { prevu ? "Prévu pour ton prochain repas." : idee.explicationPlan }
-
-    var body: some View {
-        Button {
-            HapticService.shared.selection()
-            ouvrir()
-        } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                PlanPhotoRepas(idee: idee, hauteur: hauteur)
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(idee.occasionPlan)
-                            .font(.dsSousTitreFort)
-                            .tracking(DSTracking.sousTitre)
-                            .foregroundStyle(Color.dsAccent)
-                        Text(idee.titrePlan)
-                            .dsPolice(24, .bold)
-                            .tracking(DSTracking.valeur24)
-                            .foregroundStyle(Color.dsTexte)
-                        Text(texte)
-                            .font(.dsSousTitre)
-                            .tracking(DSTracking.sousTitre)
-                            .foregroundStyle(Color.dsSecondaire)
-                    }
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    DSChevron()
-                }
-                .padding(.horizontal, DS.marge)
-                .padding(.vertical, DS.paddingCarte)
-            }
-            .verreCarte(rayon: Verre.rayonCarteFlottante)
-            .contentShape(RoundedRectangle(cornerRadius: Verre.rayonCarteFlottante, style: .continuous))
-        }
-        .buttonStyle(.dsPress)
-        .accessibilityLabel("\(idee.occasionPlan). \(idee.titrePlan). \(texte) Voir la recette")
-        .accessibilityIdentifier("plan.recette.\(idee.id)")
-    }
-}
-
-// MARK: - L'assiette ronde (Progrès)
+// MARK: - L'assiette ronde (Plan et Progrès)
 
 struct PlanCarteRecette: View {
     let idee: IdeeJournal
@@ -175,7 +125,6 @@ struct PlanCarteRecette: View {
 struct PlanFicheRecette: View {
     let idee: IdeeJournal
     private let compte: String
-    @AppStorage private var choix: String
     @EnvironmentObject private var dashboardVM: DashboardViewModel
     @Environment(\.dismiss) private var fermer
 
@@ -183,7 +132,6 @@ struct PlanFicheRecette: View {
         self.idee = idee
         let identifiant = AuthService.shared.cachedCurrentUserIdString ?? ""
         compte = identifiant
-        _choix = AppStorage(wrappedValue: "", PlanRepas.cle(compte: identifiant))
     }
 
     var body: some View {
@@ -215,14 +163,6 @@ struct PlanFicheRecette: View {
             .padding(.top, DS.paddingCarte)
             .padding(.bottom, DS.paddingCarte)
             .containerRelativeFrame(.horizontal, alignment: .leading)
-        }
-        .safeAreaInset(edge: .bottom) {
-            if disponible {
-                PlanBoutonRepas(idee: idee, compte: compte, choix: $choix, dansFiche: true)
-                    .padding(.horizontal, DS.marge)
-                    .padding(.vertical, DS.interCarte)
-                    .background { VerreFeuilleFond() }
-            }
         }
         .verreFeuille()
     }
@@ -263,7 +203,8 @@ struct PlanFicheRecette: View {
     private var disponible: Bool {
         let profil = PlanRepas.profil(dashboardVM.profile)
         return !compte.isEmpty && compte == AuthService.shared.cachedCurrentUserIdString
-            && dashboardVM.bilanComplete && IdeeJournal.suggestionsAutorisees(profil)
+            && dashboardVM.bilanComplete && dashboardVM.analysisV2?.etude?.avis == nil
+            && IdeeJournal.suggestionsAutorisees(profil)
             && GardeFousAliments.compatible(idee.compositionPlan, profil: profil)
     }
 
@@ -275,62 +216,5 @@ struct PlanFicheRecette: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(DS.paddingCarte)
         .dsCard()
-    }
-}
-
-struct PlanBoutonRepas: View {
-    let idee: IdeeJournal
-    let compte: String
-    @Binding var choix: String
-    let dansFiche: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduire
-
-    private var prevu: Bool { choix == idee.id }
-    private var titre: String {
-        if prevu { return dansFiche ? "Prévu dans mon plan" : "Repas prévu" }
-        if !choix.isEmpty { return "Remplacer le repas prévu" }
-        return dansFiche ? "Garder dans mon plan" : "Prévoir ce repas"
-    }
-
-    /// L'action d'un onglet est à l'encre, celle d'une feuille en verre orange ;
-    /// vert : c'est prévu.
-    @ViewBuilder
-    private var fond: some View {
-        if prevu {
-            Capsule(style: .continuous).fill(Color.dsCouvertTexte)
-        } else if dansFiche {
-            Color.clear.verrePrincipal()
-        } else {
-            Capsule(style: .continuous).fill(Color.dsEncre)
-        }
-    }
-
-    var body: some View {
-        Button {
-            guard !compte.isEmpty, compte == AuthService.shared.cachedCurrentUserIdString else { return }
-            if prevu { HapticService.shared.selection() } else { HapticService.shared.success() }
-            withAnimation(reduire ? nil : .kiwiVif) { choix = prevu ? "" : idee.id }
-        } label: {
-            DSLigneOuColonne(espacement: 8) {
-                Label(titre, systemImage: prevu ? "checkmark" : "plus")
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if prevu {
-                    Text("Retirer").font(.dsLegendeMoyenne)
-                } else {
-                    Image(systemName: "arrow.right").accessibilityHidden(true)
-                }
-            }
-            .font(.dsSousTitreFort)
-            .foregroundStyle(Color.dsCarte)
-            .padding(.vertical, 10)
-            .padding(.horizontal, DS.paddingCarte)
-            .frame(maxWidth: .infinity, minHeight: DS.hauteurBouton)
-            .background { fond }
-        }
-        .buttonStyle(.dsPress)
-        .accessibilityIdentifier("plan.prevoir")
-        .accessibilityLabel(prevu ? "Retirer \(idee.titrePlan) de mon plan" : "\(titre). \(idee.titrePlan)")
-        .accessibilityHint("Ce choix ne modifie pas les repas notés dans le journal.")
     }
 }

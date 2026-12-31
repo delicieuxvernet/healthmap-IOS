@@ -283,6 +283,7 @@ struct MainTabView: View {
     /// `PushNotificationService.pendingRoute` when the app is launched or
     /// resumed from a notification tap (see `consumePendingRoute`).
     @State private var selectedTab: Tab = .journal
+    @State private var demandeRituel = false
 
     /// Onglets déjà montés. Au lancement, seul le Journal (l'accueil) l'est : les
     /// quatre autres se montaient aussi, et chacun lançait ses chargements
@@ -497,7 +498,7 @@ struct MainTabView: View {
         case .plan:
             RecommendationsView().environmentObject(dashboardVM)
         case .complements:
-            SupplementsView().environmentObject(dashboardVM)
+            SupplementsView(demandeRituel: $demandeRituel).environmentObject(dashboardVM)
         case .reglages:
             ReglagesView()
                 .environmentObject(dashboardVM)
@@ -848,6 +849,8 @@ struct MainTabView: View {
     private var interfaceEtFile: some View {
         mainInterfaceComplete
             .background { VeilleurDeSaisie(activite: activiteJournal, onChange: rafraichirLaFile) }
+            .modifier(InvitationWidgets(file: file, ecran: ecranCourant,
+                                        sortie: { modaleSortie(.decouverteWidgets) }))
             .onChange(of: file.active) { _, active in
                 if active == .tutoriel { donnerLaMainAuTutoriel() }
             }
@@ -1054,6 +1057,7 @@ struct MainTabView: View {
               let lien = RouteurWidgets.partage.prendre() else { return }
         apresAvoirReferme {
             let versComplements = (lien == LienKiwio.complements)
+            if versComplements { demandeRituel = true }
             selectedTab = versComplements ? Tab.complements : Tab.journal
             guard !versComplements, lien != LienKiwio.journal else { return }
             // Au tour suivant : l'onglet a changé.
@@ -1341,7 +1345,7 @@ struct MainTabView: View {
             selectedTab = .plan
         case .complements:
             selectedTab = .complements
-            NotificationCenter.default.post(name: .kiwioAfficherRituel, object: nil)
+            demandeRituel = true
         case .profile:
             selectedTab = .reglages
         case .paywall:

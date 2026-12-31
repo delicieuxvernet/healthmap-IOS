@@ -5,11 +5,9 @@ import SwiftUI
 // Refonte 2.2.0 (26 décembre 2026). La page se lit de haut en bas, sans
 // sélecteur : une seule réponse par section.
 //
-//   1. mon rituel du jour (`MonRituelView`) : ce que je prends, à cocher d'un
-//      toucher, ou sa création guidée ;
-//   2. suggéré par ton bilan : une tuile par apport à renforcer, avec sa raison ;
-//   3. côté assiette : les aliments des mêmes apports, et une idée de repas ;
-//   4. le guide des marques et les produits gardés.
+//   1. suggestions et raisons issues du bilan
+//   2. comparateur indépendant et accès au rituel
+//   3. alternatives alimentaires et guide des marques.
 //
 // Les tuiles partent des APPORTS DU BILAN, jamais d'une liste de produits figée :
 // si un apport disparaît du bilan, sa tuile disparaît. Toute la profondeur
@@ -23,6 +21,14 @@ import SwiftUI
 // Sources : `SupplementEngine` (produits, prix, interactions) et le bilan v2
 // déjà chargé (`AIAnalysisV2`). Aucun appel réseau ici.
 struct SupplementsView: View {
+    @Binding var demandeRituel: Bool
+    @State private var rituelOuvert = false
+    @State private var defilementRituel: Int?
+
+    init(demandeRituel: Binding<Bool> = .constant(false)) {
+        _demandeRituel = demandeRituel
+    }
+
     @EnvironmentObject var dashboardVM: DashboardViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -36,9 +42,6 @@ struct SupplementsView: View {
 
     /// Feuille « Ma sélection » (qualité des formes + cases à cocher).
     @State private var showSelection = false
-    /// Amorçage fait une seule fois quand les chaînes arrivent : panier
-    /// pré-rempli avec le plan proposé (la recommandation EST le plan par défaut).
-    @State private var defaultsSeeded = false
     /// Idée de repas ouverte depuis « Côté assiette ».
     @State private var recette: IdeeJournal?
     @State private var toutesLesMarques = false
@@ -170,26 +173,13 @@ struct SupplementsView: View {
         // Le moteur de compléments tourne une fois par rendu, pas une fois par
         // section.
         let enChaine = dashboardVM.bilanComplete ? chains : []
-        let signature = enChaine.map(\.id).joined(separator: "|")
         return NavigationStack {
             ZStack {
                 DSPageBackground()
                 contenuOnglet(enChaine)
             }
             .kiwiTabBarBottomInset()
-            .onAppear {
-                choix.actualiser()
-                seedDefaults(enChaine)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .kiwioAfficherRituel)) { _ in
-                racine += 1
-                toutesLesMarques = false
-                produitsGardes = false
-                fiche = nil
-                recette = nil
-                showSelection = false
-            }
-            .onChange(of: signature) { _, _ in seedDefaults(enChaine) }
+            .onAppear { choix.actualiser() }
             .navigationTitle("Compléments")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
@@ -206,38 +196,58 @@ struct SupplementsView: View {
                 .id(contexte.voie)
             }
             .sheet(item: $recette) { PlanFicheRecette(idee: $0) }
-            .sheet(isPresented: $showSelection) { feuilleSelection(chiffrables(enChaine)) }
+            .sheet(isPresented: $showSelection) { feuilleSelection(chiffrables(tuiles(enChaine).map(\.chain))) }
         }
         .id(racine)
+        .onChange(of: demandeRituel, initial: true) { _, demande in
+            guard demande else { return }
+            demandeRituel = false
+            toutesLesMarques = false
+            produitsGardes = false
+            fiche = nil
+            recette = nil
+            showSelection = false
+            rituelOuvert = true
+            racine += 1
+            defilementRituel = racine
+        }
     }
 
     private func contenuOnglet(_ enChaine: [ComplementChain]) -> some View {
         let items = tuiles(enChaine)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                DSLargeTitle(titre: "Compléments")
-                    .kiwiEntrance(0)
-                MonRituelView()
-                    .padding(.top, 16)
-                    .kiwiEntrance(1)
+        return ScrollViewReader { lecteur in
+            ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    DSLargeTitle(titre: "Compléments")
                     suggestions(enChaine, items: items)
-                }
-                .kiwiEntrance(2)
-                VStack(alignment: .leading, spacing: 0) {
+                    if !items.isEmpty {
+                        Button { toutesLesMarques = true } label: {
+                            LigneRituel(titre: "Comparer les références",
+                                        precision: "Guide des marques · Sans commission",
+                                        image: "RituelFlacon")
+                        }
+                        .buttonStyle(.dsPress)
+                        .padding(.top, DS.interCarte)
+                    }
+                    accesRituel
+                        .padding(.top, DS.interCarte)
+                        .id("mon-rituel")
+                    mentions
                     coteAssiette(items)
-                }
-                .kiwiEntrance(3)
-                VStack(alignment: .leading, spacing: 0) {
                     guideDesMarques
                 }
-                .kiwiEntrance(4)
-                mentions
+                .padding(.horizontal, DS.marge)
+                .padding(.top, DS.hautTitreOnglet)
+                .padding(.bottom, DS.paddingCarte)
+                .containerRelativeFrame(.horizontal, alignment: .leading)
             }
-            .padding(.horizontal, DS.marge)
-            .padding(.top, DS.hautTitreOnglet)
-            .padding(.bottom, DS.paddingCarte)
-            .containerRelativeFrame(.horizontal, alignment: .leading)
+            .task(id: defilementRituel) {
+                guard let demande = defilementRituel else { return }
+                await Task.yield()
+                guard !Task.isCancelled, defilementRituel == demande else { return }
+                lecteur.scrollTo("mon-rituel", anchor: .top)
+                defilementRituel = nil
+            }
         }
         .scrollIndicators(.hidden)
         .background(alignment: .topTrailing) {
@@ -247,16 +257,33 @@ struct SupplementsView: View {
         }
     }
 
+    private var accesRituel: some View {
+        VStack(spacing: DS.interCarte) {
+            Button {
+                HapticService.shared.selection()
+                withAnimation(reduceMotion ? nil : .kiwiSnap) { rituelOuvert.toggle() }
+            } label: {
+                LigneRituel(titre: "Mon rituel", precision: "Suivre ce que je prends déjà",
+                            symbole: "clock", fin: rituelOuvert ? "chevron.up" : "chevron.down")
+                    .background(Color.dsAccentPale, in: RoundedRectangle(cornerRadius: DS.rayonCarte))
+            }
+            .buttonStyle(.dsPress)
+            .accessibilityValue(rituelOuvert ? "Ouvert" : "Fermé")
+            .accessibilityIdentifier("complements.rituel")
+            if rituelOuvert { MonRituelView() }
+        }
+    }
+
     // MARK: - Suggéré par ton bilan
 
     @ViewBuilder
     private func suggestions(_ enChaine: [ComplementChain], items: [Tuile]) -> some View {
-        DSSectionHeader(titre: "Suggéré par ton bilan")
+        DSSectionHeader(titre: "Selon ton bilan")
         if !dashboardVM.bilanComplete {
             ComplementsTeaserCard { dashboardVM.demarrerBilan() }
         } else if !items.isEmpty {
             mosaique(items)
-            piedDesSuggestions(enChaine)
+            piedDesSuggestions(enChaine.filter { chaine in items.contains { $0.id == chaine.id } })
         } else if dashboardVM.isLoadingAnalysis {
             squeletteMosaique
         } else if dashboardVM.statuts.isEmpty && hasAISchedule {
@@ -269,12 +296,6 @@ struct SupplementsView: View {
     /// Sous les tuiles : ce qu'on y trouve en les touchant, puis le budget.
     @ViewBuilder
     private func piedDesSuggestions(_ enChaine: [ComplementChain]) -> some View {
-        Text("Touche un apport pour voir pourquoi, et comment le renforcer.")
-            .font(.dsLegende)
-            .tracking(DSTracking.legende)
-            .foregroundStyle(Color.dsSecondaire)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 12)
         let chiffrees = chiffrables(enChaine)
         if !chiffrees.isEmpty {
             let budget = panier(chiffrees)
@@ -316,7 +337,7 @@ struct SupplementsView: View {
                         .foregroundStyle(Color.dsTexte)
                     Text(actualisable
                          ? "Si tu viens de répondre au questionnaire, actualise ton bilan."
-                         : "Ton bilan n'en propose pas en ce moment. Ceux que tu prends déjà se notent plus haut, dans ton rituel.")
+                         : "Ton bilan n'en propose pas en ce moment. Ceux que tu prends déjà se notent dans ton rituel.")
                         .font(.dsSousTitre)
                         .tracking(DSTracking.sousTitre)
                         .foregroundStyle(Color.dsSecondaire)
@@ -464,19 +485,36 @@ struct SupplementsView: View {
     }
 
     private func heros(_ item: Tuile) -> some View {
-        TuileApportHero(
-            nom: item.chain.nom,
-            symbole: item.chain.symbol,
-            couleur: item.chain.tint,
-            // La raison en une phrase, la même que dans la fiche.
-            statutLigne: LectureApport.verdict(id: item.id, nom: item.chain.nom, detail: item.detail),
-            parts: item.detail.parts,
-            score: item.detail.score,
-            lignes: lignesHeros(item),
-            // Un apport estimé montre ses sources, pas un calcul en points.
-            cta: item.detail.estimation != nil || item.detail.contributions.isEmpty ? "Voir la fiche" : "Voir le calcul",
-            cadence: .ongletArrivee
-        ) { ouvrir(item) }
+        let nom = item.chain.nom
+        let image = NutrientID(rawValue: item.id).map { GuideMarques.image($0) } ?? "RituelFlacon"
+        let appel = item.id == NutrientID.vitB12.rawValue ? "Pourquoi la B12 ?" : "Pourquoi cet apport ?"
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("À vérifier avec un professionnel")
+                        .font(.dsLegendeMoyenne)
+                        .foregroundStyle(Color.dsAccent)
+                    Text(nom)
+                        .dsPolice(24, .bold)
+                        .foregroundStyle(Color.dsTexte)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(LectureApport.verdict(id: item.id, nom: nom, detail: item.detail))
+                        .font(.dsSousTitre)
+                        .foregroundStyle(Color.dsTexte)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(image)
+                    .resizable().scaledToFit().frame(width: 68, height: 92)
+                    .rotationEffect(.degrees(9))
+                    .shadow(color: Color.dsEncre.opacity(0.13), radius: 5, y: 7)
+                    .accessibilityHidden(true)
+            }
+            DSBarreEncre(titre: appel) { ouvrir(item) }
+                .accessibilityIdentifier("complements.pourquoi")
+        }
+        .padding(DS.paddingCarte)
+        .dsCard()
     }
 
     private func tuile(_ item: Tuile, enLigne: Bool = false) -> some View {
@@ -522,31 +560,9 @@ struct SupplementsView: View {
         return UIImage(named: asset) == nil ? nil : asset
     }
 
-    /// Les trois freins les plus lourds, puis le premier appui : au-delà, la
-    /// carte deviendrait la fiche. Le compte exact reste dans la ligne de statut.
-    /// Un apport estimé n'a que des sources : on en montre jusqu'à trois, aux
-    /// couleurs de l'anneau. « 2 sources » avec une seule ligne « +16 » sous un
-    /// anneau à 29 ne tombait pas juste (Arthur, 14 oct. 2026).
-    private func lignesHeros(_ item: Tuile) -> [LigneCauseTuile] {
-        if item.detail.estimation != nil {
-            return item.detail.appuis.prefix(3).enumerated().map { rang, source in
-                LigneCauseTuile(id: source.id, libelle: source.libelle, delta: source.delta,
-                                teinte: AnneauTeintes.source(rang: rang, couleur: item.chain.tint))
-            }
-        }
-        let freins = item.detail.freins.prefix(3).enumerated().map { rang, frein in
-            LigneCauseTuile(id: frein.id, libelle: frein.libelle, delta: frein.delta, teinte: AnneauTeintes.cause(rang: rang))
-        }
-        let appuis = item.detail.appuis.prefix(1).map { appui in
-            LigneCauseTuile(id: appui.id, libelle: appui.libelle, delta: appui.delta, teinte: item.chain.tint)
-        }
-        return freins + appuis
-    }
-
     // MARK: - La fiche (contexte assemblé depuis les sources existantes)
 
     private func ouvrir(_ item: Tuile, parAssiette: Bool = false) {
-        HapticService.shared.selection()
         fiche = contexte(for: item, enAssiette: parAssiette)
     }
 
@@ -729,15 +745,6 @@ struct SupplementsView: View {
     }
 
     // MARK: - Actions
-
-    /// Une seule fois, quand les chaînes existent : panier pré-rempli avec
-    /// tous les produits recommandés (le total affiché répond d'emblée à
-    /// « combien ça me coûte ? » ; décocher retire).
-    private func seedDefaults(_ enChaine: [ComplementChain]) {
-        guard !defaultsSeeded, !enChaine.isEmpty else { return }
-        defaultsSeeded = true
-        taken = Set(chiffrables(enChaine).map(\.id))
-    }
 
     private func toggleCart(_ id: String) {
         HapticService.shared.selection()

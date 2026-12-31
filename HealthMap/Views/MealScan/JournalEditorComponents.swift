@@ -70,6 +70,10 @@ struct PortionSheet: View {
     }
 
     let mode: Mode
+    private let repere: RepereAliment?
+    private let autrePesee: ((String) -> Void)?
+    @State private var saisie: String?
+    @State private var avantSaisie = 0.0
     /// add : persiste, renvoie false si l'écriture a échoué (le sheet reste).
     var onAdd: ((Double) async -> Bool)? = nil
     /// edit : persiste la nouvelle quantité.
@@ -108,7 +112,11 @@ struct PortionSheet: View {
          onSave: ((Double) -> Void)? = nil,
          onDelete: (() -> Void)? = nil,
          favori: Binding<Bool>? = nil,
-         grammesProposes: Double? = nil) {
+         grammesProposes: Double? = nil,
+         repere: RepereAliment? = nil,
+         autrePesee: ((String) -> Void)? = nil) {
+        self.repere = repere
+        self.autrePesee = autrePesee
         self.mode = mode
         self.onAdd = onAdd
         self.onSave = onSave
@@ -150,6 +158,7 @@ struct PortionSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     header
+                    if case .add(let detail, _) = mode { illustration(detail) }
 
                     switch mode {
                     case .info(let row):
@@ -161,7 +170,6 @@ struct PortionSheet: View {
                                 .kiwiEntrance(1)
                         } else {
                             editorControls
-                                .kiwiEntrance(1)
                             if ProduitSec.estCompteSec(nom: detail.name,
                                                        source: detail.id.hasPrefix("off:") ? "off" : detail.source,
                                                        kcal100g: detail.kcal100g) {
@@ -181,13 +189,13 @@ struct PortionSheet: View {
                         }
                     case .edit:
                         editorControls
-                            .kiwiEntrance(1)
                     }
                 }
                 .padding(.horizontal, DS.marge)
                 .padding(.top, 20)
                 .padding(.bottom, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .containerRelativeFrame(.horizontal, alignment: .leading)
+                .disabled(isWorking)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
@@ -201,11 +209,37 @@ struct PortionSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.bottom, 6)
                 }
-                actions
+                if grammesActifs {
+                    HStack {
+                        Button("Annuler") {
+                            grams = avantSaisie
+                            saisie = nil
+                            grammesActifs = false
+                        }
+                        .frame(minHeight: DS.cibleTactile)
+                        Spacer()
+                        Button("Terminé") { grammesActifs = false }
+                            .frame(minHeight: DS.cibleTactile)
+                            .disabled(saisieInvalide)
+                    }
+                    .font(.dsHeadline)
+                    .foregroundStyle(Color.dsAccent)
+                } else {
+                    actions
+                }
             }
             .padding(.horizontal, DS.marge)
             .padding(.top, 6)
             .padding(.bottom, 10)
+        }
+        .interactiveDismissDisabled(isWorking)
+        .onChange(of: grammesActifs) { _, actif in
+            if actif {
+                avantSaisie = grams
+            } else {
+                if saisieInvalide { grams = avantSaisie }
+                saisie = nil
+            }
         }
         .verreFeuille()
     }
@@ -214,20 +248,55 @@ struct PortionSheet: View {
 
     @ViewBuilder
     private var header: some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(titleText)
-                    .font(.dsTitreInline)
-                    .tracking(DSTracking.corps)
-                    .foregroundStyle(Color.dsTexte)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(subtitleText)
-                    .font(.dsLegende)
-                    .foregroundStyle(Color.dsSecondaire)
-                    .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 8) {
+            if case .add = mode {
+                if autrePesee != nil {
+                    Button { dismiss() } label: {
+                        Label("Recherche", systemImage: "chevron.left")
+                            .font(.dsSousTitreFort)
+                            .foregroundStyle(Color.dsAccent)
+                            .frame(minHeight: DS.cibleTactile)
+                    }
+                    .buttonStyle(.dsPress)
+                }
+                Spacer()
+            } else {
+                nomEtSource
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            DSCloseButton { dismiss() }
+        }
+    }
+
+    private var nomEtSource: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(titleText).dsPolice(22, .bold)
+                .foregroundStyle(Color.dsTexte)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(subtitleText).font(.dsLegende)
+                .foregroundStyle(Color.dsSecondaire)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func illustration(_ detail: MealJournalService.FoodDetail) -> some View {
+        let marque = detail.source == "off" || detail.id.hasPrefix("off:")
+        let icone = repere ?? RechercheVisuelle.repere(source: detail.source, image: nil,
+                                                       nom: detail.name, groupe: nil, sousGroupe: nil)
+        return DSLigneOuColonne(espacement: 8) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Ta portion").font(.dsLegendeMoyenne).foregroundStyle(Color.dsAccent)
+                nomEtSource
+            }
+            VisuelPortion(photo: marque ? nil : PhotoPortion.nom(pour: detail.name), repere: icone, cote: 126)
+                .padding(.vertical, -12)
+        }
+        .padding(DS.paddingCarte)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.dsAccentPale.opacity(0.65), in: RoundedRectangle(cornerRadius: DS.rayonCarte))
+    }
+
+    @ViewBuilder private var etoile: some View {
             if let favori {
                 Button {
                     HapticService.shared.selection()
@@ -242,8 +311,6 @@ struct PortionSheet: View {
                 .buttonStyle(.dsPress)
                 .accessibilityLabel(favori.wrappedValue ? "Retirer des favoris" : "Ajouter aux favoris")
             }
-            DSCloseButton { dismiss() }
-        }
     }
 
     private var titleText: String {
@@ -280,31 +347,50 @@ struct PortionSheet: View {
 
     private var editorControls: some View {
         VStack(spacing: 12) {
-            // Sous le nom, les unités de l'aliment, « g » en dernier. Changer
-            // d'unité garde le nombre et recalcule les grammes.
-            if !unites.isEmpty {
-                PastillesUnites(unites: unites, active: unite) { choisirUnite($0) }
-            }
-
-            // Le résultat d'abord, en grand ; les réglages dessous, sous le pouce.
-            VStack(spacing: 12) {
-                apercu
-
-                Rectangle()
-                    .fill(Color.dsSeparateur)
-                    .frame(height: 0.5)
-                    .accessibilityHidden(true)
-
-                if let unite {
-                    controlesUnite(unite)
-                } else {
-                    controlesGrammes
+            HStack {
+                Text("Quantité").font(.dsSousTitreFort).foregroundStyle(Color.dsTexte)
+                Spacer()
+                if case .add(let detail, _) = mode, let pesee = PortionJournal.Pesee(detail: detail) {
+                    if let autrePesee {
+                        Button {
+                            dismiss()
+                            autrePesee(pesee.recherche)
+                        } label: {
+                            Label(pesee.crue ? "Poids cru" : "Poids cuit", systemImage: "arrow.triangle.2.circlepath")
+                                .frame(minHeight: DS.cibleTactile)
+                        }
+                        .accessibilityHint("Rechercher \(pesee.recherche)")
+                    } else {
+                        Text(pesee.crue ? "Poids cru" : "Poids cuit")
+                    }
+                }
+                if unite != nil {
+                    Button {
+                        unite = nil
+                        grammesActifs = true
+                    } label: {
+                        Label("\(UnitPortionCatalog.formater(grams)) g", systemImage: "pencil")
+                            .frame(minHeight: DS.cibleTactile)
+                    }
+                    .accessibilityLabel("Saisir le poids en grammes")
                 }
             }
-            .padding(.horizontal, DS.paddingCarte)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity)
-            .dsCard()
+            .font(.dsSousTitreFort)
+            .foregroundStyle(Color.dsAccent)
+            if let unite {
+                controlesUnite(unite)
+            } else {
+                controlesGrammes
+            }
+            if !unites.isEmpty && !grammesActifs {
+                PastillesUnites(unites: unites, active: unite) { choisirUnite($0) }
+            }
+            if saisieInvalide {
+                Text("Entre un poids de 0,1 à 1 500 g, avec une décimale au maximum.")
+                    .font(.dsSousTitre).foregroundStyle(Color.dsAccent)
+            } else {
+                apercu.padding(.vertical, 12).dsCard()
+            }
         }
     }
 
@@ -339,11 +425,12 @@ struct PortionSheet: View {
     private var apercu: some View {
         let valeurs = scaled
         return VStack(spacing: 8) {
-            DSGrandChiffre(valeur: DS.entier(valeurs.kcal), unite: "kcal", taille: 40)
+            Text("\(valeurs.kcal) kcal").font(Font.dsHeadline.monospacedDigit()).foregroundStyle(Color.dsTexte)
+                .contentTransition(reduceMotion ? .identity : .numericText())
             macroPuces(p: valeurs.p, c: valeurs.c, f: valeurs.f)
         }
         .frame(maxWidth: .infinity)
-        .animation(reduceMotion ? nil : Animation.kiwiCompteur, value: grams)
+        .animation(reduceMotion ? nil : Animation.kiwiSnap, value: grams)
     }
 
     // MARK: Saisie en unités (« 1 œuf », « 2 tranches »)
@@ -372,8 +459,8 @@ struct PortionSheet: View {
             HStack(spacing: Theme.spacingMD) {
                 stepUnite("minus", unite: unite, delta: -1)
                 VStack(spacing: 2) {
-                    Text(unite.libelle(nombre: nombre(unite)))
-                        .dsPolice(24, .bold, design: .rounded)
+                    Text(PortionJournal.libelle(grammes: grams, unite: unite, taille: taille))
+                        .dsPolice(29, .bold, design: .rounded)
                         .tracking(-0.8)
                         .foregroundStyle(Color.dsTexte)
                         .lineLimit(1)
@@ -391,6 +478,15 @@ struct PortionSheet: View {
                 stepUnite("plus", unite: unite, delta: 1)
             }
             .frame(maxWidth: .infinity)
+            if unite.tailles.isEmpty && unite.grammes >= 40 && unite.grammes <= 1000 {
+                HStack(spacing: 6) {
+                    ForEach([0.5, 1, 1.5], id: \.self) { part in
+                        let g = Self.auDixieme(unite.grammes * part)
+                        pill("\(UnitPortionCatalog.formater(part)) ×", sous: "\(UnitPortionCatalog.formater(g)) g",
+                             choisie: grams == g) { grams = g }
+                    }
+                }
+            }
         }
     }
 
@@ -424,6 +520,7 @@ struct PortionSheet: View {
             return
         }
         HapticService.shared.selection()
+        if grammesActifs { saisie = UnitPortionCatalog.formater(bornee) }
         grams = bornee
     }
 
@@ -431,18 +528,19 @@ struct PortionSheet: View {
 
     private var controlesGrammes: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 8) {
-                presetPill("Petite", 80)
-                presetPill("Moyenne", 150)
-                presetPill("Grande", 250)
+            if !grammesActifs {
+                HStack(spacing: 8) {
+                    presetPill("Petite", 80)
+                    presetPill("Moyenne", 150)
+                    presetPill("Grande", 250)
+                }
             }
-
             HStack(spacing: Theme.spacingMD) {
                 stepButton("minus", delta: -10)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     // Champ en verre clair ; le liseré vert dit « ça se touche ».
                     TextField("0", text: gramsBinding)
-                        .keyboardType(.numberPad)
+                        .keyboardType(.decimalPad)
                         .focused($grammesActifs)
                         .multilineTextAlignment(.center)
                         .font(.system(size: 24, weight: .bold, design: .rounded).monospacedDigit())
@@ -460,21 +558,6 @@ struct PortionSheet: View {
                 }
                 .kiwiSecousse(butee.secousses)
                 stepButton("plus", delta: 10)
-                // Le pavé numérique n'a pas de touche pour se refermer.
-                if grammesActifs {
-                    Button {
-                        HapticService.shared.lightTap()
-                        grammesActifs = false
-                    } label: {
-                        Text("OK")
-                            .font(.dsSousTitreFort)
-                            .foregroundStyle(Color.dsAccent)
-                            .frame(minWidth: DS.cibleTactile, minHeight: DS.cibleTactile)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Fermer le clavier")
-                }
             }
             .frame(maxWidth: .infinity)
         }
@@ -496,12 +579,12 @@ struct PortionSheet: View {
             VStack(spacing: 2) {
                 Text(label)
                     .font(.system(.footnote, design: .default).weight(.semibold))
-                    .foregroundStyle(choisie ? Color.teinteKiwiTexte : Color.dsTexte)
+                    .foregroundStyle(choisie ? Color.dsAccent : Color.dsTexte)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Text(sous)
                     .font(.system(.caption, design: .default).monospacedDigit())
-                    .foregroundStyle(choisie ? Color.teinteKiwiTexte : Color.dsSecondaire)
+                    .foregroundStyle(choisie ? Color.dsAccent : Color.dsSecondaire)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, minHeight: DS.cibleTactile)
@@ -531,10 +614,18 @@ struct PortionSheet: View {
             .contentShape(Circle())
     }
 
+    private var saisieInvalide: Bool {
+        guard let saisie else { return false }
+        return PortionJournal.grammes(saisie) == nil
+    }
+
     private var gramsBinding: Binding<String> {
         Binding(
-            get: { grams > 0 ? String(Int(grams.rounded())) : "" },
-            set: { grams = Double(min(1500, max(0, Int($0.filter(\.isNumber)) ?? 0))) }
+            get: { saisie ?? UnitPortionCatalog.formater(grams) },
+            set: { texte in
+                saisie = texte
+                if let valeur = PortionJournal.grammes(texte) { grams = valeur }
+            }
         )
     }
 
@@ -670,13 +761,19 @@ struct PortionSheet: View {
     /// L'action qui conclut la fiche : la même capsule que toutes les feuilles.
     private func primaryButton(_ title: String, enabled: Bool,
                                action: @escaping () async -> Void) -> some View {
-        DSCapsuleButton(titre: title, chargement: isWorking,
-                        hauteur: Verre.hauteurAction, brillance: enabled) {
-            Task { await action() }
+        HStack(spacing: 8) {
+            etoile.disabled(isWorking)
+            DSBarreEncre(titre: title, valeur: enabled ? "\(scaled.kcal) kcal" : nil,
+                         chargement: isWorking) {
+                Task { @MainActor in
+                    guard !isWorking else { return }
+                    await action()
+                }
+            }
+            .disabled(!enabled || saisieInvalide || isWorking)
+            .opacity(enabled ? 1 : 0.4)
+            .accessibilityIdentifier("portion.valider")
         }
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.4)
-        .accessibilityIdentifier("portion.valider")
     }
 
     /// Retirer : quand c'est la seule action de la fiche (`filled`), une
@@ -873,6 +970,7 @@ final class FoodSearchViewModel: ObservableObject {
 /// Ce que la fiche portion ouvre : l'aliment, et la quantité de la dernière
 /// fois quand on vient d'un récent ou d'un favori.
 private struct FicheAjout: Identifiable {
+    var repere: RepereAliment? = nil
     let detail: MealJournalService.FoodDetail
     let grammes: Double?
     var id: String { detail.id }
@@ -987,8 +1085,9 @@ struct FoodSearchSheet: View {
                              return ok
                          },
                          favori: favoriBinding(fiche),
-                         grammesProposes: fiche.grammes)
-            .presentationDetents([.height(500)])
+                         grammesProposes: fiche.grammes, repere: fiche.repere,
+                         autrePesee: { vm.query = $0 })
+            .presentationDetents([.height(630), .large])
             .presentationDragIndicator(.visible)
         }
     }
@@ -1348,14 +1447,14 @@ struct FoodSearchSheet: View {
     /// Tap sur la ligne → fiche portion (fiche déjà chargée d'avance, le plus souvent).
     private func openDetail(_ hit: MealJournalService.FoodHit) {
         habituels.retenir(hit)
-        ouvrirFiche(id: hit.id, grammes: nil)
+        ouvrirFiche(id: hit.id, grammes: nil, repere: hit.repere)
     }
 
     private func ouvrir(_ aliment: AlimentHabituel) {
-        ouvrirFiche(id: aliment.id, grammes: aliment.grammes)
+        ouvrirFiche(id: aliment.id, grammes: aliment.grammes, repere: aliment.hit.repere)
     }
 
-    private func ouvrirFiche(id: String, grammes: Double?) {
+    private func ouvrirFiche(id: String, grammes: Double?, repere: RepereAliment) {
         guard !enCours.contains(id) else { return }
         HapticService.shared.selection()
         enCours.insert(id)
@@ -1365,7 +1464,7 @@ struct FoodSearchSheet: View {
                 let detail = try await vm.fiche(id)
                 // Deux lignes touchées de suite : une seule fiche s'ouvre.
                 guard ficheOuverte == nil else { return }
-                ficheOuverte = FicheAjout(detail: detail, grammes: grammes)
+                ficheOuverte = FicheAjout(repere: repere, detail: detail, grammes: grammes)
             } catch {
                 direQueCaARate("Cet aliment ne s'ouvre pas. Vérifie ta connexion, puis réessaie.")
                 AppLogger.database.warning("get_food failed: \(error.localizedDescription, privacy: .public)")
