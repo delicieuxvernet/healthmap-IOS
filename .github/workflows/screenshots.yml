@@ -164,6 +164,8 @@ jobs:
           if [ -n "$SEULEMENT" ]; then
             FILTRE=(-only-testing:"HealthMapUITests/ScreenshotsUITests/$SEULEMENT")
           fi
+          # Garder le statut de Xcode. Les étapes always() ci-dessous
+          # récupèrent les captures et le résultat même après un échec.
           xcodebuild test \
             -project HealthMap.xcodeproj \
             -scheme HealthMapScreenshots \
@@ -172,7 +174,7 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/Screenshots.xcresult" \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 600 \
-            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO || echo "::warning::Des tests UI ont échoué, les captures disponibles sont tout de même publiées"
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
 
       - name: Extract screenshots from xcresult
         if: always()
