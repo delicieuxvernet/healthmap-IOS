@@ -13,7 +13,7 @@ module OffresJanvier
       end_date: "2027-01-31", limit: 100 },
     { key: "amis", name: "Kiwio Janvier 2027 - France - Amis 3 mois",
       mode: "FREE_TRIAL", duration: "THREE_MONTHS", renew: false,
-      end_date: "2027-04-01", limit: 10 }
+      end_date: "2027-04-01", limit: 500 }
   ].freeze
 
   def guard(ok, message)
@@ -145,6 +145,7 @@ module OffresJanvier
     guard(price && amount.to_f == 15.0 && territory_of(price) == "FRA", "prix 15 EUR absent")
     puts "VERIF promotion France 15 EUR"
     PACKS.each do |pack|
+      next if @create && pack[:key] != "amis"
       id = ensure_offer(sub, pack, price)
       verify_offer(id, pack, price)
       if @create
@@ -157,6 +158,6 @@ module OffresJanvier
       end
     end
     regular_price(sub)
-    puts "VERIF paramètres des deux offres conformes"
+    puts(@create ? "VERIF offre gratuite conforme" : "VERIF paramètres des deux offres conformes")
   end
 end
