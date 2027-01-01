@@ -358,6 +358,13 @@ abort_with("apps", code, body) unless code == 200 && body["data"]&.any?
 app_id = body["data"][0]["id"]
 puts "App #{BUNDLE_ID} -> #{app_id} | MODE=#{MODE}"
 
+if ENV["CAMPAGNE"] == "JANVIER_2027" || (MODE == "offers" && ENV["GITHUB_REF_NAME"] == "codex/kiwio-codes-janvier")
+  abort "Campagne absente" unless ENV["CAMPAGNE"] == "JANVIER_2027"
+  require_relative "offres_janvier"
+  OffresJanvier.run(app_id)
+  exit 0
+end
+
 if ENV["FICHE_220"] == "1008"
   require_relative "fiche_220"
   Fiche220.run(app_id)
