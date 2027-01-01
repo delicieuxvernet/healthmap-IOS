@@ -2,11 +2,11 @@ import XCTest
 import ImageIO
 @testable import HealthMap
 
-// MARK: - Le signe Kiwio (maquette « Identité · un seul logo, partout »)
+// MARK: - Le signe Kiwio et l’icône « Au sol »
 //
 // Le signe est dessiné en SwiftUI à partir du SVG source : ces tests le tiennent
-// point par point (palette, disques, douze graines), vérifient que l'icône et
-// l'image de lancement du dépôt sont bien celles du signe, et que le loader
+// point par point (palette, disques, douze graines), vérifient l’icône de
+// l’oiseau et l’image de lancement du dépôt, et s’assurent que le loader
 // « pépins qui chargent » fait son tour en 1,8 s.
 
 final class KiwiSigneTests: XCTestCase {
@@ -121,19 +121,20 @@ final class KiwiSigneTests: XCTestCase {
             && abs(a.2 - (v & 0xFF)) <= tolerance
     }
 
-    /// Le disque conserve ses teintes de marque sur le fond abricot Aube.
-    func testLIconeEstLeSigneSurAbricot() throws {
+    /// Points à l’intérieur des aplats de la maquette « Au sol », hors des contours lissés.
+    func testLIconeMontreLOiseauEtLeFruitAuSolSurCreme() throws {
         let icone = try XCTUnwrap(image(catalogue.appendingPathComponent("AppIcon.appiconset/AppIcon.png")))
         XCTAssertEqual(icone.width, 1024)
         XCTAssertEqual(icone.height, 1024)
         XCTAssertTrue([.none, .noneSkipLast, .noneSkipFirst].contains(icone.alphaInfo),
                       "l'App Store refuse une icône avec transparence")
-        XCTAssertTrue(proche(pixel(icone, x: 8, y: 8), "FFA45C"), "fond abricot")
-        XCTAssertTrue(proche(pixel(icone, x: 880, y: 512), KiwiMarque.hexChair), "chair")
-        XCTAssertTrue(proche(pixel(icone, x: 915, y: 512), KiwiMarque.hexPeau), "peau")
-        XCTAssertTrue(proche(pixel(icone, x: 512, y: 512), KiwiMarque.hexCoeur), "cœur")
-        // Entre le cœur de rayon 145 et le halo de rayon 256.
-        XCTAssertTrue(proche(pixel(icone, x: 512 + 220, y: 512), KiwiMarque.hexHalo), "halo")
+        XCTAssertTrue(proche(pixel(icone, x: 8, y: 8), "FFF2D4"), "fond crème")
+        XCTAssertTrue(proche(pixel(icone, x: 444, y: 254), "083E34"), "plumage")
+        XCTAssertTrue(proche(pixel(icone, x: 305, y: 428), "087559"), "aile sans fruit")
+        XCTAssertTrue(proche(pixel(icone, x: 662, y: 406), "FFF4D9"), "œil")
+        XCTAssertTrue(proche(pixel(icone, x: 766, y: 553), "FF7A20"), "bec")
+        XCTAssertTrue(proche(pixel(icone, x: 700, y: 704), "AFED3B"), "chair du kiwi au sol")
+        XCTAssertTrue(proche(pixel(icone, x: 774, y: 793), "577334"), "peau du kiwi au sol")
     }
 
     /// L'écran de lancement statique affiche le signe, en trois résolutions.
