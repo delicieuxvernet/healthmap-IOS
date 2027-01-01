@@ -77,19 +77,28 @@ module Fiche220
     puts "FICHE fr-FR conforme, #{TEXTS.size + INFO.size} champs relus"
   end
 
-  def offer_summary
+  # Vérification en lecture seule. Ne journalise aucun code de remise existant.
+  def offer_summary(check_prices: false)
+    names = %w[KIWIO50 KIWIO20]
     get_all("/v1/apps/#{APP}/subscriptionGroups?limit=200").each do |g|
       get_all("/v1/subscriptionGroups/#{g['id']}/subscriptions?limit=50").each do |sub|
         next unless sub.dig("attributes","state") == "APPROVED"
+        if check_prices && sub.dig("attributes","productId") == "healthmap_annual"
+          points = get_all("/v1/subscriptions/#{sub['id']}/pricePoints?filter[territory]=FRA&limit=200&fields[subscriptionPricePoints]=customerPrice")
+          values = points.map { |p| p.dig("attributes","customerPrice").to_f }
+          [15, 24].each { |price| puts "OFFRE tarif annuel FRA #{price} EUR disponible=#{values.include?(price)}" }
+        end
         get_all("/v1/subscriptions/#{sub['id']}/offerCodes?limit=200").each do |offer|
           next unless offer.dig("attributes","active")
           a = offer["attributes"].slice("offerMode","duration","autoRenewEnabled","customerEligibilities")
           codes = get_all("/v1/subscriptionOfferCodes/#{offer['id']}/customCodes?limit=200")
+          codes.each { |i| names.delete(i.dig("attributes","customCode")) if i.dig("attributes","active") }
           a["lots"] = codes.select { |i| i.dig("attributes","active") }.map { |i| i["attributes"].slice("expirationDate","numberOfCodes") }
           puts "OFFRE #{sub.dig('attributes','productId')} #{JSON.generate(a)}"
         end
       end
     end
+    puts "OFFRE noms non utilisés sur les abonnements approuvés #{names.join(' ')}" if check_prices
   end
 
   def set_for(v)
@@ -234,6 +243,10 @@ module Fiche220
         i.dig("attributes","processingState") == "VALID" &&
         i.dig("relationships","preReleaseVersion","data","id") == train["id"] }
     check(b, "build 1008 non valide")
+    if MODE == "audit"
+      offer_summary(check_prices: true)
+      exit 0
+    end
     v = version
     case MODE
     when "new-version"
