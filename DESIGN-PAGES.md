@@ -14,21 +14,25 @@
 
 ---
 
-## ⭐⭐⭐ Identité : un seul logo, partout (maquette finale, 22 sept. 2026)
+## ⭐⭐⭐ Identité de l’icône et signe dans l’app
+
+> **Icône « Au sol »** (validée le 1er janvier 2027). L’oiseau vert au bec orange picore un kiwi
+> au sol, sur fond crème `#FFF2D4`. Le dessin source est dans `docs/agent/kiwio-au-sol.svg`.
+> Le signe des écrans et du chargement conserve le dessin décrit ci-dessous.
 
 > **Source** : `Kiwio - FINAL pour codage (standalone) (1).html` (Downloads), section « Identité ».
 > **Le signe** : la tranche de kiwi de face, version 2 validée : peau `#2F5A16` · chair
 > `#5DA838` · halo `#9FD46F` · cœur `#EAF3DE` · 12 graines. Aplats nets, aucun dégradé. Dessiné
 > en SwiftUI à partir du SVG source (`Views/Shared/KiwiSigne.swift`, géométrie sur 100 tenue point
 > par point par `KiwiSigneTests`) : variantes **standard** (peau qui cerne), **sur-vert** (sur fond
-> vert kiwi, la peau disparaît : l'icône), **mono** (disque d'une encre, cœur et graines évidés).
+> vert kiwi, la peau disparaît), **mono** (disque d'une encre, cœur et graines évidés).
 > **Il remplace TOUS les dessins d'avant** : `KiwiContourMark` (le kiwi au trait), `MascotView` (la
 > mascotte souriante) et `KiwiWalkerView` (le kiwi qui marche) sont **supprimés**, avec les couleurs
 > `mascot*` ; la feuille du centre de la page de garde et le kiwi 3D de l'écran de connexion aussi.
 >
 > | Emploi | Composant | Où |
 > |---|---|---|
-> | Icône Apple | `AppIcon.png`, variante sur-vert, 1024 opaque | le springboard |
+> | Icône Apple | `AppIcon.png`, oiseau « Au sol », 1024 × 1024 opaque | écran d’accueil et App Store |
 > | Écran de chargement | `LaunchScreenView` : signe 72 pt au centre EXACT de l'écran + « Kiwio » 22 pt dessous, sur le fond de verre teinte kiwi (`VerreFond(teinte: .kiwi)`) | au lancement |
 > | Lancement statique | `Info.plist` `UILaunchScreen` : fond `LaunchScreenBackground` (#EDF2E9, la base pâle du fond de verre kiwi / noir) + image `LaunchSigne` (72 pt) | avant le premier écran SwiftUI : même place, même teinte, le passage ne bouge pas |
 > | Attente | `KiwiLoader` : **les pépins qui chargent**, une traînée qui fait **un tour en 1,8 s** (partie de la couronne pleine en 0,35 s) ; Reduce Motion = signe figé | lancement, analyse, questionnaire, Plan, Compléments, scan photo, dictée, historique, Apple |
