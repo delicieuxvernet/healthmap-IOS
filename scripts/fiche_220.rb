@@ -92,6 +92,138 @@ module Fiche220
     end
   end
 
+  def set_for(v)
+    sets = get_all("/v1/appStoreVersionLocalizations/#{loc(v)['id']}/appScreenshotSets?limit=50")
+    sets.find { |s| s.dig("attributes","screenshotDisplayType") == DEVICE }
+  end
+
+  def shots(set)
+    get_all("/v1/appScreenshotSets/#{set['id']}/appScreenshots?limit=50")
+  end
+
+  def names(items)
+    items.map { |i| i.dig("attributes","fileName") }
+  end
+
+  def matches?(shot, path)
+    a = shot["attributes"]
+    return false unless a["fileName"] == File.basename(path) && a["fileSize"] == File.size(path)
+    a["sourceFileChecksum"].to_s.empty? || a["sourceFileChecksum"].downcase == Digest::MD5.file(path).hexdigest
+  end
+
+  def import_shots(v)
+    set = set_for(v)
+    unless set
+      ok, res = write("création #{DEVICE}", :post, "/v1/appScreenshotSets",
+        { data: { type: "appScreenshotSets", attributes: { screenshotDisplayType: DEVICE },
+                  relationships: { appStoreVersionLocalization: { data: { type: "appStoreVersionLocalizations", id: loc(v)["id"] } } } } })
+      check(ok, "création du groupe refusée")
+      set = res["data"]
+    end
+    # Limiter le remplacement aux doublons hérités dans le brouillon.
+    old_v = get_all("/v1/apps/#{APP}/appStoreVersions?limit=50").find { |i|
+      i.dig("attributes","versionString") == "2.1.1" && i.dig("attributes","platform") == "IOS" }
+    check(old_v && v["id"] != old_v["id"], "version source introuvable")
+    live = set_for(old_v)
+    check(live && live["id"] != set["id"], "jeu de captures partagé")
+    base = shots(live)
+    current = shots(set)
+    check((current.map { |i| i["id"] } & base.map { |i| i["id"] }).empty?, "capture partagée")
+    keep, inherited = current.partition { |i| PNG.any? { |p| matches?(i,p) } }
+    puts "CAPTURES #{current.size} dans le brouillon, #{keep.size} déjà conformes"
+    check(inherited.all? { |i| base.any? { |x| x["attributes"].values_at("fileName","fileSize") ==
+      i["attributes"].values_at("fileName","fileSize") } }, "capture inconnue dans le brouillon")
+    check(names(keep).uniq.size == keep.size, "doublon dans le brouillon")
+    ids = PNG.map do |path|
+      present = keep.find { |i| matches?(i,path) }
+      next present["id"] if present
+      if inherited.size + keep.size >= 10
+        code, = req(:delete, "/v1/appScreenshots/#{inherited.shift['id']}")
+        check(code == 204, "remplacement refusé #{code}")
+      end
+      id = upload_app_screenshot(set["id"],path)
+      check(id, "échec de transfert")
+      keep << { "id" => id, "attributes" => {} }
+      id
+    end
+    inherited.each do |i|
+      code, = req(:delete, "/v1/appScreenshots/#{i['id']}")
+      check(code == 204, "remplacement refusé #{code}")
+    end
+    ok, = write("ordre des 7 captures", :patch, "/v1/appScreenshotSets/#{set['id']}/relationships/appScreenshots",
+      { data: ids.map { |id| { type: "appScreenshots", id: id } } })
+    check(ok, "ordre refusé")
+    check(shots(live).map { |x| x["id"] } == base.map { |x| x["id"] }, "contrôle de la 2.1.1")
+  end
+
+  def verify_shots(v)
+    set = set_for(v)
+    check(set, "captures absentes")
+    12.times do
+      current = shots(set)
+      states = current.map { |i| i.dig("attributes","assetDeliveryState","state") }
+      puts "CAPTURES #{states.join(' ')}"
+      if current.size == 7 && states.all? { |s| s == "COMPLETE" }
+        check(current.zip(PNG).all? { |i,path| matches?(i,path) }, "fichier ou ordre différent")
+        puts "PREUVE #{names(current).join(' ')}"
+        return
+      end
+      check(!states.include?("FAILED"), "capture refusée")
+      sleep 5
+    end
+    abort "Fiche 1008 : traitement des captures incomplet"
+  end
+
+  def check_draft(v, id)
+    items = get_all("/v1/reviewSubmissions/#{id}/items?include=appStoreVersion&limit=50")
+    check(items.size == 1 && items.first.dig("relationships","appStoreVersion","data","id") == v["id"],
+          "la soumission doit contenir seulement la 2.2.0")
+    puts "DOSSIER #{id} version unique #{v['id']} #{items.first.dig('attributes','state')}"
+  end
+
+  def stage(v)
+    drafts = get_all("/v1/apps/#{APP}/reviewSubmissions?limit=100").select { |d| d.dig("attributes","platform") == "IOS" &&
+       d.dig("attributes","state") == "READY_FOR_REVIEW" }
+    check(drafts.size <= 1, "plusieurs dossiers ouverts")
+    draft = drafts.first
+    if !draft
+      ok, res = write("brouillon 2.2.0", :post, "/v1/reviewSubmissions",
+        { data: { type: "reviewSubmissions", attributes: { platform: "IOS" },
+                  relationships: { app: { data: { type: "apps", id: APP } } } } })
+      check(ok, "création du dossier refusée")
+      draft = res["data"]
+    end
+    id = draft["id"]
+    if get_all("/v1/reviewSubmissions/#{id}/items?limit=50").empty?
+      ok, = write("ajout de la version 2.2.0", :post, "/v1/reviewSubmissionItems",
+        { data: { type: "reviewSubmissionItems", relationships: {
+          reviewSubmission: { data: { type: "reviewSubmissions", id: id } },
+          appStoreVersion: { data: { type: "appStoreVersions", id: v["id"] } } } } })
+      check(ok, "version non attachée au dossier")
+    end
+    check_draft(v,id)
+  end
+
+  def review(v, build)
+    check(v.dig("attributes","releaseType") == "AFTER_APPROVAL", "publication non automatique")
+    check(resource("appStoreVersions/#{v['id']}/build")["id"] == build["id"], "mauvais build attaché")
+    a = resource("appStoreVersions/#{v['id']}/appStoreReviewDetail")["attributes"]
+    check(a["demoAccountRequired"] && a["notes"].to_s.include?("NEW IN 2.2.0") &&
+      %w[contactEmail contactPhone demoAccountName].all? { |attr| !a[attr].to_s.empty? }, "dossier de vérification incomplet")
+    check(PNG.size == 7 && PNG.all? { |p| File.binread(p,26).unpack("@16NN@25C") == [1290,2796,2] }, "fichiers PNG inattendus")
+    puts "PREUVE build #{BUILD} valide et attaché, dossier de démonstration complet"
+    verify_text(v)
+    import_shots(v) if MODE == "screenshots"
+    verify_shots(v)
+    stage(v) if MODE == "stage-version"
+    return unless MODE == "send-submission"
+    id = ENV.fetch("SUBMISSION_ID")
+    check(get_all("/v1/apps/#{APP}/reviewSubmissions?limit=100").any? { |s|
+      s["id"] == id && s.dig("attributes","state") == "READY_FOR_REVIEW" &&
+      s.dig("attributes","platform") == "IOS" }, "dossier inattendu")
+    check_draft(v,id)
+  end
+
   def run(app)
     check(app == APP && ENV["VERSION_STRING"] == VERSION && ENV["BUILD"] == BUILD, "mauvaise cible")
     status, data = req(:get, "/v1/builds?filter[app]=#{APP}&filter[version]=#{BUILD}&include=preReleaseVersion&limit=10")
@@ -110,6 +242,9 @@ module Fiche220
       update(app_info, INFO)
       verify_text(v)
       offer_summary
+    when "screenshots", "stage-version", "send-submission", "app-audit"
+      review(v,b)
+      return if MODE == "send-submission" # Envoi commun après les vérifications.
     when "apply-app"
       verify_text(v)
       check(ENV["RELEASE_TYPE"] == "AFTER_APPROVAL", "publication automatique attendue")
