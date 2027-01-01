@@ -144,12 +144,19 @@ module OffresJanvier
     price, amount = find_price_point(sub,"15.00")
     guard(price && amount.to_f == 15.0 && territory_of(price) == "FRA", "prix 15 EUR absent")
     puts "VERIF promotion France 15 EUR"
-    PACKS.select { |p| p[:key] == "amis" }.each do |pack|
+    PACKS.each do |pack|
       id = ensure_offer(sub, pack, price)
       verify_offer(id, pack, price)
-      issue(id, pack)
+      if @create
+        issue(id, pack)
+      else
+        custom = batches(id)
+        one_time = list("subscriptionOfferCodes/#{id}/oneTimeUseCodes?limit=200")
+        puts "VERIF #{pack[:key]} lots personnalisés=#{custom.size} lots individuels=#{one_time.size}"
+        issue(id,pack) if custom.any?
+      end
     end
     regular_price(sub)
-    puts "VERIF offre amis conforme"
+    puts "VERIF paramètres des deux offres conformes"
   end
 end
