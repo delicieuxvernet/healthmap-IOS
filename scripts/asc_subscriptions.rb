@@ -358,6 +358,11 @@ abort_with("apps", code, body) unless code == 200 && body["data"]&.any?
 app_id = body["data"][0]["id"]
 puts "App #{BUNDLE_ID} -> #{app_id} | MODE=#{MODE}"
 
+if ENV["FICHE_220"] == "1008"
+  require_relative "fiche_220"
+  Fiche220.run(app_id)
+end
+
 # ── MODE auto-submit : attendre un build, le rattacher, soumettre ───────────
 #    Tourne seul dans GitHub (aucun ordinateur allumé) : attend que le build
 #    BUILD soit traité par Apple (VALID), puis enchaîne apply-app
@@ -930,6 +935,21 @@ if MODE == "apply-app"
   review_attrs.delete(:contactPhone) if review_attrs[:contactPhone].empty?
   review_attrs.delete(:demoAccountPassword) if review_attrs[:demoAccountPassword].empty?
 
+  if ENV["FICHE_220"] == "1008"
+    review_attrs[:notes] = review_attrs[:notes].sub(/NEW IN 2\.1\.1.*?(?=HEALTHKIT)/m, <<~NOTES)
+      NEW IN 2.2.0
+      In Journal, tap the microphone, dictate a meal in French and stop.
+      Review or edit the text before sending it for analysis. On the result
+      screen you can add a missing item, change quantities or review the text.
+      The Journal search also lets you adjust portions before saving.
+      In Plan, tap "Pourquoi ce repas ?" below the meal to see the rationale.
+      In Complements, suggestions from the assessment precede "Mon rituel".
+      The brand guide contains direct, non-affiliate links to physical goods.
+      Widget instructions are in Reglages > Widgets. Adding one is optional.
+      These features provide wellness information, not medical advice.
+
+    NOTES
+  end
   if code == 200 && rd["data"]
     detail_id = rd["data"]["id"]
     write("mise à jour des infos review", :patch, "/v1/appStoreReviewDetails/#{detail_id}",
