@@ -531,7 +531,7 @@ struct ReglagesView: View {
 enum ReglagesLiens {
     /// L'adresse de contact de Kiwio. La SEULE écrite dans l'app : les textes
     /// légaux et l'export la reprennent d'ici.
-    static let contact = "contact@healthmap.fr"
+    static let contact = "kiwio.info@gmail.com"
     static var ecrire: URL { URL(string: "mailto:\(contact)") ?? mentionsLegales }
 
     static let cgu = URL(string: "https://delicieuxvernet.github.io/kiwio/cgu.html")!

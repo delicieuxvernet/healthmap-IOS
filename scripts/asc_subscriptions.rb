@@ -871,7 +871,7 @@ if MODE == "apply-app"
   review_attrs = {
     contactFirstName: "Arthur",
     contactLastName: "Vernet",
-    contactEmail: "contact@healthmap.fr",
+    contactEmail: "kiwio.info@gmail.com",
     contactPhone: ENV["REVIEW_CONTACT_PHONE"].to_s,
     demoAccountName: "audit-b@test.com",
     demoAccountPassword: ENV["DEMO_ACCOUNT_PASSWORD"].to_s,
