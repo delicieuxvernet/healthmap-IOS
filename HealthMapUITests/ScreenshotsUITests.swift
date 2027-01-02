@@ -55,8 +55,15 @@ final class ScreenshotsUITests: XCTestCase {
             app.buttons["J'ai déjà un compte"].tap()
             sleep(1)
             snap("04-connexion")
-            // On ne se connecte pas ici : la feuille se referme, test suivant.
             app.swipeDown(velocity: .fast)
+            sleep(1)
+            let inscription = app.buttons["C'est parti"].firstMatch
+            if inscription.waitForExistence(timeout: 4) && inscription.isHittable {
+                taper(inscription)
+                sleep(1)
+                snap("05-creation-compte")
+                app.swipeDown(velocity: .fast)
+            }
         }
     }
 
@@ -327,6 +334,7 @@ final class ScreenshotsUITests: XCTestCase {
         app.buttons["tab.journal"].tap(); sleep(1)
 
         // Le questionnaire : porte « Répondre au questionnaire ».
+        snap("56-reglages-premium")
         let porte = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "questionnaire")).firstMatch
         if porte.waitForExistence(timeout: 5) {
             porte.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
