@@ -42,7 +42,7 @@ permissions:
 
 jobs:
   screenshots:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
 
     env:
@@ -55,8 +55,8 @@ jobs:
         with:
           ref: ${{ inputs.ref != '' && inputs.ref || github.ref }}
 
-      - name: Select Xcode 26.2
-        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Verify Xcode 27
+        run: xcodebuild -version | grep -E '^Xcode 27([.]|$)'
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -78,9 +78,9 @@ jobs:
             ~/Library/Caches/org.swift.swiftpm
             ~/Library/org.swift.swiftpm
             ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
-          key: ${{ runner.os }}-spm-${{ hashFiles('**/Package.resolved', 'project.yml') }}
+          key: ${{ runner.os }}-iPhone 17-spm-${{ hashFiles('**/Package.resolved', 'project.yml') }}
           restore-keys: |
-            ${{ runner.os }}-spm-
+            ${{ runner.os }}-iPhone 17-spm-
 
       - name: Resolve SPM dependencies
         run: |
@@ -161,7 +161,13 @@ jobs:
           echo "email=${#TEST_RUNNER_SCREENSHOT_EMAIL} caractères, mot de passe=${#TEST_RUNNER_SCREENSHOT_PASSWORD} caractères"
           # Un seul test si demandé (un parcours à vérifier), tous sinon.
           FILTRE=()
-          if [ -n "$SEULEMENT" ]; then
+          if [ "$SEULEMENT" = "identite" ]; then
+            FILTRE=(
+              -only-testing:HealthMapUITests/ScreenshotsUITests/test01_AccueilEtConnexion
+              -only-testing:HealthMapUITests/ScreenshotsUITests/test05_QuestionnaireEnQuatreEtapes
+              -only-testing:HealthMapUITests/ScreenshotsUITests/test08_ComparatifPremium
+            )
+          elif [ -n "$SEULEMENT" ]; then
             FILTRE=(-only-testing:"HealthMapUITests/ScreenshotsUITests/$SEULEMENT")
           fi
           # Garder le statut de Xcode. Les étapes always() ci-dessous
