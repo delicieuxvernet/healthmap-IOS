@@ -853,6 +853,9 @@ final class MealScanViewModel: ObservableObject {
         // (meal_scans ne stocke aucune image, décision RGPD/coût). Écrite avant
         // de prévenir le journal, qui la cherche en se redessinant.
         await MealThumbnailStore.save(photo: demande.photo, apercu: demande.vignette, mealId: response.scan?.id)
+        if response.scan?.id != nil, let compte = demande.compte {
+            DecouverteWidgets.repasEnregistre(pour: compte)
+        }
         // Le repas est DÉJÀ dans meal_scans, écrit par la fonction Edge (source
         // d'autorité). On ne réécrit donc PAS ici : on prévient les écrans.
         services.prevenirLeJournal()

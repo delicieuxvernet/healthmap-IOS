@@ -1,6 +1,21 @@
 import Foundation
 import Supabase
 
+/// Une seule lecture en mémoire par questionnaire. Les pistes du mode de vie
+/// excluent les courses. Les jauges de l'assiette restent calculées à chaque geste.
+struct LectureHorsAssiette {
+    private var derniere: (profil: UserProfile, lecture: LectureBilan)?
+
+    mutating func lire(_ profil: UserProfile, calcul: (UserProfile) -> LectureBilan) -> LectureBilan {
+        var habitudes = profil
+        habitudes.groceries = [:]
+        if let derniere, derniere.profil == habitudes { return derniere.lecture }
+        let lecture = calcul(habitudes)
+        derniere = (habitudes, lecture)
+        return lecture
+    }
+}
+
 @MainActor
 final class QuestionnaireViewModel: ObservableObject {
 
@@ -689,9 +704,11 @@ final class QuestionnaireViewModel: ObservableObject {
         )
     }
 
+    private var lectureHorsAssiette = LectureHorsAssiette()
+
     /// Ce que le mode de vie dit déjà de chaque apport.
     var lectureBilan: LectureBilan {
-        PistesBilan.lecture(profil: profile)
+        lectureHorsAssiette.lire(profile, calcul: PistesBilan.lecture(profil:))
     }
 
     /// La carte à montrer sous les réponses d'un écran. Celle des besoins

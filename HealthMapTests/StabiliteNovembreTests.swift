@@ -97,6 +97,38 @@ final class CopieDeDemarrageTests: XCTestCase {
         XCTAssertEqual(relus.first?.micros, repas.micros)
     }
 
+    func testLaDernierePortionEstVisiblePendantLEcritureEtApresRelecture() {
+        func diner(_ grammes: Double) -> MealJournalService.MealRecord {
+            .init(id: "diner", consumedAt: Date(timeIntervalSince1970: 1_700_000_000),
+                  slot: .dinner, items: [.init(name: "Riz", portionG: grammes)], macros: .init())
+        }
+        func portion() -> Double? {
+            CopieDeDemarrage.repas(userId: compte).first?.items.first?.portionG
+        }
+        CopieDeDemarrage.memoriser(repas: [diner(80)], userId: compte)
+        CopieDeDemarrage.attendreLesEcritures()
+        CopieDeDemarrage.precharger()
+        XCTAssertEqual(portion(), 80)
+        for g in [120.0, 170.0, 140.0] {
+            CopieDeDemarrage.memoriser(repas: [diner(g)], userId: compte)
+            XCTAssertEqual(portion(), g)
+        }
+        XCTAssertTrue(CopieDeDemarrage.repas(userId: "autre-compte").isEmpty)
+        CopieDeDemarrage.attendreLesEcritures()
+        XCTAssertEqual(portion(), 140)
+    }
+
+    func testLaDeconnexionRetireAussiLesRepasEnAttente() {
+        let repas = MealJournalService.MealRecord(
+            id: "matin", consumedAt: Date(), slot: .breakfast, foods: ["Kiwi"], macros: .init()
+        )
+        CopieDeDemarrage.memoriser(repas: [repas], userId: compte)
+        CopieDeDemarrage.toutEffacer()
+        CopieDeDemarrage.attendreLesEcritures()
+        CopieDeDemarrage.precharger()
+        XCTAssertTrue(CopieDeDemarrage.repas(userId: compte).isEmpty)
+    }
+
     func testUnAutreCompteNeLitRien() {
         CopieDeDemarrage.memoriser(profil: .empty, userId: compte)
         CopieDeDemarrage.attendreLesEcritures()

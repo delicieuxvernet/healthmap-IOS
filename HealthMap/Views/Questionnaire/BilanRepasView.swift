@@ -173,14 +173,15 @@ struct BilanRepasView: View {
                 // et en bas pour qu'elle ne soit pas rognée par le défilement.
                 .padding(.top, 4)
                 .padding(.bottom, 14)
+                .containerRelativeFrame(.horizontal)
             }
             .scrollBounceBehavior(.basedOnSize)
             // Les trois mots s'ouvrent sous la rangée : on défile du strict
             // nécessaire pour qu'ils restent à l'écran.
             .onChange(of: selection) { _, nouvelle in
-                guard nouvelle != nil else { return }
+                guard let nouvelle else { return }
                 withAnimation(reduceMotion ? nil : Animation.kiwiFluide) {
-                    defilement.scrollTo(BilanGrilleAliments.idDuTiroir)
+                    defilement.scrollTo(BilanGrilleAliments.idDuTiroir(nouvelle))
                 }
             }
         }
@@ -357,11 +358,16 @@ struct BilanCatalogueView: View {
                     }
                     .padding(.horizontal, DS.marge)
                     .padding(.vertical, 12)
+                    .containerRelativeFrame(.horizontal)
+                }
+                .onChange(of: recherche) { _, _ in
+                    // Changer le filtre retire le tiroir, sans décocher l'aliment.
+                    selection = nil
                 }
                 .onChange(of: selection) { _, nouvelle in
-                    guard nouvelle != nil else { return }
+                    guard let nouvelle else { return }
                     withAnimation(reduceMotion ? nil : Animation.kiwiFluide) {
-                        defilement.scrollTo(BilanGrilleAliments.idDuTiroir)
+                        defilement.scrollTo(BilanGrilleAliments.idDuTiroir(nouvelle))
                     }
                 }
             }

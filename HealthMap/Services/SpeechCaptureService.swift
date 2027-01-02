@@ -65,6 +65,9 @@ final class SpeechCaptureService: ObservableObject {
     /// Texte final. Écrit UNE SEULE FOIS, à la fin — donc rien ne peut plus
     /// l'écraser en cours de route, ce qui était la cause exacte de la perte.
     @Published private(set) var transcript: String = ""
+    /// Éphémère, réservé à la carte d'attente. Ni envoyé ni modifiable.
+    @Published private(set) var apercu = ""
+    private var lecteur: SFSpeechRecognizer?
     /// Niveau sonore 0…1 pour la courbe, issu du metering du recorder.
     @Published private(set) var level: Float = 0
     @Published private(set) var error: CaptureError?
@@ -198,6 +201,9 @@ final class SpeechCaptureService: ObservableObject {
             state = .listening
             demarrerHorloge()
             surveillerLesInterruptions()
+            // Préparer le lecteur pendant la prise, sans démarrer de requête
+            // ni couper l'enregistrement aux silences.
+            lecteur = SFSpeechRecognizer(locale: Locale(identifier: "fr-FR"))
         } catch {
             guard jeton == generation else { return }
             echouer(.failed(error.localizedDescription))
@@ -281,7 +287,7 @@ final class SpeechCaptureService: ObservableObject {
         state = .transcribing
         Self.rendreLeMicro()
 
-        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "fr-FR")),
+        guard let recognizer = lecteur ?? SFSpeechRecognizer(locale: Locale(identifier: "fr-FR")),
               recognizer.isAvailable else {
             echouer(.recognizerUnavailable)
             return ""
@@ -312,6 +318,8 @@ final class SpeechCaptureService: ObservableObject {
         let dureeAudio = max(10, duree)
         defer {
             if jeton == generation {
+                lecteur = nil
+                apercu = ""
                 relaisReconnaissance = nil
                 tacheReconnaissance = nil
             }
@@ -321,6 +329,19 @@ final class SpeechCaptureService: ObservableObject {
             let file = DispatchQueue(label: "kiwio.dictee.cumul")
             var minuterie: DispatchWorkItem?
             var repris = false
+            var apercus = ApercusDictee()
+
+            // Même file série que le cumul. Un texte en retard ne peut
+            // jamais remplacer une autre prise ou la phrase à corriger.
+            func montrerLeCumul() {
+                guard apercus.actualiser(a: .now) else { return }
+                let texte = cumul.texteFinal()
+                Task { @MainActor [weak self] in
+                    guard let self, self.generation == jeton, self.state == .transcribing,
+                          !texte.isEmpty, self.apercu != texte else { return }
+                    self.apercu = texte
+                }
+            }
 
             func conclure() {
                 file.async {
@@ -348,6 +369,7 @@ final class SpeechCaptureService: ObservableObject {
                     file.async {
                         guard !repris else { return }
                         cumul.integrer(texte, final: false)
+                        montrerLeCumul()
                         // Un partiel : tant que ça avance, on attend.
                         armerFenetre(4.0)
                     }
@@ -356,6 +378,7 @@ final class SpeechCaptureService: ObservableObject {
                     file.async {
                         guard !repris else { return }
                         cumul.integrer(texte, final: true)
+                        montrerLeCumul()
                         // Fin d'une phrase. La fin du FICHIER est signalée à
                         // part (`fin`) : cette fenêtre n'est qu'un garde-fou.
                         armerFenetre(1.2)
@@ -393,6 +416,8 @@ final class SpeechCaptureService: ObservableObject {
     /// transcription si elle tournait déjà.
     func stop() {
         generation += 1
+        apercu = ""
+        lecteur = nil
         tacheReconnaissance?.cancel()
         tacheReconnaissance = nil
         oublierLesInterruptions()
@@ -474,6 +499,18 @@ final class SuiviReconnaissance: NSObject, SFSpeechRecognitionTaskDelegate {
 
     func speechRecognitionTaskWasCancelled(_ task: SFSpeechRecognitionTask) {
         fin()
+    }
+}
+
+/// La première hypothèse passe immédiatement. Ensuite on ne redessine
+/// que la carte, au plus huit fois par seconde, sans filtrer le texte final.
+struct ApercusDictee {
+    private var dernier: ContinuousClock.Instant?
+
+    mutating func actualiser(a instant: ContinuousClock.Instant) -> Bool {
+        if let dernier, dernier.duration(to: instant) < .milliseconds(125) { return false }
+        dernier = instant
+        return true
     }
 }
 

@@ -541,7 +541,7 @@ private extension View {
 
 // MARK: - Écran de chargement plein (flux du 20 juin — inchangé)
 // Tant que le bilan IA n'est pas prêt, on n'affiche AUCUN résultat : juste le
-// signe Kiwio et ses pépins qui chargent + un message qui tourne. Référencé par
+// signe Kiwio animé + un message qui tourne. Référencé par
 // ContentView (AnalysisGateView) : NE PAS retirer.
 // 7 octobre 2026 : une carte d'astuces tourne en bas (`AstucesAttente.swift`) —
 // mises en garde d'abord, puis Kiwio Premium, une toutes les 17 s.

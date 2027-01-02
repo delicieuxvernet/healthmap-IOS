@@ -642,7 +642,7 @@ struct BilanGrilleAliments: View {
                         regler: { viewModel.regler(choisi.id, $0) },
                         retirer: { retirer(choisi.id) }
                     )
-                    .id(BilanGrilleAliments.idDuTiroir)
+                    .id(BilanGrilleAliments.idDuTiroir(choisi.id))
                     .transition(
                         reduceMotion
                             ? AnyTransition.opacity
@@ -657,8 +657,9 @@ struct BilanGrilleAliments: View {
         .animation(reduceMotion ? nil : Animation.kiwiVif, value: selection)
     }
 
-    /// L'identifiant de défilement du tiroir des trois mots.
-    static let idDuTiroir = "bilan.tiroir"
+    /// Les deux tiroirs coexistent brièvement pendant la transition entre
+    /// deux rangées. Le défilement doit viser celui qui vient de s'ouvrir.
+    static func idDuTiroir(_ aliment: String) -> String { "bilan.tiroir.\(aliment)" }
 
     /// Un aliment pas coché se coche ; un aliment coché se sélectionne pour
     /// être réglé ; l'aliment déjà sélectionné se décoche.

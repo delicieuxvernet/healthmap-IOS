@@ -67,8 +67,19 @@ final class VoiceMealService {
     }
 
     struct Item: Decodable, Identifiable, Equatable {
-        /// Index renvoyé par le serveur — stable, sert d'identité de ligne.
-        let index: Int
+        /// Identité de ligne pour les quantités, les corrections et la suppression.
+        private(set) var index: Int
+
+        /// Si le serveur réutilise un numéro, les lignes doivent rester
+        /// indépendantes. Les numéros ne sont jamais renvoyés au serveur.
+        static func lignesDistinctes(_ aliments: [Item]) -> [Item] {
+            guard Set(aliments.map(\.index)).count != aliments.count else { return aliments }
+            return aliments.enumerated().map { rang, aliment in
+                var ligne = aliment
+                ligne.index = rang
+                return ligne
+            }
+        }
         /// `ciqual:<code>` ou `off:<code-barres>`. `nil` = aliment hors base :
         /// affiché et compté à l'écran, mais non enregistrable en l'état.
         /// Variable : la personne peut remplacer l'aliment retenu (alternative

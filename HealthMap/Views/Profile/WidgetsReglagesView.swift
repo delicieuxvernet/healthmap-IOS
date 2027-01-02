@@ -20,6 +20,7 @@ import UIKit
 // blancs, ils ne se lisent que sur une image.
 
 struct WidgetsReglagesView: View {
+    var ajoutPrioritaire = false
     @Environment(\.scenePhase) private var scenePhase
     /// Relus à l'apparition (`relire`) : la préférence et l'autorisation d'iOS.
     @State private var voulue = true
@@ -43,9 +44,10 @@ struct WidgetsReglagesView: View {
             VerrePageFond()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    if ajoutPrioritaire { sectionAjout }
                     sectionVerrouille
                     sectionAccueil
-                    sectionAjout
+                    if !ajoutPrioritaire { sectionAjout }
                 }
                 .padding(.horizontal, DS.marge)
                 .padding(.bottom, DS.marge)
@@ -109,7 +111,7 @@ struct WidgetsReglagesView: View {
             DSSeparator(retrait: Self.retraitEtape)
             etape(2, "Touche Modifier, puis Ajouter un widget")
             DSSeparator(retrait: Self.retraitEtape)
-            etape(3, "Cherche Kiwio et choisis ton widget")
+            etape(3, ajoutPrioritaire ? "Cherche Kiwio, choisis Ajout rapide et touche Ajouter le widget" : "Cherche Kiwio et choisis ton widget")
         }
         legende("Sur l'écran verrouillé : appui long, Personnaliser, puis Ajouter des widgets. À partir d'iOS 18, « Dicter un repas » se pose aussi dans le Centre de contrôle et sur le bouton Action.")
     }
