@@ -1,10 +1,10 @@
 # Livraison publique du build validé par Arthur. Appel explicite uniquement.
-# Seuls la version iOS 2.2.0 et son brouillon fr-FR sont modifiables.
-module Fiche220
+# Seuls la version iOS 2.2.1 et son brouillon fr-FR sont modifiables.
+module Fiche221
   extend self
   APP = "6775217627"
-  VERSION = "2.2.0"
-  BUILD = "1008"
+  VERSION = "2.2.1"
+  BUILD = "1010"
   DIR = File.join(__dir__, "appstore_screens_v8")
   COPY = JSON.parse(File.read(File.join(DIR, "fr-FR.json")))
   TEXTS = COPY.slice("description", "keywords", "whatsNew", "promotionalText", "supportUrl")
@@ -13,7 +13,7 @@ module Fiche220
   DEVICE = "APP_IPHONE_67"
 
   def check(ok, detail)
-    abort "Fiche 1008 : #{detail}" unless ok
+    abort "Fiche 1010 : #{detail}" unless ok
   end
 
   def resource(path)
@@ -35,9 +35,9 @@ module Fiche220
     versions = get_all("/v1/apps/#{APP}/appStoreVersions?limit=50")
     v = versions.find { |i| i.dig("attributes", "platform") == "IOS" && i.dig("attributes", "versionString") == VERSION }
     if !v && MODE == "new-version"
-      check(versions.any? { |i| i.dig("attributes","versionString") == "2.1.1" &&
+      check(versions.any? { |i| i.dig("attributes","versionString") == "2.2.0" &&
           i.dig("attributes","appStoreState") == "READY_FOR_SALE" }, "base publiée inattendue")
-      ok, res = write("création 2.2.0", :post, "/v1/appStoreVersions",
+      ok, res = write("création 2.2.1", :post, "/v1/appStoreVersions",
         { data: { type: "appStoreVersions", attributes: { platform: "IOS", versionString: VERSION, releaseType: "AFTER_APPROVAL" },
                   relationships: { app: { data: { type: "apps", id: APP } } } } })
       check(ok, "création refusée")
@@ -77,30 +77,6 @@ module Fiche220
     puts "FICHE fr-FR conforme, #{TEXTS.size + INFO.size} champs relus"
   end
 
-  # Vérification en lecture seule. Ne journalise aucun code de remise existant.
-  def offer_summary(check_prices: false)
-    names = %w[KIWIO50 KIWIO20]
-    get_all("/v1/apps/#{APP}/subscriptionGroups?limit=200").each do |g|
-      get_all("/v1/subscriptionGroups/#{g['id']}/subscriptions?limit=50").each do |sub|
-        next unless sub.dig("attributes","state") == "APPROVED"
-        if check_prices && sub.dig("attributes","productId") == "healthmap_annual"
-          points = get_all("/v1/subscriptions/#{sub['id']}/pricePoints?filter[territory]=FRA&limit=200&fields[subscriptionPricePoints]=customerPrice")
-          values = points.map { |p| p.dig("attributes","customerPrice").to_f }
-          [15, 24].each { |price| puts "OFFRE tarif annuel FRA #{price} EUR disponible=#{values.include?(price)}" }
-        end
-        get_all("/v1/subscriptions/#{sub['id']}/offerCodes?limit=200").each do |offer|
-          next unless offer.dig("attributes","active")
-          a = offer["attributes"].slice("offerMode","duration","autoRenewEnabled","customerEligibilities")
-          codes = get_all("/v1/subscriptionOfferCodes/#{offer['id']}/customCodes?limit=200")
-          codes.each { |i| names.delete(i.dig("attributes","customCode")) if i.dig("attributes","active") }
-          a["lots"] = codes.select { |i| i.dig("attributes","active") }.map { |i| i["attributes"].slice("expirationDate","numberOfCodes") }
-          puts "OFFRE #{sub.dig('attributes','productId')} #{JSON.generate(a)}"
-        end
-      end
-    end
-    puts "OFFRE noms non utilisés sur les abonnements approuvés #{names.join(' ')}" if check_prices
-  end
-
   def set_for(v)
     sets = get_all("/v1/appStoreVersionLocalizations/#{loc(v)['id']}/appScreenshotSets?limit=50")
     sets.find { |s| s.dig("attributes","screenshotDisplayType") == DEVICE }
@@ -131,8 +107,8 @@ module Fiche220
     end
     # Limiter le remplacement aux doublons hérités dans le brouillon.
     old_v = get_all("/v1/apps/#{APP}/appStoreVersions?limit=50").find { |i|
-      i.dig("attributes","versionString") == "2.1.1" && i.dig("attributes","platform") == "IOS" }
-    check(old_v && v["id"] != old_v["id"], "version source introuvable")
+      i.dig("attributes","versionString") == "2.2.0" && i.dig("attributes","platform") == "IOS" }
+    check(old_v && old_v.dig("attributes", "appStoreState") == "READY_FOR_SALE" && v["id"] != old_v["id"], "version source introuvable")
     live = set_for(old_v)
     check(live && live["id"] != set["id"], "jeu de captures partagé")
     base = shots(live)
@@ -162,7 +138,7 @@ module Fiche220
     ok, = write("ordre des 7 captures", :patch, "/v1/appScreenshotSets/#{set['id']}/relationships/appScreenshots",
       { data: ids.map { |id| { type: "appScreenshots", id: id } } })
     check(ok, "ordre refusé")
-    check(shots(live).map { |x| x["id"] } == base.map { |x| x["id"] }, "contrôle de la 2.1.1")
+    check(shots(live).map { |x| x["id"] } == base.map { |x| x["id"] }, "contrôle de la 2.2.0")
   end
 
   def verify_shots(v)
@@ -180,13 +156,13 @@ module Fiche220
       check(!states.include?("FAILED"), "capture refusée")
       sleep 5
     end
-    abort "Fiche 1008 : traitement des captures incomplet"
+    abort "Fiche 1010 : traitement des captures incomplet"
   end
 
   def check_draft(v, id)
     items = get_all("/v1/reviewSubmissions/#{id}/items?include=appStoreVersion&limit=50")
     check(items.size == 1 && items.first.dig("relationships","appStoreVersion","data","id") == v["id"],
-          "la soumission doit contenir seulement la 2.2.0")
+          "la soumission doit contenir seulement la 2.2.1")
     puts "DOSSIER #{id} version unique #{v['id']} #{items.first.dig('attributes','state')}"
   end
 
@@ -196,7 +172,7 @@ module Fiche220
     check(drafts.size <= 1, "plusieurs dossiers ouverts")
     draft = drafts.first
     if !draft
-      ok, res = write("brouillon 2.2.0", :post, "/v1/reviewSubmissions",
+      ok, res = write("brouillon 2.2.1", :post, "/v1/reviewSubmissions",
         { data: { type: "reviewSubmissions", attributes: { platform: "IOS" },
                   relationships: { app: { data: { type: "apps", id: APP } } } } })
       check(ok, "création du dossier refusée")
@@ -204,7 +180,7 @@ module Fiche220
     end
     id = draft["id"]
     if get_all("/v1/reviewSubmissions/#{id}/items?limit=50").empty?
-      ok, = write("ajout de la version 2.2.0", :post, "/v1/reviewSubmissionItems",
+      ok, = write("ajout de la version 2.2.1", :post, "/v1/reviewSubmissionItems",
         { data: { type: "reviewSubmissionItems", relationships: {
           reviewSubmission: { data: { type: "reviewSubmissions", id: id } },
           appStoreVersion: { data: { type: "appStoreVersions", id: v["id"] } } } } })
@@ -217,7 +193,7 @@ module Fiche220
     check(v.dig("attributes","releaseType") == "AFTER_APPROVAL", "publication non automatique")
     check(resource("appStoreVersions/#{v['id']}/build")["id"] == build["id"], "mauvais build attaché")
     a = resource("appStoreVersions/#{v['id']}/appStoreReviewDetail")["attributes"]
-    check(a["demoAccountRequired"] && a["notes"].to_s.include?("NEW IN 2.2.0") &&
+    check(a["contactEmail"] == "kiwio.info@gmail.com" && a["demoAccountRequired"] && a["notes"].to_s.include?("NEW IN 2.2.1") &&
       %w[contactEmail contactPhone demoAccountName].all? { |attr| !a[attr].to_s.empty? }, "dossier de vérification incomplet")
     check(PNG.size == 7 && PNG.all? { |p| File.binread(p,26).unpack("@16NN@25C") == [1290,2796,2] }, "fichiers PNG inattendus")
     puts "PREUVE build #{BUILD} valide et attaché, dossier de démonstration complet"
@@ -242,11 +218,7 @@ module Fiche220
     b = data["data"].find { |i| i.dig("attributes","version") == BUILD && !i.dig("attributes","expired") &&
         i.dig("attributes","processingState") == "VALID" &&
         i.dig("relationships","preReleaseVersion","data","id") == train["id"] }
-    check(b, "build 1008 non valide")
-    if MODE == "audit"
-      offer_summary(check_prices: true)
-      exit 0
-    end
+    check(b, "build 1010 non valide")
     v = version
     case MODE
     when "new-version"
@@ -254,7 +226,6 @@ module Fiche220
       update(loc(v), TEXTS)
       update(app_info, INFO)
       verify_text(v)
-      offer_summary
     when "screenshots", "stage-version", "send-submission", "app-audit"
       review(v,b)
       return if MODE == "send-submission" # Envoi commun après les vérifications.
@@ -264,7 +235,7 @@ module Fiche220
       check(%w[REVIEW_CONTACT_PHONE DEMO_ACCOUNT_PASSWORD].all? { |k| !ENV[k].to_s.empty? }, "dossier incomplet")
       return # Notes et rattachement via le mode apply-app commun.
     else
-      abort "Fiche 1008 : opération inattendue"
+      abort "Fiche 1010 : opération inattendue"
     end
     exit 0
   end

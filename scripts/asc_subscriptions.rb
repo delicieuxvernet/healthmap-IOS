@@ -358,9 +358,9 @@ abort_with("apps", code, body) unless code == 200 && body["data"]&.any?
 app_id = body["data"][0]["id"]
 puts "App #{BUNDLE_ID} -> #{app_id} | MODE=#{MODE}"
 
-if ENV["FICHE_220"] == "1008"
+if ENV["FICHE_221"] == "1010"
   require_relative "fiche_220"
-  Fiche220.run(app_id)
+  Fiche221.run(app_id)
 end
 
 # ── MODE auto-submit : attendre un build, le rattacher, soumettre ───────────
@@ -935,9 +935,15 @@ if MODE == "apply-app"
   review_attrs.delete(:contactPhone) if review_attrs[:contactPhone].empty?
   review_attrs.delete(:demoAccountPassword) if review_attrs[:demoAccountPassword].empty?
 
-  if ENV["FICHE_220"] == "1008"
+  if ENV["FICHE_221"] == "1010"
     review_attrs[:notes] = review_attrs[:notes].sub(/NEW IN 2\.1\.1.*?(?=HEALTHKIT)/m, <<~NOTES)
-      NEW IN 2.2.0
+      NEW IN 2.2.1
+      The new app icon shows a kiwi bird pecking at a kiwi fruit. The same
+      artwork is used on the launch, sign-up, questionnaire, Premium and
+      loading screens, and in the widgets. The contact email was updated.
+      There are no changes to purchases or the demo account.
+
+      REVIEW STEPS
       In Journal, tap the microphone, dictate a meal in French and stop.
       Review or edit the text before sending it for analysis. On the result
       screen you can add a missing item, change quantities or review the text.
