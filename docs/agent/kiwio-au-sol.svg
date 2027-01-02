@@ -1,16 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
-<rect width="512" height="512" fill="#FFF2D4"/>
-<path fill="#083E34" d="M147 305L185 320L149 415H112ZM204 328L235 311L278 415H238Z"/>
-<g transform="translate(385 353) rotate(-13)">
-<path d="M-70 -3A70 64 0 0 0 70 -3Z" fill="#577334"/>
-<ellipse cy="-3" cx="0" rx="70" ry="33" fill="#AFED3B"/>
-<ellipse cy="-3" cx="0" rx="23" ry="12" fill="#FFFFEE"/>
-<path d="M0 16V20M0-22V-26M-27 10L-32 14M27 10L32 14M-27-16L-32-20M27-16L32-20M-43-3H-51M43-3H51" fill="none" stroke="#113F2B" stroke-width="6" stroke-linecap="round"/>
-</g>
-<g class="corps">
-<path fill="#083E34" d="M51 211C71 136 137 87 213 87C293 87 353 130 382 207C385 217 386 227 386 234Q358 261 334 257C299 257 288 288 264 313C240 337 212 348 177 348C107 348 51 289 51 211Z"/>
-<path d="M51 211C122 198 180 140 261 161C232 252 126 280 51 211Z" fill="#087559"/>
-<path d="M386 234C404 271 408 312 395 349Q391 358 388 349C384 304 356 273 334 257Q358 254 386 234Z" fill="#FF7A20"/>
-<circle cx="331" cy="203" r="16" fill="#FFF4D9"/>
-</g>
-</svg>
+<rect width="512" height="512" fill="#FFF5D9"/>
+<g transform="translate(6 37)">
+<path fill="#083E34" d="M40 211C101 131 175 87 264 87C321 87 359 115 374 159Q371 192 335 210C311 257 308 297 266 330C207 375 91 352 45 244C116 280 218 266 253 150C207 239 112 246 40 211Z"/>
+<circle cx="317" cy="159" r="16.5" fill="#FFF5D9"/>
+<g transform="translate(410 297) rotate(-14) scale(.96)">
+<path d="M-65 0A65 56 0 0 0 65 0Z" fill="#547735"/>
+<ellipse rx="65" ry="33" fill="#B1E849"/>
+<ellipse rx="22" ry="12" fill="#FFF8D6"/>
+<g fill="#164433">
+<ellipse cx="-46" rx="8" ry="4.3"/>
+<ellipse cx="46" rx="8" ry="4.3"/>
+<ellipse cy="21" rx="4.2" ry="6.4"/>
+<ellipse cx="-31" cy="15" rx="7.5" ry="4.1" transform="rotate(-32 -31 15)"/>
+<ellipse cx="31" cy="15" rx="7.5" ry="4.1" transform="rotate(32 31 15)"/>
+<ellipse cx="-31" cy="-15" rx="7.5" ry="4.1" transform="rotate(32 -31 -15)"/>
+<ellipse cx="31" cy="-15" rx="7.5" ry="4.1" transform="rotate(-32 31 -15)"/>
+</g></g>
+<path fill="#FF7A20" d="M374 159C414 186 427 243 419 292Q417 302 413 292C395 255 360 228 335 210Q363 185 374 159Z"/>
+</g></svg>

@@ -14,37 +14,23 @@
 
 ---
 
-## ⭐⭐⭐ Identité de l’icône et signe dans l’app
+## ⭐⭐⭐ Identité KiwiO · l’oiseau sans pattes
 
-> **Icône « Au sol »** (validée le 1er janvier 2027). L’oiseau vert au bec orange picore un kiwi
-> au sol, sur fond crème `#FFF2D4`. Le dessin source est dans `docs/agent/kiwio-au-sol.svg`.
-> Le signe des écrans et du chargement conserve le dessin décrit ci-dessous.
-
-> **Source** : `Kiwio - FINAL pour codage (standalone) (1).html` (Downloads), section « Identité ».
-> **Le signe** : la tranche de kiwi de face, version 2 validée : peau `#2F5A16` · chair
-> `#5DA838` · halo `#9FD46F` · cœur `#EAF3DE` · 12 graines. Aplats nets, aucun dégradé. Dessiné
-> en SwiftUI à partir du SVG source (`Views/Shared/KiwiSigne.swift`, géométrie sur 100 tenue point
-> par point par `KiwiSigneTests`) : variantes **standard** (peau qui cerne), **sur-vert** (sur fond
-> vert kiwi, la peau disparaît), **mono** (disque d'une encre, cœur et graines évidés).
-> **Il remplace TOUS les dessins d'avant** : `KiwiContourMark` (le kiwi au trait), `MascotView` (la
-> mascotte souriante) et `KiwiWalkerView` (le kiwi qui marche) sont **supprimés**, avec les couleurs
-> `mascot*` ; la feuille du centre de la page de garde et le kiwi 3D de l'écran de connexion aussi.
+> L’oiseau vert au bec orange picore le fruit au sol, sur fond crème. La source commune est
+> `docs/agent/kiwio-au-sol.svg`. Cette règle remplace les anciennes descriptions de la tranche,
+> de la mascotte et des pépins animés ci-dessous. Les emplacements et les tailles restent identiques.
 >
-> | Emploi | Composant | Où |
-> |---|---|---|
-> | Icône Apple | `AppIcon.png`, oiseau « Au sol », 1024 × 1024 opaque | écran d’accueil et App Store |
-> | Écran de chargement | `LaunchScreenView` : signe 72 pt au centre EXACT de l'écran + « Kiwio » 22 pt dessous, sur le fond de verre teinte kiwi (`VerreFond(teinte: .kiwi)`) | au lancement |
-> | Lancement statique | `Info.plist` `UILaunchScreen` : fond `LaunchScreenBackground` (#EDF2E9, la base pâle du fond de verre kiwi / noir) + image `LaunchSigne` (72 pt) | avant le premier écran SwiftUI : même place, même teinte, le passage ne bouge pas |
-> | Attente | `KiwiLoader` : **les pépins qui chargent**, une traînée qui fait **un tour en 1,8 s** (partie de la couronne pleine en 0,35 s) ; Reduce Motion = signe figé | lancement, analyse, questionnaire, Plan, Compléments, scan photo, dictée, historique, Apple |
-> | En-tête | `KiwiEnTete` (signe 72 + nom 22) | connexion ; l'onboarding en grand (signe 120 + nom 34) |
-> | Barre de l'app | `KiwiLockupBarre` (signe 26 + nom 19) | haut de la page de garde, carte du récap partageable |
-> | Confirmation | `KiwiConfirmation` (signe 44 dans un rond 72 couleur cœur) | « Bienvenue dans Kiwio Premium » |
-> | Signe seul | `KiwiSigne(taille:)` | Brief du jour, ouverture du récap, états vides (Plan, historique), centre de l'anneau de la page de garde |
-> | Pied de page | `KiwiPiedDePage` (signe mono 20 + nom 16 + version) | bas des Réglages, suivi de « Ne remplace pas un avis médical » |
-> | Mascotte (2 oct. 2026) | `KiwiMascotte(animee:)` + `KiwiMascotteHalo` (`Views/Shared/KiwiMascotte.swift`) | DEUX endroits seulement : la ligne Premium des Réglages (44 pt, immobile) et la feuille Premium (84 pt, animée, sur son halo tournant). Partout ailleurs, le signe reste. |
+> | Emploi | Rendu |
+> |---|---|
+> | Écran d’accueil, TestFlight et App Store | `AppIcon.png`, 1024 × 1024, RVB opaque, sans masque |
+> | Lancement système et création de compte | `LaunchSigne` à 72 pt puis le même dessin dans `KiwiLoader` |
+> | En-têtes, connexion, récapitulatif, réglages | `KiwiSigne` et les compositions existantes |
+> | Accueil, questionnaire, Premium, comparatif et confirmation | Même dessin dans les emplacements du signe et de `KiwiMascotte` |
+> | Widgets et activités en direct | Catalogue `Partage/Identite.xcassets`, silhouette en mode monochrome |
 >
-> Le nom : « Kiwio » en SF Pro Rounded gras, serré (-0,045 × la taille) : `KiwiWordmark`. Plus de
-> « kiwi » + « o » vert. Règle de la maquette : sous 32 pt, le signe seul.
+> Une légère pulsation accompagne les attentes et les emplacements déjà animés. Elle s’arrête
+> quand l’écran est inactif ou que la réduction des animations est demandée. Les illustrations
+> d’aliments et la légende inclus / non inclus du comparatif gardent leur sens propre.
 
 ## ⭐⭐⭐ Verre liquide (direction du 2 octobre 2026)
 

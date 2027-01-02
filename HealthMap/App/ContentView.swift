@@ -234,16 +234,8 @@ private struct AvisDeSession: View {
 }
 
 // MARK: - Launch Screen
-/// L'écran de chargement de la maquette « Identité » : le signe 72 pt, ses
-/// pépins qui chargent, et le nom dessous.
-///
-/// Le signe est au centre EXACT de l'écran, là où l'écran de lancement statique
-/// (Info.plist, image `LaunchSigne`) l'a déjà posé : le passage de l'un à
-/// l'autre ne bouge pas d'un point, les pépins se mettent simplement à charger.
+/// L'oiseau de 72 pt reste centré comme sur l'image système LaunchSigne.
 /// Le nom se pose 12 pt dessous sans décaler le signe.
-///
-/// Même fond que l'écran système. Une lueur se pose derrière le signe,
-/// sans bloquer la première page et sans changer le placement du logo.
 struct LaunchScreenView: View {
     @Environment(\.accessibilityReduceMotion) private var reduire
     @State private var pret = false

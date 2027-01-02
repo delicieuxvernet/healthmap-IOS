@@ -81,7 +81,7 @@ extension Color {
     // Famille « kiwi » = accent de marque. Depuis Aube (16 déc. 2026) elle porte
     // l'ORANGE ; les noms restent le temps que chaque écran soit repris (Z1 à
     // Z10), puis seront renommés en Z11. Logo et mascotte ont leurs propres
-    // verts (`KiwiMarque`). Le vert « atteint » est `dsCouvert`.
+    // verts dans le catalogue Identite. Le vert « atteint » est `dsCouvert`.
     static let teinteKiwi = Color(hex: "F2701F")
     static let teinteKiwiTexte = Color(hex: "A84406")
     static let teinteKiwiPale = Color(hex: "FFE6D2")
