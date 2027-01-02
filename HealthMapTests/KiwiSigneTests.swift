@@ -1,96 +1,9 @@
-import XCTest
 import ImageIO
+import UIKit
+import XCTest
 @testable import HealthMap
 
-// MARK: - Le signe Kiwio (maquette « Identité · un seul logo, partout »)
-//
-// Le signe est dessiné en SwiftUI à partir du SVG source : ces tests le tiennent
-// point par point (palette, disques, douze graines), vérifient que l'icône et
-// l'image de lancement du dépôt sont bien celles du signe, et que le loader
-// « pépins qui chargent » fait son tour en 1,8 s.
-
 final class KiwiSigneTests: XCTestCase {
-
-    // MARK: La palette et la géométrie
-
-    func testLaPaletteEstCelleDeLaMaquette() {
-        XCTAssertEqual(KiwiMarque.hexPeau, "2F5A16")
-        XCTAssertEqual(KiwiMarque.hexChair, "5DA838")
-        XCTAssertEqual(KiwiMarque.hexHalo, "9FD46F")
-        XCTAssertEqual(KiwiMarque.hexCoeur, "EAF3DE")
-        XCTAssertEqual(KiwiMarque.nombreDeGraines, 12)
-        XCTAssertEqual(KiwiMarque.graineLargeur, 3.8)
-        XCTAssertEqual(KiwiMarque.graineHauteur, 7.2)
-    }
-
-    func testLesDisquesSontCeuxDuSVG() {
-        XCTAssertEqual(KiwiMarque.Geometrie.standard.disques.map(\.rayon), [48, 43, 21, 12])
-        XCTAssertEqual(KiwiMarque.Geometrie.standard.disques.map(\.teinte), [.peau, .chair, .halo, .coeur])
-        XCTAssertEqual(KiwiMarque.Geometrie.surVert.disques.map(\.rayon), [46, 22.5, 12.8])
-        XCTAssertFalse(KiwiMarque.Geometrie.surVert.disques.contains { $0.teinte == .peau },
-                       "sur fond vert kiwi, la peau disparaît")
-    }
-
-    /// Les centres et les rotations des douze graines du SVG source.
-    func testLesGrainesSontCellesDuSVG() {
-        let attendues: [(x: CGFloat, y: CGFloat, rotation: Double)] = [
-            (76, 50, 90), (72.52, 63, 120), (63, 72.52, 150), (50, 76, 180),
-            (37, 72.52, 210), (27.48, 63, 240), (24, 50, 270), (27.48, 37, 300),
-            (37, 27.48, 330), (50, 24, 360), (63, 27.48, 390), (72.52, 37, 420),
-        ]
-        for (index, attendue) in attendues.enumerated() {
-            let graine = KiwiMarque.graine(index, orbite: KiwiMarque.Geometrie.standard.orbiteDesGraines)
-            XCTAssertEqual(graine.centre.x, attendue.x, accuracy: 0.01, "graine \(index)")
-            XCTAssertEqual(graine.centre.y, attendue.y, accuracy: 0.01, "graine \(index)")
-            XCTAssertEqual(graine.rotation * 180 / .pi, attendue.rotation, accuracy: 0.001, "graine \(index)")
-        }
-        // « sur-vert » : l'orbite s'écarte à 28 (78, 50) · (74,25 ; 64).
-        let surVert = KiwiMarque.graine(1, orbite: KiwiMarque.Geometrie.surVert.orbiteDesGraines)
-        XCTAssertEqual(surVert.centre.x, 74.25, accuracy: 0.01)
-        XCTAssertEqual(surVert.centre.y, 64, accuracy: 0.01)
-    }
-
-    // MARK: Le loader : les pépins qui chargent
-
-    func testLaTraineeFaitUnTourEn1Virgule8Seconde() {
-        XCTAssertEqual(KiwiLoader.periode, 1.8)
-        let maintenant = KiwiLoader.opacites(ecoule: 2.3)
-        let unTourPlusTard = KiwiLoader.opacites(ecoule: 2.3 + KiwiLoader.periode)
-        XCTAssertEqual(maintenant.count, KiwiMarque.nombreDeGraines)
-        for (a, b) in zip(maintenant, unTourPlusTard) { XCTAssertEqual(a, b, accuracy: 1e-9) }
-    }
-
-    /// Une seule graine à plein éclat, les autres s'estompent sans disparaître.
-    func testUneGraineSAllumeLesAutresSEstompent() {
-        let eclats = KiwiLoader.opacites(ecoule: 0.46)
-        XCTAssertEqual(eclats.filter { $0 > 0.95 }.count, 1)
-        XCTAssertGreaterThanOrEqual(eclats.min() ?? 0, KiwiLoader.eclatMinimum - 1e-9)
-        XCTAssertLessThanOrEqual(eclats.max() ?? 2, 1)
-    }
-
-    /// La tête avance d'une graine toutes les 0,15 s, dans le sens des aiguilles d'une montre.
-    func testLaTeteTourneDansLeSensDesAiguilles() {
-        func tete(_ temps: Double) -> Int {
-            let eclats = KiwiLoader.opacites(ecoule: temps)
-            return eclats.firstIndex(of: eclats.max() ?? 1) ?? -1
-        }
-        let pas = KiwiLoader.periode / Double(KiwiMarque.nombreDeGraines)
-        let depart = tete(0.46)
-        XCTAssertEqual(tete(0.46 + pas), (depart + 1) % 12)
-        XCTAssertEqual(tete(0.46 + 5 * pas), (depart + 5) % 12)
-    }
-
-    /// Au premier instant, la couronne est pleine : le passage depuis l'écran
-    /// de lancement statique (le signe entier) ne saute pas.
-    func testLEntreePartDeLaCouronnePleine() {
-        XCTAssertTrue(KiwiLoader.opacites(ecoule: 0).allSatisfy { $0 == 1 })
-        let aMiChemin = KiwiLoader.opacites(ecoule: KiwiLoader.entree / 2)
-        XCTAssertTrue(aMiChemin.allSatisfy { $0 > 0.5 && $0 <= 1 })
-        XCTAssertFalse(aMiChemin.allSatisfy { $0 == 1 })
-    }
-
-    // MARK: Les fichiers du dépôt
-
     private var catalogue: URL {
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -121,28 +34,56 @@ final class KiwiSigneTests: XCTestCase {
             && abs(a.2 - (v & 0xFF)) <= tolerance
     }
 
-    /// Le disque conserve ses teintes de marque sur le fond abricot Aube.
-    func testLIconeEstLeSigneSurAbricot() throws {
-        let icone = try XCTUnwrap(image(catalogue.appendingPathComponent("AppIcon.appiconset/AppIcon.png")))
-        XCTAssertEqual(icone.width, 1024)
-        XCTAssertEqual(icone.height, 1024)
-        XCTAssertTrue([.none, .noneSkipLast, .noneSkipFirst].contains(icone.alphaInfo),
-                      "l'App Store refuse une icône avec transparence")
-        XCTAssertTrue(proche(pixel(icone, x: 8, y: 8), "FFA45C"), "fond abricot")
-        XCTAssertTrue(proche(pixel(icone, x: 880, y: 512), KiwiMarque.hexChair), "chair")
-        XCTAssertTrue(proche(pixel(icone, x: 915, y: 512), KiwiMarque.hexPeau), "peau")
-        XCTAssertTrue(proche(pixel(icone, x: 512, y: 512), KiwiMarque.hexCoeur), "cœur")
-        // Entre le cœur de rayon 145 et le halo de rayon 256.
-        XCTAssertTrue(proche(pixel(icone, x: 512 + 220, y: 512), KiwiMarque.hexHalo), "halo")
+    private var identite: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Partage/Identite.xcassets")
     }
 
-    /// L'écran de lancement statique affiche le signe, en trois résolutions.
-    func testLImageDeLancementExiste() throws {
-        let dossier = catalogue.appendingPathComponent("LaunchSigne.imageset")
-        for (fichier, cote) in [("LaunchSigne.png", 72), ("LaunchSigne@2x.png", 144), ("LaunchSigne@3x.png", 216)] {
-            let rendu = try XCTUnwrap(image(dossier.appendingPathComponent(fichier)), fichier)
-            XCTAssertEqual(rendu.width, cote, fichier)
-            XCTAssertTrue(proche(pixel(rendu, x: cote / 2, y: cote / 2), KiwiMarque.hexCoeur), fichier)
+    /// Des points à l'intérieur des aplats, à distance des contours lissés.
+    private func verifierOiseau(_ dessin: CGImage, cote: Int, fichier: String) {
+        XCTAssertEqual(dessin.width, cote, fichier)
+        XCTAssertEqual(dessin.height, cote, fichier)
+        func couleur(_ x: Int, _ y: Int) -> (Int, Int, Int)? {
+            pixel(dessin, x: x * cote / 100, y: y * cote / 100)
         }
+        XCTAssertTrue(proche(couleur(50, 50), "083E34"), "plumage · \(fichier)")
+        XCTAssertTrue(proche(couleur(76, 49), "FF7A20"), "bec · \(fichier)")
+        XCTAssertTrue(proche(couleur(15, 22), "FFF5D9"), "fond · \(fichier)")
+        XCTAssertTrue(proche(couleur(31, 82), "FFF5D9"), "sans pattes · \(fichier)")
+    }
+
+    func testIconeAppleOpaqueAvecFruitAuSol() throws {
+        let fichier = "AppIcon.appiconset/AppIcon.png"
+        let icone = try XCTUnwrap(image(catalogue.appendingPathComponent(fichier)))
+        verifierOiseau(icone, cote: 1024, fichier: fichier)
+        XCTAssertTrue([.none, .noneSkipLast, .noneSkipFirst].contains(icone.alphaInfo))
+        XCTAssertTrue(proche(pixel(icone, x: 8, y: 8), "FFF5D9"))
+        XCTAssertTrue(proche(pixel(icone, x: 646, y: 392), "FFF5D9"), "œil")
+        XCTAssertTrue(proche(pixel(icone, x: 891, y: 661), "B1E849"), "fruit")
+        XCTAssertTrue(proche(pixel(icone, x: 819, y: 737), "547735"), "peau")
+    }
+
+    func testLancementAppEtWidgetsAuxTroisEchelles() throws {
+        for (suffixe, echelle) in [("", 1), ("@2x", 2), ("@3x", 3)] {
+            for (base, nom, taille) in [(catalogue, "LaunchSigne", 72), (identite, "OiseauKiwio", 120)] {
+                let fichier = "\(nom).imageset/\(nom)\(suffixe).png"
+                let dessin = try XCTUnwrap(image(base.appendingPathComponent(fichier)), fichier)
+                verifierOiseau(dessin, cote: taille * echelle, fichier: fichier)
+            }
+            let masque = "OiseauKiwioMono.imageset/OiseauKiwioMono\(suffixe).png"
+            let mono = try XCTUnwrap(image(identite.appendingPathComponent(masque)), masque)
+            XCTAssertEqual(mono.width, 32 * echelle)
+            XCTAssertEqual(mono.height, mono.width)
+            XCTAssertTrue(proche(pixel(mono, x: 1, y: 1), "000000"), "fond transparent")
+            XCTAssertTrue(proche(pixel(mono, x: mono.width / 2, y: mono.height / 2), "083E34"))
+        }
+    }
+
+    @MainActor
+    func testLeCatalogueCompileContientLesTroisRessources() throws {
+        XCTAssertNotNil(UIImage(named: "OiseauKiwio"))
+        XCTAssertNotNil(UIImage(named: "OiseauKiwioMono"))
+        XCTAssertEqual(try XCTUnwrap(UIImage(named: "LaunchSigne")).size, CGSize(width: 72, height: 72))
     }
 }

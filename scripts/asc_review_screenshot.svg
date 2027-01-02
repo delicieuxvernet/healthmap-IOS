@@ -3,10 +3,28 @@
        représentation du paywall Kiwio Premium — prix et essai conformes à la config ASC. -->
   <rect width="1284" height="2778" fill="#FAF7F0"/>
 
-  <!-- Logo -->
-  <circle cx="642" cy="420" r="130" fill="#5DA838"/>
-  <circle cx="642" cy="420" r="96" fill="#8FC23C"/>
-  <circle cx="642" cy="420" r="34" fill="#FAF7F0"/>
+  <!-- Logo KiwiO, source dans docs/agent/kiwio-au-sol.svg -->
+  <g transform="translate(512 290) scale(0.5078125)">
+    <rect width="512" height="512" rx="112" fill="#FFF5D9"/>
+    <g transform="translate(6 37)">
+    <path fill="#083E34" d="M40 211C101 131 175 87 264 87C321 87 359 115 374 159Q371 192 335 210C311 257 308 297 266 330C207 375 91 352 45 244C116 280 218 266 253 150C207 239 112 246 40 211Z"/>
+    <circle cx="317" cy="159" r="16.5" fill="#FFF5D9"/>
+    <g transform="translate(410 297) rotate(-14) scale(.96)">
+    <path d="M-65 0A65 56 0 0 0 65 0Z" fill="#547735"/>
+    <ellipse rx="65" ry="33" fill="#B1E849"/>
+    <ellipse rx="22" ry="12" fill="#FFF8D6"/>
+    <g fill="#164433">
+    <ellipse cx="-46" rx="8" ry="4.3"/>
+    <ellipse cx="46" rx="8" ry="4.3"/>
+    <ellipse cy="21" rx="4.2" ry="6.4"/>
+    <ellipse cx="-31" cy="15" rx="7.5" ry="4.1" transform="rotate(-32 -31 15)"/>
+    <ellipse cx="31" cy="15" rx="7.5" ry="4.1" transform="rotate(32 31 15)"/>
+    <ellipse cx="-31" cy="-15" rx="7.5" ry="4.1" transform="rotate(32 -31 -15)"/>
+    <ellipse cx="31" cy="-15" rx="7.5" ry="4.1" transform="rotate(-32 31 -15)"/>
+    </g></g>
+    <path fill="#FF7A20" d="M374 159C414 186 427 243 419 292Q417 302 413 292C395 255 360 228 335 210Q363 185 374 159Z"/>
+    </g>
+  </g>
   <text x="642" y="660" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="88" font-weight="700" fill="#211F1A">Kiwio Premium</text>
   <text x="642" y="750" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="46" fill="#5DA838" font-weight="700">7 jours d'essai gratuit</text>
 

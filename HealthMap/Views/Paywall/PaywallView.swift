@@ -10,7 +10,7 @@ import RevenueCat
 //
 // Verre liquide (2 octobre 2026) : la feuille Premium de la maquette « Motion
 // v3 ». Feuille de verre presque blanche (coins de 38), la mascotte de 84 pt
-// qui éclot sur son halo tournant, « Kiwio Premium » en vert foncé, les
+// qui éclot sur son halo, « Kiwio Premium » en vert foncé, les
 // bénéfices en cascade (pastilles teintées), l'action principale en verre vert
 // de 54 pt avec son reflet, la mention de prix, « Plus tard » en vert. Seule
 // la présentation change : formules, prix, essai, mentions d'abonnement,
@@ -1071,7 +1071,7 @@ private struct PremiumPurchaseSuccessView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.spacingMD) {
-                // La confirmation de la maquette : le signe 44 pt dans son rond.
+                // La confirmation de la maquette : l'oiseau sur son fond crème.
                 KiwiConfirmation()
                 .scaleEffect(revealed ? 1 : 0.82)
                 .opacity(revealed ? 1 : 0)
